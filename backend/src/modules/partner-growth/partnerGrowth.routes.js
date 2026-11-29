@@ -1,10 +1,9 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { requireAuth, requirePermission, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole } from '../../middleware/auth.js';
 import { attachServiceProvider } from '../../middleware/serviceProvider.js';
 import { validate } from '../../middleware/validate.js';
-import { ApiError } from '../../middleware/errorHandler.js';
 import { created, ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import { getGrowthConfig } from './growthConfig.model.js';
@@ -53,11 +52,6 @@ partnerGrowthRouter.get('/claims/:id/documents/:documentId', documentParam, wrap
 
 export const adminPartnerGrowthRouter = Router();
 adminPartnerGrowthRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
-const manage = requirePermission('welfare:manage');
-const anyOf = (...keys) => (req, res, next) =>
-  next(keys.some((k) => req.user.permissions.includes(k)) ? undefined : new ApiError(403, `Missing permission: ${keys.join(' or ')}`));
-const anyWelfare = anyOf('welfare:manage', 'welfare:review', 'welfare:finance');
-const claimsTeam = anyOf('welfare:review', 'welfare:finance');
 
 const rankSchema = z.object({
   key: text(60).optional(),
@@ -93,9 +87,9 @@ const configSchema = z.object({
   }).strict(),
 }).strict();
 
-adminPartnerGrowthRouter.get('/config', anyWelfare, wrap(async (req, res) => ok(res, await getGrowthConfig())));
-adminPartnerGrowthRouter.put('/config', manage, validate(configSchema), wrap(async (req, res) => ok(res, await admin.updateConfig(req.body, req.user.id))));
-adminPartnerGrowthRouter.get('/options', anyWelfare, wrap(async (req, res) => ok(res, {
+adminPartnerGrowthRouter.get('/config', wrap(async (req, res) => ok(res, await getGrowthConfig())));
+adminPartnerGrowthRouter.put('/config', validate(configSchema), wrap(async (req, res) => ok(res, await admin.updateConfig(req.body, req.user.id))));
+adminPartnerGrowthRouter.get('/options', wrap(async (req, res) => ok(res, {
   ...(await admin.formOptions()),
   benefitCategories: BENEFIT_CATEGORIES, frequencies: FREQUENCIES, claimTypes: CLAIM_TYPES, valueTypes: VALUE_TYPES, claimStatuses: CLAIM_STATUSES,
 })));
@@ -139,12 +133,12 @@ const benefitFields = {
 };
 const version = z.number().int().min(1);
 
-adminPartnerGrowthRouter.get('/benefits', anyWelfare, validate(z.object({ kind: z.enum(['benefit', 'scheme']).optional(), status: text(20).optional(), category: text(600).optional() }), 'query'), wrap(async (req, res) => ok(res, await admin.listBenefits(req.query))));
-adminPartnerGrowthRouter.post('/benefits', manage, validate(z.object(benefitFields).strict()), wrap(async (req, res) => created(res, await admin.createBenefit(req.body, req.user.id))));
-adminPartnerGrowthRouter.post('/benefits/examples', manage, wrap(async (req, res) => ok(res, await admin.addExamples(req.user.id))));
-adminPartnerGrowthRouter.put('/benefits/:id', manage, idParam, validate(z.object({ ...benefitFields, version }).strict()), wrap(async (req, res) => ok(res, await admin.updateBenefit(req.params.id, req.body, req.user.id))));
-adminPartnerGrowthRouter.post('/benefits/:id/status', manage, idParam, validate(z.object({ status: z.enum(['Active', 'Paused', 'Expired']), version }).strict()), wrap(async (req, res) => ok(res, await admin.setBenefitStatus(req.params.id, req.body, req.user.id))));
-adminPartnerGrowthRouter.post('/benefits/:id/preview', manage, idParam, validate(z.object({
+adminPartnerGrowthRouter.get('/benefits', validate(z.object({ kind: z.enum(['benefit', 'scheme']).optional(), status: text(20).optional(), category: text(600).optional() }), 'query'), wrap(async (req, res) => ok(res, await admin.listBenefits(req.query))));
+adminPartnerGrowthRouter.post('/benefits', validate(z.object(benefitFields).strict()), wrap(async (req, res) => created(res, await admin.createBenefit(req.body, req.user.id))));
+adminPartnerGrowthRouter.post('/benefits/examples', wrap(async (req, res) => ok(res, await admin.addExamples(req.user.id))));
+adminPartnerGrowthRouter.put('/benefits/:id', idParam, validate(z.object({ ...benefitFields, version }).strict()), wrap(async (req, res) => ok(res, await admin.updateBenefit(req.params.id, req.body, req.user.id))));
+adminPartnerGrowthRouter.post('/benefits/:id/status', idParam, validate(z.object({ status: z.enum(['Active', 'Paused', 'Expired']), version }).strict()), wrap(async (req, res) => ok(res, await admin.setBenefitStatus(req.params.id, req.body, req.user.id))));
+adminPartnerGrowthRouter.post('/benefits/:id/preview', idParam, validate(z.object({
   rankKey: text(60).optional(),
   jobs: z.number().int().min(0),
   years: z.number().int().min(0).max(60),
@@ -153,20 +147,20 @@ adminPartnerGrowthRouter.post('/benefits/:id/preview', manage, idParam, validate
   city: text(80).default(''),
   active: z.boolean(),
 }).strict()), wrap(async (req, res) => ok(res, await admin.previewBenefit(req.params.id, req.body))));
-adminPartnerGrowthRouter.post('/benefits/:id/unlock', manage, idParam, validate(z.object({ partner: text(40).min(1) }).strict()), wrap(async (req, res) => ok(res, await admin.unlockBenefit(req.params.id, req.body.partner, req.user.id))));
+adminPartnerGrowthRouter.post('/benefits/:id/unlock', idParam, validate(z.object({ partner: text(40).min(1) }).strict()), wrap(async (req, res) => ok(res, await admin.unlockBenefit(req.params.id, req.body.partner, req.user.id))));
 
-adminPartnerGrowthRouter.get('/claims', claimsTeam, validate(z.object({
+adminPartnerGrowthRouter.get('/claims', validate(z.object({
   status: text(40).optional(),
   search: text(80).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 }), 'query'), wrap(async (req, res) => ok(res, await claims.listClaims(req.query))));
-adminPartnerGrowthRouter.get('/claims/:id', claimsTeam, idParam, wrap(async (req, res) => ok(res, await claims.getClaim(req.params.id))));
-adminPartnerGrowthRouter.get('/claims/:id/documents/:documentId', claimsTeam, documentParam, wrap(async (req, res) => {
+adminPartnerGrowthRouter.get('/claims/:id', idParam, wrap(async (req, res) => ok(res, await claims.getClaim(req.params.id))));
+adminPartnerGrowthRouter.get('/claims/:id/documents/:documentId', documentParam, wrap(async (req, res) => {
   res.set('Cache-Control', 'no-store');
   ok(res, await claims.claimDocument({ claimId: req.params.id, documentId: req.params.documentId, adminId: req.user.id }));
 }));
-adminPartnerGrowthRouter.post('/claims/:id/actions', claimsTeam, idParam, validate(z.object({
+adminPartnerGrowthRouter.post('/claims/:id/actions', idParam, validate(z.object({
   action: z.enum(['check', 'review', 'request_info', 'approve', 'reject', 'fulfil', 'close']),
   message: text(1000).default(''),
   amount: money.optional(),
@@ -174,8 +168,8 @@ adminPartnerGrowthRouter.post('/claims/:id/actions', claimsTeam, idParam, valida
   reference: text(100).optional(),
 }).strict()), wrap(async (req, res) => ok(res, await claims.actOnClaim(req.params.id, req.body, req.user))));
 
-adminPartnerGrowthRouter.post('/jobs/:jobId/eligibility', manage, validate(z.object({ jobId: text(40).min(1) }), 'params'), validate(z.object({ disqualified: z.boolean(), reason: text(500).min(3, 'Give a reason') }).strict()), wrap(async (req, res) => ok(res, await admin.setJobDisqualified(req.params.jobId, req.body, req.user.id))));
-adminPartnerGrowthRouter.post('/recognition', manage, validate(z.object({
+adminPartnerGrowthRouter.post('/jobs/:jobId/eligibility', validate(z.object({ jobId: text(40).min(1) }), 'params'), validate(z.object({ disqualified: z.boolean(), reason: text(500).min(3, 'Give a reason') }).strict()), wrap(async (req, res) => ok(res, await admin.setJobDisqualified(req.params.jobId, req.body, req.user.id))));
+adminPartnerGrowthRouter.post('/recognition', validate(z.object({
   partner: text(40).min(1),
   kind: z.enum(['award', 'recognition', 'certification']),
   title: text(80).min(1),
@@ -183,9 +177,9 @@ adminPartnerGrowthRouter.post('/recognition', manage, validate(z.object({
   hallOfFame: z.boolean().default(false),
   requestId: z.string().uuid(),
 }).strict()), wrap(async (req, res) => created(res, await admin.addRecognition(req.body, req.user.id))));
-adminPartnerGrowthRouter.get('/history', anyWelfare, validate(z.object({
+adminPartnerGrowthRouter.get('/history', validate(z.object({
   partner: text(40).optional(),
   kinds: text(200).refine((v) => v.split('|').every((k) => GROWTH_EVENT_KINDS.includes(k)), 'Unknown history type').optional(),
   limit: z.coerce.number().int().min(1).max(300).default(100),
 }), 'query'), wrap(async (req, res) => ok(res, await admin.listHistory(req.query))));
-adminPartnerGrowthRouter.get('/reports', anyWelfare, wrap(async (req, res) => ok(res, await admin.report())));
+adminPartnerGrowthRouter.get('/reports', wrap(async (req, res) => ok(res, await admin.report())));

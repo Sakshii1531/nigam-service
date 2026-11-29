@@ -54,9 +54,11 @@ export function requireRole(...roles) {
   };
 }
 
+/** A super admin holds every permission; everyone else needs the key on a role. */
 export function requirePermission(key) {
   return (req, res, next) => {
     if (!req.user) return next(new ApiError(401, 'Not authenticated'));
+    if (req.user.role === 'super_admin') return next();
     if (!req.user.permissions.includes(key)) return next(new ApiError(403, `Missing permission: ${key}`));
     next();
   };

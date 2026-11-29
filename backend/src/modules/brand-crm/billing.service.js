@@ -57,15 +57,9 @@ async function notify(invoice, title, message, session, admin = false) {
     ...(admin ? {} : {
       brand: invoice.brand
     })
-  }).populate({
-    path: 'assignedRoles',
-    populate: {
-      path: 'permissions',
-      select: 'key scope'
-    }
   }).session(session);
   for (const user of users) {
-    const allowed = admin ? user.assignedRoles.some(r => r.scope === 'platform' && r.permissions.some(p => p.key === 'billing:manage' && p.scope === 'platform')) : (await loadBrandAccess(user._id))?.permissions.has('billing:view');
+    const allowed = admin || (await loadBrandAccess(user._id))?.permissions.has('billing:view');
     if (!allowed) continue;
     await Notification.create([{
       recipient: user._id,
@@ -476,8 +470,8 @@ export async function monthlyAutoDraft({
       }));
     } catch (e) {
       console.error(`[brand-billing] auto-draft failed for ${brand}: ${e.message}`);
-      const finance = await User.find({ role: 'super_admin', status: 'Active' }).populate({ path: 'assignedRoles', match: { scope: 'platform' }, populate: { path: 'permissions', match: { scope: 'platform', key: 'billing:manage' } } });
-      for (const user of finance.filter(u => u.assignedRoles.some(r => r.permissions.length))) {
+      const admins = await User.find({ role: 'super_admin', status: 'Active' });
+      for (const user of admins) {
         await Notification.updateOne({ dedupeKey: `brand-draft-failed:${brand}:${year}-${month}:${user._id}` }, { $setOnInsert: {
           recipient: user._id, brand, type: 'payment', priority: 'High',
           title: 'Automatic brand invoice needs attention',

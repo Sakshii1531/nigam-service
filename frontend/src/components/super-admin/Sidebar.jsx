@@ -249,7 +249,7 @@ const Sidebar = () => {
     { type: "header", label: "FINANCE" },
     { type: "link", label: "Revenue Dashboard", path: "/super-admin/revenue", icon: <TrendingUp size={18} /> },
     { type: "link", label: "Invoices & GST", path: "/super-admin/billing", icon: <FileText size={18} /> },
-    ...(user?.permissions?.includes('billing:manage') ? [{ type: "link", label: "Brand Billing", path: "/super-admin/brand-billing", icon: <FileText size={18} /> }] : []),
+    { type: "link", label: "Brand Billing", path: "/super-admin/brand-billing", icon: <FileText size={18} /> },
     { type: "link", label: "Transactions", path: "/super-admin/transactions", icon: <DollarSign size={18} /> },
 
     { type: "header", label: "SYSTEM" },

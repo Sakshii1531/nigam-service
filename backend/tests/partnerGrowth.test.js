@@ -6,8 +6,7 @@ import { createApp } from '../src/app.js';
 import { registerAllModels } from '../src/config/registerModels.js';
 import { ensureIndexes } from '../src/config/db.js';
 import { User } from '../src/modules/auth/user.model.js';
-import { Role } from '../src/modules/auth/role.model.js';
-import { Permission } from '../src/modules/auth/permission.model.js';
+import { signAccessToken } from '../src/modules/auth/tokens.js';
 import { hashPassword } from '../src/modules/auth/password.js';
 import { ServiceProvider } from '../src/modules/service-provider/serviceProvider.model.js';
 import { Job } from '../src/modules/service-provider/job.model.js';
@@ -15,13 +14,12 @@ import { ServiceRequest } from '../src/modules/service-requests/serviceRequest.m
 import { Booking } from '../src/modules/booking/booking.model.js';
 import { Notification } from '../src/modules/notifications/notification.model.js';
 import { AuditLog } from '../src/modules/super-admin/auditLog.model.js';
-import { GrowthConfig, DEFAULT_MILESTONES, DEFAULT_RANKS } from '../src/modules/partner-growth/growthConfig.model.js';
+import { GrowthConfig, DEFAULT_MILESTONES, DEFAULT_RANKS, getGrowthConfig } from '../src/modules/partner-growth/growthConfig.model.js';
 import { PartnerBenefit } from '../src/modules/partner-growth/partnerBenefit.model.js';
 import { BenefitClaim } from '../src/modules/partner-growth/benefitClaim.model.js';
 import { GrowthEvent } from '../src/modules/partner-growth/growthEvent.model.js';
 import { benefitStanding, completedYears, loyaltyFor, periodKey, rankFor } from '../src/modules/partner-growth/eligibility.js';
 import { eligibleJobCounts, runGrowthSweep, syncPartner } from '../src/modules/partner-growth/progress.service.js';
-import { ensureWelfarePermissions } from '../src/modules/partner-growth/permissions.js';
 import { ROLES } from '../src/config/constants.js';
 import { listenOnLoopback, closeServer } from './helpers/loopbackServer.js';
 import { testDbUri } from './helpers/testDb.js';
@@ -38,11 +36,10 @@ let seq = 0;
 const api = () => request(app);
 const bearer = (token) => ({ Authorization: `Bearer ${token}` });
 
-async function admin(...keys) {
-  const permissions = await Permission.find({ key: { $in: keys } });
-  const role = await Role.create({ name: `Welfare ${(seq += 1)}`, scope: 'platform', permissions: permissions.map((p) => p._id) });
+// A super admin with no roles at all: the account itself gives full access.
+async function admin() {
   const email = `growth-${(seq += 1)}@test.local`;
-  await User.create({ role: ROLES.SUPER_ADMIN, name: `Admin ${seq}`, email, passwordHash: await hashPassword('password123'), status: 'Active', assignedRoles: [role._id] });
+  await User.create({ role: ROLES.SUPER_ADMIN, name: `Admin ${seq}`, email, passwordHash: await hashPassword('password123'), status: 'Active' });
   await api().post('/api/v1/auth/login').send({ role: 'super_admin', identifier: email, password: 'password123' }).expect(200);
   const res = await api().post('/api/v1/auth/otp/verify').send({ role: 'super_admin', identifier: email, code: readOtpCode(email) }).expect(200);
   return bearer(res.body.data.accessToken);
@@ -102,8 +99,7 @@ afterAll(async () => {
   await mongoose.disconnect();
 });
 beforeEach(async () => {
-  await Promise.all([User, Role, Permission, ServiceProvider, Job, ServiceRequest, Booking, Notification, AuditLog, GrowthConfig, PartnerBenefit, BenefitClaim, GrowthEvent].map((m) => m.deleteMany({})));
-  await ensureWelfarePermissions();
+  await Promise.all([User, ServiceProvider, Job, ServiceRequest, Booking, Notification, AuditLog, GrowthConfig, PartnerBenefit, BenefitClaim, GrowthEvent].map((m) => m.deleteMany({})));
 });
 
 describe('rules', () => {
@@ -158,7 +154,7 @@ describe('eligible jobs, rank and history', () => {
   });
 
   it('an admin can disqualify a job with a reason; rank and history follow', async () => {
-    const manager = await admin('welfare:manage');
+    const manager = await admin();
     const p = await partner();
     await jobs(p.doc, 100);
     await syncPartner(p.doc._id);
@@ -189,18 +185,25 @@ describe('eligible jobs, rank and history', () => {
 });
 
 describe('admin configuration and benefits', () => {
-  it('needs the right permission, and being a super admin is not enough', async () => {
-    const [none, reviewer, p] = [await admin(), await admin('welfare:review'), await partner()];
-    await api().get(`${ADMIN}/config`).set(none).expect(403);
-    await api().get(`${ADMIN}/claims`).set(await admin('welfare:manage')).expect(403);
-    await api().post(`${ADMIN}/benefits`).set(reviewer).send(benefitBody()).expect(403);
-    await api().get(`${ADMIN}/config`).set(p.auth).expect(403);
-    await api().get(PARTNER).set(reviewer).expect(403);
-    expect(await Role.countDocuments({ name: /Super Admin/ })).toBe(0); // nothing was granted automatically
+  it('gives every super admin full access, and nobody else any', async () => {
+    const [boss, p] = [await admin(), await partner()];
+    for (const path of ['config', 'options', 'benefits', 'claims', 'history', 'reports']) {
+      await api().get(`${ADMIN}/${path}`).set(boss).expect(200);
+      await api().get(`${ADMIN}/${path}`).set(p.auth).expect(403);
+      for (const role of [ROLES.ASM, ROLES.BRAND_ADMIN, ROLES.CUSTOMER]) {
+        // Even holding the old keys, other roles stay out.
+        const token = signAccessToken({ sub: String(p.user._id), role, permissions: ['welfare:manage', 'welfare:review', 'welfare:finance'] });
+        await api().get(`${ADMIN}/${path}`).set(bearer(token)).expect(403);
+      }
+      await api().get(`${ADMIN}/${path}`).expect(401);
+    }
+    await api().post(`${ADMIN}/benefits`).set(boss).send(benefitBody()).expect(201);
+    await api().post(`${ADMIN}/benefits`).set(p.auth).send(benefitBody()).expect(403);
+    await api().get(PARTNER).set(boss).expect(403);
   });
 
   it('saves ranks, keeps their keys when renamed, and refuses unsafe or stale changes', async () => {
-    const manager = await admin('welfare:manage');
+    const manager = await admin();
     const c = (await api().get(`${ADMIN}/config`).set(manager).expect(200)).body.data;
     expect(c.ranks.map((r) => r.abbr)).toEqual(['TSP', 'SP', 'SSP', 'LSSP', 'MSP', 'ESP', 'NCP']);
     expect(c.milestones.map((m) => m.years)).toEqual([1, 3, 5, 10, 15, 20]);
@@ -216,7 +219,7 @@ describe('admin configuration and benefits', () => {
   });
 
   it('activates only a previewed, funded version; any edit takes it off air', async () => {
-    const manager = await admin('welfare:manage');
+    const manager = await admin();
     const p = await partner();
     await jobs(p.doc, 5);
     const visible = async () => (await api().get(PARTNER).set(p.auth).expect(200)).body.data.benefits.length;
@@ -239,7 +242,7 @@ describe('admin configuration and benefits', () => {
   });
 
   it('adds the client\'s example schemes once, only as drafts partners cannot see', async () => {
-    const manager = await admin('welfare:manage');
+    const manager = await admin();
     const p = await partner({ years: 21 });
     expect((await api().post(`${ADMIN}/benefits/examples`).set(manager).expect(200)).body.data.added).toHaveLength(6);
     expect((await api().post(`${ADMIN}/benefits/examples`).set(manager).expect(200)).body.data.added).toHaveLength(0);
@@ -248,7 +251,7 @@ describe('admin configuration and benefits', () => {
   });
 
   it('manual unlock, recognition (once per form) and an ended scheme', async () => {
-    const manager = await admin('welfare:manage');
+    const manager = await admin();
     const [p, newcomer] = [await partner(), await partner()];
     await jobs(p.doc, 5);
     const b = await activeBenefit(manager, { autoUnlock: false });
@@ -273,8 +276,24 @@ describe('admin configuration and benefits', () => {
 });
 
 describe('claims', () => {
-  it('runs the whole workflow under the frozen rules, with separate finance and a full trail', async () => {
-    const [manager, reviewer, finance] = [await admin('welfare:manage'), await admin('welfare:review', 'welfare:finance'), await admin('welfare:finance')];
+  it('lets one super admin set up, approve and record the payout by default', async () => {
+    const boss = await admin();
+    const p = await partner();
+    await jobs(p.doc, 5);
+    const b = await activeBenefit(boss);
+    const { id } = (await apply(p, b.id, 1000).expect(201)).body.data;
+    await toReview(boss, id);
+    await act(boss, id, 'approve', { amount: 1000 }).expect(200);
+    const paid = (await act(boss, id, 'fulfil', { method: 'UPI', reference: 'UTR9' }).expect(200)).body.data;
+    expect(paid.status).toBe('Paid/Fulfilled');
+    await act(boss, id, 'close').expect(200);
+    expect(await AuditLog.countDocuments({ entityType: 'BenefitClaim', action: /^benefit_claim\.(approve|fulfil)$/ })).toBe(2);
+  });
+
+  it('runs the whole workflow under the frozen rules, with the optional two-person rule and a full trail', async () => {
+    await getGrowthConfig();
+    await GrowthConfig.updateOne({ singleton: 'partner-growth' }, { $set: { 'settings.separateFinanceApprover': true } });
+    const [manager, reviewer, finance] = [await admin(), await admin(), await admin()];
     const p = await partner();
     await jobs(p.doc, 5);
     const b = await activeBenefit(manager);
@@ -295,7 +314,6 @@ describe('claims', () => {
     await act(reviewer, claim.id, 'request_info', { message: 'Please add the date on the bill' }).expect(200);
     await api().post(`${PARTNER}/claims/${claim.id}/respond`).set(p.auth).field('note', 'Added').attach('documents', PDF, { filename: 'bill2.pdf', contentType: 'application/pdf' }).expect(200);
     await act(reviewer, claim.id, 'approve', { amount: 1600 }).expect(400); // more than was claimed
-    await act(finance, claim.id, 'approve').expect(403);
     const approved = (await act(reviewer, claim.id, 'approve', { amount: 1200 }).expect(200)).body.data;
     expect(approved).toMatchObject({ status: 'Finance Processing', approvedAmount: 1200 });
     expect(approved.snapshot).toMatchObject({ amount: 2000, financeApproval: true });
@@ -320,7 +338,7 @@ describe('claims', () => {
   });
 
   it('allows one claim per period however many times Apply is tapped; a rejected one can be retried', async () => {
-    const [manager, reviewer] = [await admin('welfare:manage'), await admin('welfare:review')];
+    const [manager, reviewer] = [await admin(), await admin()];
     const p = await partner();
     await jobs(p.doc, 5);
     const b = await activeBenefit(manager);
@@ -334,7 +352,7 @@ describe('claims', () => {
   });
 
   it('never approves past the budget or the partner cap, and rejecting releases the money', async () => {
-    const [manager, reviewer, finance] = [await admin('welfare:manage'), await admin('welfare:review'), await admin('welfare:finance')];
+    const [manager, reviewer, finance] = [await admin(), await admin(), await admin()];
     const people = [await partner(), await partner()];
     for (const p of people) await jobs(p.doc, 5);
     const b = await activeBenefit(manager, { budget: 2500, perPartnerCap: 2500 });
@@ -350,7 +368,6 @@ describe('claims', () => {
     expect((await PartnerBenefit.findById(b.id)).reserved).toBe(2000);
     const [won, lost] = results[0].status === 200 ? ids : [...ids].reverse();
     await api().put(`${ADMIN}/benefits/${b.id}`).set(manager).send({ ...benefitBody({ budget: 1000 }), version: b.version }).expect(400);
-    await act(reviewer, won, 'reject', { message: 'x' }).expect(403); // now with Finance
     await act(finance, won, 'reject', { message: 'Bank details do not match' }).expect(200);
     expect((await PartnerBenefit.findById(b.id)).reserved).toBe(0);
     await act(reviewer, lost, 'approve').expect(200);
@@ -363,7 +380,7 @@ describe('claims', () => {
   });
 
   it('refuses ineligible partners, paused schemes, missing consent and fake files', async () => {
-    const manager = await admin('welfare:manage');
+    const manager = await admin();
     const [p, newcomer] = [await partner(), await partner()];
     await jobs(p.doc, 5);
     const b = await activeBenefit(manager);
@@ -378,7 +395,7 @@ describe('claims', () => {
   });
 
   it('keeps documents private to the partner and the claims team, and logs each admin view', async () => {
-    const [manager, reviewer] = [await admin('welfare:manage'), await admin('welfare:review')];
+    const [manager, reviewer] = [await admin(), await admin()];
     const [p, other] = [await partner(), await partner()];
     await jobs(p.doc, 5);
     const b = await activeBenefit(manager);
@@ -387,7 +404,6 @@ describe('claims', () => {
     expect((await api().get(`${PARTNER}/${path}`).set(p.auth).expect(200)).body.data.contentType).toBe('application/pdf');
     await api().get(`${PARTNER}/${path}`).set(other.auth).expect(404);
     await api().post(`${PARTNER}/claims/${claim.id}/respond`).set(other.auth).field('note', 'hi').expect(404);
-    await api().get(`${ADMIN}/${path}`).set(manager).expect(403);
     await api().get(`${ADMIN}/${path}`).expect(401);
     const res = await api().get(`${ADMIN}/${path}`).set(reviewer).expect(200);
     expect(res.headers['cache-control']).toBe('no-store');

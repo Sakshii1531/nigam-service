@@ -71,7 +71,7 @@ async function world() {
     admin: await kit.staff('super_admin', {
       assignedRoles: [role._id]
     }),
-    deniedAdmin: await kit.superAdmin()
+    plainAdmin: await kit.superAdmin()
   };
 }
 async function line(w, extra = {}) {
@@ -388,14 +388,16 @@ describe('Phase 13 transactional brand billing', () => {
     });
     expect(s.ageing.days1to30).toBe(103.47);
   });
-  it('enforces brand isolation, Finance access, CCE denial and platform billing permission', async () => {
+  it('enforces brand isolation, Finance access, CCE denial and access for every super admin', async () => {
     const w = await world();
     const draft = await invoice(w);
     await api('get', '/brand/billing/invoices', w.finance).expect(200);
     await api('get', `/brand/billing/invoices/${draft._id}`, w.other).expect(404);
     await api('get', `/brand/billing/invoices/${draft._id}/pdf`, w.other).expect(404);
     await api('get', '/brand/billing/summary', w.cce).expect(403);
-    await api('get', '/super-admin/brand-billing/invoices', w.deniedAdmin).expect(403);
+    await api('get', '/super-admin/brand-billing/invoices', w.plainAdmin).expect(200);
+    expect(await Notification.countDocuments({ recipient: w.plainAdmin.user._id, title: 'Invoice ready for review' })).toBe(1);
+    await api('get', '/super-admin/brand-billing/invoices', w.owner).expect(403);
     await api('get', '/super-admin/brand-billing/invoices', w.admin).expect(200);
     await api('post', '/brand/invoices', w.owner, {}).expect(403);
     await api('get', '/brand/billing/invoices/not-an-id', w.owner).expect(400);

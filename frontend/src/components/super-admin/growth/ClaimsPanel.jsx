@@ -28,7 +28,7 @@ const NEXT = {
   Rejected: ['close'],
 };
 
-function ClaimModal({ id, permissions, onClose, onChanged }) {
+function ClaimModal({ id, onClose, onChanged }) {
   const [claim, setClaim] = useState(null);
   const [action, setAction] = useState(null);
   const [form, setForm] = useState({ message: '', amount: '', method: 'Bank transfer', reference: '' });
@@ -42,7 +42,6 @@ function ClaimModal({ id, permissions, onClose, onChanged }) {
   }, [id]);
 
   const financial = claim?.snapshot.financial;
-  const allowed = (a) => permissions.includes((a === 'fulfil' && financial) || claim.status === 'Finance Processing' ? 'welfare:finance' : 'welfare:review');
   const choose = (a) => {
     setError('');
     setForm({ message: '', amount: String(claim.requestedAmount || ''), method: 'Bank transfer', reference: '' });
@@ -81,7 +80,7 @@ function ClaimModal({ id, permissions, onClose, onChanged }) {
 
   if (!claim) return <Modal title="Claim" onClose={onClose}>{error ? <ErrorNote message={error} /> : <Loader2 className="mx-auto animate-spin text-slate-400" />}</Modal>;
   const s = claim.snapshot;
-  const steps = (NEXT[claim.status] || []).filter(allowed);
+  const steps = NEXT[claim.status] || [];
   return (
     <>
       <Modal title={`${claim.humanId} - ${s.name}`} subtitle={`${claim.partner?.name || 'Partner'} (${claim.partner?.humanId || '-'}) · ${day(claim.createdAt)}`} onClose={onClose} width="max-w-4xl">
@@ -133,7 +132,7 @@ function ClaimModal({ id, permissions, onClose, onChanged }) {
             </form>
           ) : (
             <div className="flex flex-wrap justify-end gap-2">
-              {!steps.length && claim.status !== 'Closed' && <p className="text-xs text-slate-600">{claim.status === 'Information Required' ? 'Waiting for the partner.' : 'The next step needs a different permission.'}</p>}
+              {claim.status === 'Information Required' && <p className="self-center text-xs text-slate-600">Waiting for the partner.</p>}
               {steps.map((a, i) => (i === 0 && a !== 'reject'
                 ? <PrimaryButton key={a} disabled={busy} onClick={() => choose(a)}>{ACTIONS[a].label}</PrimaryButton>
                 : <SecondaryButton key={a} disabled={busy} onClick={() => choose(a)}>{ACTIONS[a].label}</SecondaryButton>))}
@@ -146,7 +145,7 @@ function ClaimModal({ id, permissions, onClose, onChanged }) {
   );
 }
 
-export default function ClaimsPanel({ permissions, statuses }) {
+export default function ClaimsPanel({ statuses }) {
   const [data, setData] = useState(null);
   const [status, setStatus] = useState('');
   const [text, setText] = useState('');
@@ -206,7 +205,7 @@ export default function ClaimsPanel({ permissions, statuses }) {
         </div>
       )}
       {pages > 1 && <div className="flex items-center justify-end gap-3 border-t border-slate-100 p-3 text-xs text-slate-600"><SecondaryButton disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</SecondaryButton>Page {page} of {pages}<SecondaryButton disabled={page === pages} onClick={() => setPage(page + 1)}>Next</SecondaryButton></div>}
-      {openId && <ClaimModal id={openId} permissions={permissions} onClose={() => setOpenId(null)} onChanged={load} />}
+      {openId && <ClaimModal id={openId} onClose={() => setOpenId(null)} onChanged={load} />}
     </section>
   );
 }

@@ -3,7 +3,6 @@
 // the Phase 3 exit criterion ("seed one user per role; verify login -> protected
 // route -> 403 on wrong role"). Run with: npm run seed (from backend/).
 
-import { WELFARE_PERMISSIONS } from '../src/modules/partner-growth/permissions.js';
 import mongoose from 'mongoose';
 import { connectDB, disconnectDB, ensureIndexes } from '../src/config/db.js';
 import { Permission } from '../src/modules/auth/permission.model.js';
@@ -133,7 +132,6 @@ const PERMISSIONS = [
   { key: 'catalogue:manage', description: 'Manage the Master Service & Offering Catalogue (prices, partner payouts)', domain: 'catalogue' },
   { key: 'claims:approve', description: 'Approve/reject warranty & FOC claims', domain: 'claims' },
   { key: 'teams:manage', description: 'Manage brand teams/departments', domain: 'teams' },
-  ...WELFARE_PERMISSIONS,
 ];
 
 async function upsertPermissions() {

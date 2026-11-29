@@ -49,7 +49,7 @@ Brand Panel shows:
   - `GET /payments` (`payments:view`)
   - `GET /export?type=lines|invoices|payments` (`billing:export`)
   - `GET /billing-profile`, `PUT /billing-profile` (`settings:edit`; gstin, legal name, billing address)
-- [x] Super Admin routes `/api/v1/super-admin/brand-billing` (`billing:manage` platform permission):
+- [x] Super Admin routes `/api/v1/super-admin/brand-billing` (every Super Admin, since Nov 2026):
   - lines across brands
   - draft / issue / cancel invoice
   - record payment

@@ -8,7 +8,7 @@ const API = '/super-admin/partner-growth';
 const CARD = 'rounded-2xl border border-slate-200 bg-white p-4';
 const emptyAward = () => ({ partner: '', kind: 'award', title: '', detail: '', hallOfFame: false, requestId: crypto.randomUUID() });
 
-export function RecognitionPanel({ canManage, onToast }) {
+export function RecognitionPanel({ onToast }) {
   const [form, setForm] = useState(emptyAward);
   const [history, setHistory] = useState(null);
   const [partner, setPartner] = useState('');
@@ -50,18 +50,16 @@ export function RecognitionPanel({ canManage, onToast }) {
 
   return (
     <div className="grid items-start gap-5 lg:grid-cols-2">
-      {canManage && (
-        <form onSubmit={submit} className={`${CARD} flex flex-col gap-4`}>
-          <div><h2 className="text-base font-extrabold text-[#0A2257]">Recognise a partner</h2><p className="text-xs text-slate-600">For awards, certificates and recognition only. Anything that pays money must be a benefit, with a budget and approvals.</p></div>
-          <Field label="Partner ID"><input required placeholder="PROV-273" className={inputClass} value={form.partner} onChange={set('partner')} /></Field>
-          <Field label="Type"><select className={inputClass} value={form.kind} onChange={set('kind')}><option value="award">Award</option><option value="recognition">Recognition</option><option value="certification">Certification</option></select></Field>
-          <Field label="Title"><input required maxLength={80} placeholder="Partner of the Month" className={inputClass} value={form.title} onChange={set('title')} /></Field>
-          <Field label="Message to the partner"><textarea rows={2} maxLength={500} className={inputClass} value={form.detail} onChange={set('detail')} /></Field>
-          <Toggle label="Add to Hall of Fame" checked={form.hallOfFame} onChange={(v) => setForm({ ...form, hallOfFame: v })} />
-          <ErrorNote message={error} />
-          <div><PrimaryButton type="submit" disabled={busy}>Add recognition</PrimaryButton></div>
-        </form>
-      )}
+      <form onSubmit={submit} className={`${CARD} flex flex-col gap-4`}>
+        <div><h2 className="text-base font-extrabold text-[#0A2257]">Recognise a partner</h2><p className="text-xs text-slate-600">For awards, certificates and recognition only. Anything that pays money must be a benefit, with a budget and approvals.</p></div>
+        <Field label="Partner ID"><input required placeholder="PROV-273" className={inputClass} value={form.partner} onChange={set('partner')} /></Field>
+        <Field label="Type"><select className={inputClass} value={form.kind} onChange={set('kind')}><option value="award">Award</option><option value="recognition">Recognition</option><option value="certification">Certification</option></select></Field>
+        <Field label="Title"><input required maxLength={80} placeholder="Partner of the Month" className={inputClass} value={form.title} onChange={set('title')} /></Field>
+        <Field label="Message to the partner"><textarea rows={2} maxLength={500} className={inputClass} value={form.detail} onChange={set('detail')} /></Field>
+        <Toggle label="Add to Hall of Fame" checked={form.hallOfFame} onChange={(v) => setForm({ ...form, hallOfFame: v })} />
+        <ErrorNote message={error} />
+        <div><PrimaryButton type="submit" disabled={busy}>Add recognition</PrimaryButton></div>
+      </form>
       <section className={CARD}>
         <h2 className="text-base font-extrabold text-[#0A2257]">{filter ? `Full history of ${filter}` : 'Recent recognition'}</h2>
         <form onSubmit={(e) => { e.preventDefault(); setFilter(partner.trim()); }} className="my-3 flex gap-2">

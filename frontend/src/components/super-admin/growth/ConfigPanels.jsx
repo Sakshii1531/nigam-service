@@ -64,7 +64,7 @@ function RankForm({ rank, onSave, onClose, busy, error }) {
 
 const NEW_RANK = { abbr: '', name: '', minJobs: '', minRating: 0, color: '#0B2A6B', icon: 'shield', description: '', perks: [], requirements: [], responsibilities: [], isActive: true };
 
-export function RanksPanel({ config, canManage, onSaved, benefits, onEditBenefits }) {
+export function RanksPanel({ config, onSaved, benefits, onEditBenefits }) {
   const { save, busy, error, setError } = useSave(config, onSaved);
   const [editing, setEditing] = useState(null);
   const ranks = sorted(config.ranks, 'minJobs');
@@ -91,7 +91,7 @@ export function RanksPanel({ config, canManage, onSaved, benefits, onEditBenefit
       <section className="rounded-2xl border border-slate-200 bg-white xl:col-span-2">
         <div className="flex items-center justify-between gap-3 p-4">
           <h2 className="text-base font-extrabold text-[#0A2257]">Career Rank Configuration</h2>
-          {canManage && <PrimaryButton onClick={() => { setError(''); setEditing(NEW_RANK); }}><Plus size={14} /> Add New Rank</PrimaryButton>}
+          <PrimaryButton onClick={() => { setError(''); setEditing(NEW_RANK); }}><Plus size={14} /> Add New Rank</PrimaryButton>
         </div>
         {!editing && <div className="px-4"><ErrorNote message={error} /></div>}
         <div className="overflow-x-auto">
@@ -106,12 +106,10 @@ export function RanksPanel({ config, canManage, onSaved, benefits, onEditBenefit
                   <td className="p-3"><span className="inline-block rounded-full border-2 bg-white px-2.5 py-0.5 text-xs font-black whitespace-nowrap text-slate-900" style={{ borderColor: r.color }}>{r.abbr}</span></td>
                   <td className="p-3"><StatusChip status={r.isActive ? 'Active' : 'Paused'} /></td>
                   <td className="whitespace-nowrap p-3 text-right">
-                    {canManage && (
-                      <>
-                        <button type="button" aria-label={`Edit ${r.abbr}`} onClick={() => { setError(''); setEditing(r); }} className="p-1.5 text-slate-500 hover:text-blue-700 cursor-pointer"><Pencil size={15} /></button>
-                        <button type="button" aria-label={`Delete ${r.abbr}`} disabled={busy} onClick={() => remove(r)} className="p-1.5 text-slate-500 hover:text-red-600 cursor-pointer"><Trash2 size={15} /></button>
-                      </>
-                    )}
+                    <>
+                      <button type="button" aria-label={`Edit ${r.abbr}`} onClick={() => { setError(''); setEditing(r); }} className="p-1.5 text-slate-500 hover:text-blue-700 cursor-pointer"><Pencil size={15} /></button>
+                      <button type="button" aria-label={`Delete ${r.abbr}`} disabled={busy} onClick={() => remove(r)} className="p-1.5 text-slate-500 hover:text-red-600 cursor-pointer"><Trash2 size={15} /></button>
+                    </>
                   </td>
                 </tr>
               ))}
@@ -134,14 +132,14 @@ export function RanksPanel({ config, canManage, onSaved, benefits, onEditBenefit
             ? (linked.length ? linked.map((b) => <li key={b.id} className="flex items-center justify-between gap-2"><span>{b.name}{b.valueText ? ` - ${b.valueText}` : ''}</span><StatusChip status={b.status} /></li>) : <li className="text-slate-500">No benefits start at this rank.</li>)
             : (details.length ? details.map((d) => <li key={d}>{d}</li>) : <li className="text-slate-500">Nothing added.</li>)}
         </ul>
-        <button type="button" onClick={onEditBenefits} className="w-full rounded-xl bg-[#0A2257] py-2.5 text-sm font-bold text-white cursor-pointer">{canManage ? 'Edit Benefits' : 'View Benefits'}</button>
+        <button type="button" onClick={onEditBenefits} className="w-full rounded-xl bg-[#0A2257] py-2.5 text-sm font-bold text-white cursor-pointer">Edit Benefits</button>
       </section>
       {editing && <RankForm key={editing.key || 'new'} rank={editing} busy={busy} error={error} onSave={saveRank} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
-export function MilestonesPanel({ config, canManage, onSaved }) {
+export function MilestonesPanel({ config, onSaved }) {
   const { save, busy, error } = useSave(config, onSaved);
   const [list, setList] = useState(() => sorted(config.milestones, 'years'));
   const update = (i, k, v) => setList(list.map((m, j) => (j === i ? { ...m, [k]: v } : m)));
@@ -149,27 +147,27 @@ export function MilestonesPanel({ config, canManage, onSaved }) {
     <form onSubmit={(e) => { e.preventDefault(); save({ milestones: list.map((m) => ({ ...m, years: Number(m.years) })) }, 'Loyalty milestones saved.'); }} className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4">
       <div className="flex items-start justify-between gap-3">
         <div><h2 className="text-base font-extrabold text-[#0A2257]">Loyalty Milestones</h2><p className="text-xs text-slate-600">Based only on completed years with NCC, separate from career rank.</p></div>
-        {canManage && <SecondaryButton type="button" onClick={() => setList([...list, { years: '', title: '', color: '#D4A017', description: '', isActive: true }])}><Plus size={14} /> Add</SecondaryButton>}
+        <SecondaryButton type="button" onClick={() => setList([...list, { years: '', title: '', color: '#D4A017', description: '', isActive: true }])}><Plus size={14} /> Add</SecondaryButton>
       </div>
-      <fieldset disabled={!canManage} className="flex flex-col gap-3">
+      <fieldset className="flex flex-col gap-3">
         {list.map((m, i) => (
           <div key={m.key || `new-${i}`} className="grid items-end gap-3 border-t border-slate-100 pt-3 sm:grid-cols-[6rem_1fr_2fr_auto_auto_auto]">
             <Field label="Years"><input required type="number" min="1" max="60" className={inputClass} value={m.years} onChange={(e) => update(i, 'years', e.target.value)} /></Field>
             <Field label="Title"><input required maxLength={60} className={inputClass} value={m.title} onChange={(e) => update(i, 'title', e.target.value)} /></Field>
             <Field label="Description"><input maxLength={600} className={inputClass} value={m.description} onChange={(e) => update(i, 'description', e.target.value)} /></Field>
             <Field label="Colour"><input type="color" className="h-10 w-12 cursor-pointer rounded-lg border border-slate-200" value={m.color} onChange={(e) => update(i, 'color', e.target.value)} /></Field>
-            <div className="pb-2.5"><Toggle label="Active" checked={m.isActive} disabled={!canManage} onChange={(v) => update(i, 'isActive', v)} /></div>
+            <div className="pb-2.5"><Toggle label="Active" checked={m.isActive} onChange={(v) => update(i, 'isActive', v)} /></div>
             <button type="button" aria-label={`Delete ${m.title || 'milestone'}`} onClick={() => setList(list.filter((_, j) => j !== i))} className="p-2.5 text-slate-500 hover:text-red-600 cursor-pointer"><Trash2 size={16} /></button>
           </div>
         ))}
       </fieldset>
       <ErrorNote message={error} />
-      {canManage && <div><PrimaryButton type="submit" disabled={busy}>Save milestones</PrimaryButton></div>}
+      <div><PrimaryButton type="submit" disabled={busy}>Save milestones</PrimaryButton></div>
     </form>
   );
 }
 
-export function SettingsPanel({ config, canManage, onSaved }) {
+export function SettingsPanel({ config, onSaved }) {
   const { save, busy, error, setError } = useSave(config, onSaved);
   const [f, setF] = useState(() => ({ ...config.settings, jobMilestones: config.settings.jobMilestones.join(', ') }));
   const [job, setJob] = useState({ id: '', reason: '' });
@@ -190,28 +188,26 @@ export function SettingsPanel({ config, canManage, onSaved }) {
   return (
     <div className="grid items-start gap-5 lg:grid-cols-2">
       <form onSubmit={(e) => { e.preventDefault(); save({ settings: { jobMilestones: [...new Set(f.jobMilestones.split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b), expiryNoticeDays: Number(f.expiryNoticeDays), anniversaryReportDays: Number(f.anniversaryReportDays), separateFinanceApprover: f.separateFinanceApprover } }, 'Settings saved.'); }} className="rounded-2xl border border-slate-200 bg-white p-4">
-        <fieldset disabled={!canManage} className="flex flex-col gap-4">
+        <fieldset className="flex flex-col gap-4">
           <h2 className="text-base font-extrabold text-[#0A2257]">Settings</h2>
-          <Toggle label="The person who approves a claim cannot also record its payout" checked={f.separateFinanceApprover} disabled={!canManage} onChange={(v) => setF({ ...f, separateFinanceApprover: v })} />
+          <Toggle label="Two-person rule: whoever approves a claim cannot also record its payout" checked={f.separateFinanceApprover} onChange={(v) => setF({ ...f, separateFinanceApprover: v })} />
           <Field label="Job achievements" hint="Completed-job counts that unlock an achievement, separated by commas."><input className={inputClass} value={f.jobMilestones} onChange={(e) => setF({ ...f, jobMilestones: e.target.value })} /></Field>
           <Field label="Tell partners a benefit is ending (days before)"><input type="number" min="1" max="90" className={inputClass} value={f.expiryNoticeDays} onChange={(e) => setF({ ...f, expiryNoticeDays: e.target.value })} /></Field>
           <Field label="Upcoming anniversaries in reports (days ahead)"><input type="number" min="1" max="365" className={inputClass} value={f.anniversaryReportDays} onChange={(e) => setF({ ...f, anniversaryReportDays: e.target.value })} /></Field>
           <ErrorNote message={error} />
-          {canManage && <div><PrimaryButton type="submit" disabled={busy}>Save settings</PrimaryButton></div>}
+          <div><PrimaryButton type="submit" disabled={busy}>Save settings</PrimaryButton></div>
         </fieldset>
       </form>
-      {canManage && (
-        <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4">
-          <div><h2 className="text-base font-extrabold text-[#0A2257]">Job eligibility</h2><p className="text-xs text-slate-600">Stop a fake, duplicate or invalid completed job counting towards rank. Cancelled jobs never count. Every change is logged.</p></div>
-          <Field label="Job ID"><input className={inputClass} value={job.id} onChange={(e) => setJob({ ...job, id: e.target.value })} /></Field>
-          <Field label="Reason"><input maxLength={500} className={inputClass} value={job.reason} onChange={(e) => setJob({ ...job, reason: e.target.value })} /></Field>
-          {jobNote && <p role="status" className="text-sm font-semibold text-emerald-700">{jobNote}</p>}
-          <div className="flex gap-2">
-            <PrimaryButton type="button" disabled={!job.id.trim() || job.reason.trim().length < 3} onClick={() => changeJob(true)}>Do not count</PrimaryButton>
-            <SecondaryButton type="button" disabled={!job.id.trim() || job.reason.trim().length < 3} onClick={() => changeJob(false)}>Count again</SecondaryButton>
-          </div>
-        </section>
-      )}
+      <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4">
+        <div><h2 className="text-base font-extrabold text-[#0A2257]">Job eligibility</h2><p className="text-xs text-slate-600">Stop a fake, duplicate or invalid completed job counting towards rank. Cancelled jobs never count. Every change is logged.</p></div>
+        <Field label="Job ID"><input className={inputClass} value={job.id} onChange={(e) => setJob({ ...job, id: e.target.value })} /></Field>
+        <Field label="Reason"><input maxLength={500} className={inputClass} value={job.reason} onChange={(e) => setJob({ ...job, reason: e.target.value })} /></Field>
+        {jobNote && <p role="status" className="text-sm font-semibold text-emerald-700">{jobNote}</p>}
+        <div className="flex gap-2">
+          <PrimaryButton type="button" disabled={!job.id.trim() || job.reason.trim().length < 3} onClick={() => changeJob(true)}>Do not count</PrimaryButton>
+          <SecondaryButton type="button" disabled={!job.id.trim() || job.reason.trim().length < 3} onClick={() => changeJob(false)}>Count again</SecondaryButton>
+        </div>
+      </section>
     </div>
   );
 }

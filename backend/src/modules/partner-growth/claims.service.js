@@ -275,11 +275,7 @@ export async function actOnClaim(id, { action, message = '', amount, method, ref
   const from = claim.status;
   if (!FROM[action].includes(from)) throw new ApiError(409, `A claim that is "${from}" cannot be changed this way. Reload to see its latest status.`);
 
-  const has = (key) => admin.permissions.includes(key);
   const financeStep = (action === 'fulfil' && claim.snapshot.financial) || from === 'Finance Processing';
-  if (!has(financeStep ? 'welfare:finance' : 'welfare:review')) {
-    throw new ApiError(403, financeStep ? 'Only Finance can do this step' : 'You do not have permission to review claims');
-  }
   const actor = { id: admin.id, kind: 'admin', name: (await User.findById(admin.id).select('name').lean())?.name || 'NCC admin' };
 
   let to;

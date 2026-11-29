@@ -1,17 +1,17 @@
 import { test, expect } from '@playwright/test';
 
 // Partner Growth & Welfare on the real screens: an admin sets up and previews
-// a benefit, the partner applies with a document, one admin approves the claim
-// and another records its payout.
+// a benefit, the partner applies with a document, and the same super admin
+// (who has no roles assigned) approves the claim and records its payout.
 
 const API = `${process.env.UI_API_ORIGIN || 'http://localhost:4111'}/api/v1`;
 const SHOTS = process.env.GROWTH_SHOTS || '';
 const unique = () => String(Math.floor(Math.random() * 1_000_000_000)).padStart(9, '0');
 const shot = (page, name, fullPage = true) => (SHOTS ? page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage }) : null);
 
-async function adminPage(browser, request, permissions, errors) {
+async function adminPage(browser, request, errors) {
   const email = `growth-${unique()}@e2e.test`;
-  await request.post(`${API}/_dev/test-user`, { data: { role: 'super_admin', email, password: 'password123', platformPermissions: permissions } });
+  await request.post(`${API}/_dev/test-user`, { data: { role: 'super_admin', email, password: 'password123' } });
   await request.post(`${API}/auth/login`, { data: { role: 'super_admin', identifier: email, password: 'password123' } });
   const code = (await (await request.get(`${API}/_dev/last-otp/${encodeURIComponent(email)}`)).json()).data.code;
   const session = (await (await request.post(`${API}/auth/otp/verify`, { data: { role: 'super_admin', identifier: email, code } })).json()).data;
@@ -29,14 +29,24 @@ async function openAs(browser, session, portal, viewport, errors) {
   return page;
 }
 
-test('a benefit goes from admin preview to a partner claim, approval and separate payout', async ({ browser, request }) => {
+test('a benefit goes from admin preview to a partner claim, approval and payout by one super admin', async ({ browser, request }) => {
   test.setTimeout(180_000);
   const errors = [];
   const benefit = `Fuel Cost Support ${unique().slice(-4)}`;
 
   // ── Admin: ranks, then a new benefit ──
-  const manager = await adminPage(browser, request, ['welfare:manage', 'welfare:review'], errors);
+  const manager = await adminPage(browser, request, errors);
   manager.on('dialog', (d) => d.accept());
+  // The test database keeps its settings between runs.
+  await manager.goto('/super-admin/partner-growth?tab=settings');
+  const twoPerson = manager.getByRole('switch', { name: /^Two-person rule/ });
+  await expect(twoPerson).toBeEnabled();
+  if ((await twoPerson.getAttribute('aria-checked')) === 'true') {
+    await twoPerson.click();
+    await manager.getByRole('button', { name: 'Save settings' }).click();
+    await expect(manager.getByText('Settings saved.')).toBeVisible();
+  }
+  await expect(twoPerson).toHaveAttribute('aria-checked', 'false');
   await manager.goto('/super-admin/partner-growth');
   const ranks = manager.getByRole('table', { name: 'Career ranks' });
   for (const cells of [['TSP', '0 – 99'], ['SSP', '1,000 – 2,499'], ['NCP', '20,000+']]) {
@@ -139,22 +149,19 @@ test('a benefit goes from admin preview to a partner claim, approval and separat
   await claim.getByRole('button', { name: 'Approve', exact: true }).click();
   await claim.getByLabel('Amount to approve (₹)').fill('1200');
   await claim.getByRole('button', { name: 'Approve', exact: true }).click();
-  await expect(claim.getByText('The next step needs a different permission.')).toBeVisible();
+  await expect(claim.getByRole('button', { name: 'Record payout / fulfilment' })).toBeVisible();
   await shot(manager, '10-admin-claim', false);
 
-  // ── Finance: a different admin records the payout ──
-  const finance = await adminPage(browser, request, ['welfare:finance'], errors);
-  await finance.goto('/super-admin/partner-growth?tab=claims');
-  await finance.getByRole('button', { name: claimId }).click();
-  const payout = finance.getByRole('dialog', { name: new RegExp(claimId) });
+  // ── The same admin records the payout ──
+  const payout = claim;
   await payout.getByRole('button', { name: 'Record payout / fulfilment' }).click();
   await expect(payout.getByText(/does not send money/)).toBeVisible();
   await payout.getByLabel('Payment reference').fill('UTR-TEST-1');
   await payout.getByRole('button', { name: 'Record payout / fulfilment' }).click();
   await expect(payout).toContainText('ref UTR-TEST-1');
-  await finance.goto('/super-admin/partner-growth?tab=reports');
-  await expect(finance.getByRole('table', { name: 'Benefits, eligibility and fund use' }).getByRole('row').filter({ hasText: benefit })).toContainText('₹1,200');
-  await shot(finance, '11-admin-reports');
+  await manager.goto('/super-admin/partner-growth?tab=reports');
+  await expect(manager.getByRole('table', { name: 'Benefits, eligibility and fund use' }).getByRole('row').filter({ hasText: benefit })).toContainText('₹1,200');
+  await shot(manager, '11-admin-reports');
 
   // ── Partner: sees it paid ──
   await partner.reload();
@@ -175,11 +182,14 @@ test('a benefit goes from admin preview to a partner claim, approval and separat
   await expect(manager.getByRole('button', { name: `Activate ${benefit}` })).toBeVisible();
 });
 
-test('an admin without the permission is told what to ask for', async ({ browser, request }) => {
+test('a super admin with no roles assigned can open Brand Billing', async ({ browser, request }) => {
   const errors = [];
-  const page = await adminPage(browser, request, [], errors);
-  await page.goto('/super-admin/partner-growth');
-  await expect(page.getByRole('heading', { name: 'You need permission to open this' })).toBeVisible();
-  await expect(page.getByText('welfare:manage')).toBeVisible();
+  const page = await adminPage(browser, request, errors);
+  await page.goto('/super-admin/partner-growth?tab=claims');
+  await expect(page.getByRole('heading', { name: 'Claims & Approvals' })).toBeVisible();
+  const loaded = page.waitForResponse((r) => r.url().includes('/super-admin/brand-billing/') && r.request().method() === 'GET');
+  await page.getByRole('link', { name: 'Brand Billing' }).or(page.getByRole('button', { name: 'Brand Billing' })).first().click();
+  expect((await loaded).status()).toBe(200);
+  await expect(page).toHaveURL(/brand-billing/);
   expect(errors).toEqual([]);
 });

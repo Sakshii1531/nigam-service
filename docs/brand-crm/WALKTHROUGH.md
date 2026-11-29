@@ -178,11 +178,10 @@ In **Super Admin**:
 4. Open **Warranty Catalogue**.
 5. Enable warranty intake and include **AC** in the brand's coverage.
 6. Ensure an AC complaint issue exists and is selectable.
-7. Confirm that the NCC Finance test user has `billing:manage` and can open
-   **Brand Billing**.
+7. Confirm that the NCC Super Admin can open **Brand Billing**.
 
 **Check:** this brand can accept AC complaints, and the required finance screen
-is available. An NCC Super Admin title alone does not guarantee finance access.
+is available. Every NCC Super Admin has finance access.
 
 ## 3. Prepare an eligible partner
 

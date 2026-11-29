@@ -15,7 +15,6 @@ import { autoCloseCompletedClaims } from './modules/partner-warranty/partnerWarr
 import { runSlaSweep } from './modules/partner-warranty/claimSla.service.js';
 import { runWebhookSweep } from './modules/partner-warranty/claimWebhooks.service.js';
 import { runGrowthSweep } from './modules/partner-growth/progress.service.js';
-import { ensureWelfarePermissions } from './modules/partner-growth/permissions.js';
 
 async function main() {
   const modelCount = await registerAllModels();
@@ -133,7 +132,6 @@ async function main() {
   const billingTimer = setInterval(runBillingSweep, 60 * 60 * 1000);
 
   // Partner Growth & Welfare: anniversaries, unlocks and ended schemes, hourly.
-  ensureWelfarePermissions().catch((err) => console.warn('[partner-growth] permissions not ready:', err.message));
   let growthRunning = false;
   const runGrowth = async () => {
     if (growthRunning) return;

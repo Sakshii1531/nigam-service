@@ -46,8 +46,7 @@ missing or you cannot complete an action.
   Customer. Brand Admin and Super Admin have separate portal tokens and can
   coexist, but separate profiles make role testing clearer. Use another
   profile for a second brand or a restricted CCE account.
-- Give the NCC Finance test user `billing:manage`. The Super Admin title by
-  itself does not guarantee Brand Billing access.
+- Every Super Admin has Brand Billing access; no extra permission is needed.
 
 ### Fresh seeded accounts
 

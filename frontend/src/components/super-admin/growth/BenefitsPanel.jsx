@@ -187,7 +187,7 @@ function PreviewModal({ benefit, ranks, options, onClose, onPreviewed }) {
   );
 }
 
-export default function BenefitsPanel({ title, hint, kind, categories, benefits, config, options, canManage, reload, onToast }) {
+export default function BenefitsPanel({ title, hint, kind, categories, benefits, config, options, reload, onToast }) {
   const [modal, setModal] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -218,12 +218,10 @@ export default function BenefitsPanel({ title, hint, kind, categories, benefits,
     <section className="rounded-2xl border border-slate-200 bg-white">
       <div className="flex flex-wrap items-start justify-between gap-3 p-4">
         <div><h2 className="text-base font-extrabold text-[#0A2257]">{title}</h2><p className="max-w-2xl text-xs text-slate-600">{hint}</p></div>
-        {canManage && (
-          <div className="flex flex-wrap gap-2">
-            {!categories && <SecondaryButton disabled={busy} onClick={() => run(() => post('/examples', {}), (r) => (r.added.length ? `${r.added.length} example drafts added.` : 'The example drafts are already here.'))}>Add example drafts</SecondaryButton>}
-            <PrimaryButton onClick={() => setModal({ type: 'edit', benefit: { ...blank(kind || 'benefit'), category: categories?.[0] || '' } })}><Plus size={14} /> New {kind === 'scheme' ? 'scheme' : 'benefit'}</PrimaryButton>
-          </div>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {!categories && <SecondaryButton disabled={busy} onClick={() => run(() => post('/examples', {}), (r) => (r.added.length ? `${r.added.length} example drafts added.` : 'The example drafts are already here.'))}>Add example drafts</SecondaryButton>}
+          <PrimaryButton onClick={() => setModal({ type: 'edit', benefit: { ...blank(kind || 'benefit'), category: categories?.[0] || '' } })}><Plus size={14} /> New {kind === 'scheme' ? 'scheme' : 'benefit'}</PrimaryButton>
+        </div>
       </div>
       <div className="px-4"><ErrorNote message={error} /></div>
       {!list.length && <p className="p-8 text-center text-sm text-slate-600">Nothing here yet.</p>}
@@ -236,16 +234,14 @@ export default function BenefitsPanel({ title, hint, kind, categories, benefits,
               <p className="text-xs text-slate-600">{b.category} · {b.valueText || FREQUENCY[b.frequency]} · {CLAIM_TYPE[b.claimType]}</p>
               {b.budget > 0 && <p className="text-xs text-slate-600">Budget {money(b.budget)} · approved, unpaid {money(b.reserved)} · paid {money(b.spent)}</p>}
             </div>
-            {canManage && (
-              <div className="flex flex-wrap gap-2">
-                <SecondaryButton aria-label={`Preview ${b.name}`} onClick={() => setModal({ type: 'preview', benefit: b })}><Eye size={13} /> Preview</SecondaryButton>
-                <SecondaryButton aria-label={`Edit ${b.name}`} onClick={() => setModal({ type: 'edit', benefit: b })}><Pencil size={13} /> Edit</SecondaryButton>
-                {b.status === 'Active' && !b.autoUnlock && <SecondaryButton disabled={busy} onClick={() => unlock(b)}><Unlock size={13} /> Unlock</SecondaryButton>}
-                {b.status === 'Active'
-                  ? <SecondaryButton disabled={busy} aria-label={`Pause ${b.name}`} onClick={() => run(() => post(`/${b.id}/status`, { status: 'Paused', version: b.version }), `${b.name} is paused.`)}>Pause</SecondaryButton>
-                  : b.status !== 'Expired' && <PrimaryButton disabled={busy} aria-label={`Activate ${b.name}`} onClick={() => activate(b)}>Activate</PrimaryButton>}
-              </div>
-            )}
+            <div className="flex flex-wrap gap-2">
+              <SecondaryButton aria-label={`Preview ${b.name}`} onClick={() => setModal({ type: 'preview', benefit: b })}><Eye size={13} /> Preview</SecondaryButton>
+              <SecondaryButton aria-label={`Edit ${b.name}`} onClick={() => setModal({ type: 'edit', benefit: b })}><Pencil size={13} /> Edit</SecondaryButton>
+              {b.status === 'Active' && !b.autoUnlock && <SecondaryButton disabled={busy} onClick={() => unlock(b)}><Unlock size={13} /> Unlock</SecondaryButton>}
+              {b.status === 'Active'
+                ? <SecondaryButton disabled={busy} aria-label={`Pause ${b.name}`} onClick={() => run(() => post(`/${b.id}/status`, { status: 'Paused', version: b.version }), `${b.name} is paused.`)}>Pause</SecondaryButton>
+                : b.status !== 'Expired' && <PrimaryButton disabled={busy} aria-label={`Activate ${b.name}`} onClick={() => activate(b)}>Activate</PrimaryButton>}
+            </div>
           </li>
         ))}
       </ul>

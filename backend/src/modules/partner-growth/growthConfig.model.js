@@ -46,8 +46,8 @@ const growthConfigSchema = new mongoose.Schema(
       jobMilestones: { type: [Number], default: [1, 50, 100, 500, 1000, 5000, 10000, 20000] },
       expiryNoticeDays: { type: Number, default: 7, min: 1 },
       anniversaryReportDays: { type: Number, default: 30, min: 1 },
-      // Whoever approves a claim cannot also record its payout.
-      separateFinanceApprover: { type: Boolean, default: true },
+      // Optional: whoever approves a claim cannot also record its payout.
+      separateFinanceApprover: { type: Boolean, default: false },
     },
     // Raised on each save, so two admins cannot overwrite each other unseen.
     revision: { type: Number, default: 1 },
