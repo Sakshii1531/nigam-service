@@ -8,11 +8,11 @@ import { ApiError } from '../../middleware/errorHandler.js';
 const directory = process.env.PROVIDER_KYC_DIR || fileURLToPath(new URL('../../../.private-kyc/', import.meta.url));
 const key = () => createHash('sha256').update(process.env.PROVIDER_KYC_KEY || env.jwt.accessSecret).digest();
 const decodeCloud = ref => JSON.parse(Buffer.from(ref.slice(10), 'base64url').toString());
-export async function storePrivateKyc(file) {
-  if (!file || !['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(file.mimetype) || file.size > 5 * 1024 * 1024) throw new ApiError(400, 'Upload Aadhaar as a JPG, PNG, WebP or PDF up to 5 MB');
+export async function storePrivateKyc(file, { label = 'Aadhaar', folder = 'provider-kyc' } = {}) {
+  if (!file || !['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(file.mimetype) || file.size > 5 * 1024 * 1024) throw new ApiError(400, `Upload ${label} as a JPG, PNG, WebP or PDF up to 5 MB`);
   if (isCloudinaryConfigured) {
     const result = await new Promise((resolve, reject) => {
-      const stream = cloudinary.uploader.upload_stream({ resource_type: 'auto', type: 'authenticated', folder: `${env.cloudinary.uploadFolder}/provider-kyc`, public_id: randomUUID() }, (error, value) => error ? reject(error) : resolve(value));
+      const stream = cloudinary.uploader.upload_stream({ resource_type: 'auto', type: 'authenticated', folder: `${env.cloudinary.uploadFolder}/${folder}`, public_id: randomUUID() }, (error, value) => error ? reject(error) : resolve(value));
       stream.end(file.buffer);
     });
     return `kyc-cloud:${Buffer.from(JSON.stringify({ publicId: result.public_id, format: result.format || '', resourceType: result.resource_type })).toString('base64url')}`;

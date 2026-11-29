@@ -47,18 +47,6 @@ const segmentSchema = new mongoose.Schema(
   { _id: false },
 );
 
-// Partner (service provider) badges: a partner holds the highest badge whose
-// minJobs their completed jobs have reached. The super admin names them and
-// sets where each starts, e.g. Bronze from 1, Silver from 100.
-const partnerBadgeSchema = new mongoose.Schema(
-  {
-    name: { type: String, required: true },
-    minJobs: { type: Number, required: true, min: 0 },
-    color: { type: String, default: '' },
-  },
-  { _id: false },
-);
-
 const rewardsProgramSchema = new mongoose.Schema(
   {
     isActive: { type: Boolean, default: true },
@@ -69,7 +57,6 @@ const rewardsProgramSchema = new mongoose.Schema(
     },
     levels: { type: [levelSchema], default: undefined },
     tasks: { type: [taskSchema], default: undefined },
-    partnerBadges: { type: [partnerBadgeSchema], default: undefined },
     spinWheel: {
       isActive: { type: Boolean, default: true },
       xpPerSpin: { type: Number, default: 10, min: 0 },
@@ -96,14 +83,6 @@ export const DEFAULT_TASKS = [
   { key: 'refer_friend', title: 'Refer a friend', hint: 'A friend joins with your code', coins: 100, xp: 100, isActive: true },
 ];
 
-export const DEFAULT_PARTNER_BADGES = [
-  { name: 'New Partner', minJobs: 0, color: '#64748B' },
-  { name: 'Bronze', minJobs: 1, color: '#B45309' },
-  { name: 'Silver', minJobs: 100, color: '#64748B' },
-  { name: 'Gold', minJobs: 500, color: '#CA8A04' },
-  { name: 'Platinum', minJobs: 1000, color: '#0D47A1' },
-];
-
 export const DEFAULT_SEGMENTS = [
   { label: '10 Coins', prizeType: 'coins', value: 10, probability: 30 },
   { label: 'Try Again', prizeType: 'none', value: 0, probability: 25 },
@@ -120,14 +99,7 @@ export const DEFAULT_SEGMENTS = [
  */
 export async function getRewardsProgram() {
   let program = await RewardsProgram.findOne();
-  if (program) {
-    // Programmes saved before partner badges existed get the defaults.
-    if (!program.partnerBadges?.length) {
-      program.partnerBadges = DEFAULT_PARTNER_BADGES;
-      await program.save();
-    }
-    return program;
-  }
+  if (program) return program;
   const legacy = await SpinWheelConfig.findOne().lean();
   const legacySegments = (legacy?.segments || []).map((s) => ({
     label: s.label,
@@ -139,7 +111,6 @@ export async function getRewardsProgram() {
   program = await RewardsProgram.create({
     levels: DEFAULT_LEVELS,
     tasks: DEFAULT_TASKS,
-    partnerBadges: DEFAULT_PARTNER_BADGES,
     spinWheel: {
       isActive: legacy ? legacy.isActive !== false : true,
       // An old wheel whose odds didn't add up to 100 is replaced by the default.
@@ -165,25 +136,5 @@ export function levelFor(xp, levels) {
     dailySpins: current.dailySpins ?? 1,
     perks: current.perks || '',
     next: next ? { number: index + 2, name: next.name, xpRequired: next.xpRequired } : null,
-  };
-}
-
-/** The badge a partner with `completedJobs` holds, and how far the next one is. */
-export function badgeFor(completedJobs, badges) {
-  const sorted = [...(badges?.length ? badges : DEFAULT_PARTNER_BADGES)].sort((a, b) => a.minJobs - b.minJobs);
-  const jobs = completedJobs || 0;
-  let index = -1;
-  sorted.forEach((b, i) => {
-    if (jobs >= b.minJobs) index = i;
-  });
-  const next = sorted[index + 1] || null;
-  const current = index >= 0 ? sorted[index] : null;
-  return {
-    number: index + 1,
-    name: current?.name || null,
-    color: current?.color || '',
-    minJobs: current?.minJobs ?? 0,
-    completedJobs: jobs,
-    next: next ? { name: next.name, minJobs: next.minJobs, color: next.color || '', jobsToGo: next.minJobs - jobs } : null,
   };
 }

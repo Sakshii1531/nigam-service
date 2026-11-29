@@ -59,7 +59,6 @@ async function saveProgram(changes = {}, status = 200) {
     earning: program.earning,
     levels: program.levels,
     tasks: program.tasks,
-    partnerBadges: program.partnerBadges,
     spinWheel: { isActive: program.spinWheel.isActive, xpPerSpin: program.spinWheel.xpPerSpin, segments: program.spinWheel.segments },
     ...changes,
   };
@@ -155,30 +154,5 @@ describe('Rewards Program — tasks and spending', () => {
     const rewards = (await asCustomer(api().get('/api/v1/wallet/rewards')).expect(200)).body.data;
     expect(rewards.level).toMatchObject({ number: 2, name: 'Silver', next: { name: 'Gold', xpRequired: 1500 } });
     expect(rewards.spinsLeft).toBe(2);
-  });
-});
-
-describe('Rewards Program — partner badges', () => {
-  it('the admin names the badges and their job ranges; a partner sees the badge their completed jobs reach', async () => {
-    const { ServiceProvider } = await import('../src/modules/service-provider/serviceProvider.model.js');
-    await ServiceProvider.deleteMany({});
-    const spUser = await User.create({ role: ROLES.SERVICE_PROVIDER, phone: '9811100001', name: 'Badge Partner', passwordHash: await hashPassword('password123') });
-    await ServiceProvider.create({ user: spUser._id, name: 'Badge Partner', phone: '9811100001', status: 'Active', completedJobsCount: 150 });
-
-    expect((await saveProgram({ partnerBadges: [{ name: 'Rookie', minJobs: 5, color: '' }] }, 400)).body.error.message).toMatch(/must start at 0/);
-    expect((await saveProgram({ partnerBadges: [{ name: 'A', minJobs: 0, color: '' }, { name: 'B', minJobs: 0, color: '' }] }, 400)).body.error.message).toMatch(/Two partner badges start at 0/);
-    const saved = await saveProgram({
-      partnerBadges: [
-        { name: 'Starter', minJobs: 0, color: '#64748B' },
-        { name: 'Pro Fixer', minJobs: 100, color: '#CA8A04' },
-        { name: 'Master', minJobs: 500, color: '#0D47A1' },
-      ],
-    });
-    expect(saved.body.data.stats.partnersPerBadge).toEqual([{ name: 'Starter', partners: 0 }, { name: 'Pro Fixer', partners: 1 }, { name: 'Master', partners: 0 }]);
-
-    const spToken = (await api().post('/api/v1/auth/login').send({ role: 'service_provider', identifier: '9811100001', password: 'password123' }).expect(200)).body.data.accessToken;
-    const profile = (await api().get('/api/v1/service-provider/profile/profile').set('Authorization', `Bearer ${spToken}`).expect(200)).body.data;
-    expect(profile.badge).toMatchObject({ name: 'Pro Fixer', completedJobs: 150, next: { name: 'Master', minJobs: 500, jobsToGo: 350 } });
-    expect(profile.badges.map((b) => b.name)).toEqual(['Starter', 'Pro Fixer', 'Master']);
   });
 });

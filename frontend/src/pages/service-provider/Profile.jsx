@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import PartnerBadgeCard from '../../components/service-provider/PartnerBadgeCard';
+import ProfileGrowthCard from '../../components/service-provider/growth/ProfileGrowthCard';
 import { useNavigate } from 'react-router-dom';
 import {
   ClipboardList, Star, ChevronRight,
@@ -358,8 +358,8 @@ const ProfilePage = () => {
             </div>
           </div>
 
-          {/* Badge from completed jobs (Super Admin → Rewards Program) */}
-          <PartnerBadgeCard />
+          {/* Career rank, loyalty and welfare (Super Admin → Partner Growth & Welfare) */}
+          <ProfileGrowthCard />
 
           {/* 3. PERFORMANCE STATS STRIP */}
           <div className="grid grid-cols-2 gap-3">

@@ -5,8 +5,7 @@ import { Review } from '../reviews/review.model.js';
 import { Referral } from './referral.model.js';
 import { WalletLedger } from '../payments-wallet/walletLedger.model.js';
 import { creditCoins, syncLevel } from '../payments-wallet/wallet.service.js';
-import { getRewardsProgram, levelFor, badgeFor, RewardsProgram, TASK_KEYS } from './rewardsProgram.model.js';
-import { ServiceProvider } from '../service-provider/serviceProvider.model.js';
+import { getRewardsProgram, levelFor, RewardsProgram, TASK_KEYS } from './rewardsProgram.model.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 
 // Customer side of the Rewards Program (rewardsProgram.model.js): what the
@@ -183,18 +182,9 @@ export function validateProgram(body) {
     const bad = segments.find((s) => s.prizeType !== 'none' && !(s.value > 0));
     if (bad) throw new ApiError(400, `"${bad.label}" needs a value (how many coins or spins it gives).`);
   }
-  const badges = [...(body.partnerBadges || [])].sort((a, b) => a.minJobs - b.minJobs);
-  if (!badges.length) throw new ApiError(400, 'Add at least one partner badge.');
-  if (badges[0].minJobs !== 0) throw new ApiError(400, 'The first partner badge must start at 0 completed jobs, so every partner has one.');
-  for (let i = 1; i < badges.length; i += 1) {
-    if (badges[i].minJobs === badges[i - 1].minJobs) throw new ApiError(400, `Two partner badges start at ${badges[i].minJobs} jobs. Each badge must start higher than the one before.`);
-  }
-  const badgeNames = badges.map((b) => b.name.trim().toLowerCase());
-  if (new Set(badgeNames).size !== badgeNames.length) throw new ApiError(400, 'Each partner badge needs a different name.');
-
   const keys = (body.tasks || []).map((t) => t.key);
   if (new Set(keys).size !== keys.length) throw new ApiError(400, 'Each task can appear only once.');
-  return { ...body, levels, partnerBadges: badges };
+  return { ...body, levels };
 }
 
 export async function getProgramForAdmin() {
@@ -209,7 +199,6 @@ export async function updateProgram(body) {
   program.earning = clean.earning;
   program.levels = clean.levels;
   program.tasks = clean.tasks;
-  program.partnerBadges = clean.partnerBadges;
   program.spinWheel = clean.spinWheel;
   await program.save();
   // Levels may have moved: put every customer on the level their XP now reaches.
@@ -218,24 +207,16 @@ export async function updateProgram(body) {
 }
 
 async function programStats(program) {
-  const [given, spins, customers, partners] = await Promise.all([
+  const [given, spins, customers] = await Promise.all([
     WalletLedger.aggregate([{ $match: { delta: { $gt: 0 }, reason: { $ne: 'refund' } } }, { $group: { _id: '$reason', coins: { $sum: '$delta' } } }]),
     WalletLedger.countDocuments({ reason: 'spin_wheel' }),
     User.find({ role: 'customer' }).select('xp').lean(),
-    ServiceProvider.find({}).select('completedJobsCount').lean(),
   ]);
   const byReason = Object.fromEntries(given.map((g) => [g._id, g.coins]));
   const levels = [...(program.levels || [])].sort((a, b) => a.xpRequired - b.xpRequired);
   const perLevel = levels.map((l) => ({ name: l.name, customers: 0 }));
   for (const c of customers) perLevel[levelFor(c.xp || 0, levels).number - 1].customers += 1;
-  const badges = [...(program.partnerBadges || [])].sort((a, b) => a.minJobs - b.minJobs);
-  const perBadge = badges.map((b) => ({ name: b.name, partners: 0 }));
-  for (const p of partners) {
-    const { number } = badgeFor(p.completedJobsCount || 0, badges);
-    if (number > 0) perBadge[number - 1].partners += 1;
-  }
   return {
-    partnersPerBadge: perBadge,
     coinsGiven: Object.values(byReason).reduce((a, b) => a + b, 0),
     coinsBySource: { spending: byReason.earned || 0, spinWheel: byReason.spin_wheel || 0, referrals: byReason.referral || 0 },
     spinPrizesWon: spins,

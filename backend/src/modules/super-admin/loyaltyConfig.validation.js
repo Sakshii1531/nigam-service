@@ -63,18 +63,6 @@ export const updateRewardsProgramSchema = z
           .strict(),
       )
       .max(3),
-    partnerBadges: z
-      .array(
-        z
-          .object({
-            name: z.string().trim().min(1).max(30),
-            minJobs: z.coerce.number().int().min(0).max(1000000),
-            color: z.string().trim().max(20).default(''),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(15),
     spinWheel: z
       .object({
         isActive: z.boolean(),

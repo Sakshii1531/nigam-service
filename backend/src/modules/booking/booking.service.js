@@ -14,7 +14,7 @@ import { Job } from '../service-provider/job.model.js';
 import { PartOrder } from '../service-provider/partOrder.model.js';
 import { ServiceProvider } from '../service-provider/serviceProvider.model.js';
 import { extraWorkView } from '../service-provider/extraWork.js';
-import { getRewardsProgram, badgeFor } from '../rewards-loyalty/rewardsProgram.model.js';
+import { publicRank } from '../partner-growth/progress.service.js';
 
 // How long a booking keeps looking for a service provider before giving up.
 import { SEARCH_WINDOW_MS, PAYMENT_WINDOW_MS } from '../shared/dispatchPolicy.js';
@@ -597,8 +597,10 @@ export async function getBooking(userId, id) {
   const job = booking.serviceRequest ? await Job.findOne({ serviceRequest: booking.serviceRequest._id || booking.serviceRequest }) : null;
   const json = booking.toJSON();
   if (json.serviceProvider && typeof json.serviceProvider === 'object') {
-    const program = await getRewardsProgram();
-    json.serviceProvider.badge = badgeFor(booking.serviceProvider.completedJobsCount || 0, program.partnerBadges);
+    // The partner's career rank and eligible job count, from the one place that works them out.
+    const { rank, jobs } = await publicRank(booking.serviceProvider);
+    json.serviceProvider.rank = rank;
+    json.serviceProvider.completedJobsCount = jobs;
   }
   if (job) {
     // Other appliances serviced on this visit, and spare-part prices waiting

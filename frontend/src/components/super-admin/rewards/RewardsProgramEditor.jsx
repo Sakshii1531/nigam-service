@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Award, Coins, Gift, Loader2, Plus, RotateCcw, Save, Sparkles, Trash2, TrendingUp, Trophy, Users } from 'lucide-react';
+import { Coins, Gift, Loader2, Plus, RotateCcw, Save, Sparkles, Trash2, TrendingUp, Trophy, Users } from 'lucide-react';
 import { apiRequest } from '../../../lib/apiClient';
 
 const WHEEL_COLORS = ['#0D47A1', '#F59E0B', '#10B981', '#EF4444', '#8B5CF6', '#06B6D4', '#EC4899', '#84CC16', '#F97316', '#6366F1', '#14B8A6', '#E11D48'];
@@ -82,8 +82,8 @@ function WheelPreview({ segments }) {
 
 /**
  * Super Admin → Rewards Program: the customer rewards (earning, levels,
- * one-time tasks, spin wheel) and the partner badges, edited together and
- * saved with one button. The server re-checks everything on save.
+ * one-time tasks, spin wheel), edited together and saved with one button.
+ * Partner ranks are in Partner Growth & Welfare. The server re-checks everything on save.
  */
 export default function RewardsProgramEditor({ onToast, focus }) {
   const [draft, setDraft] = useState(null);
@@ -99,7 +99,6 @@ export default function RewardsProgramEditor({ onToast, focus }) {
       isActive: p.isActive,
       earning: { coinsPer100: p.earning?.coinsPer100 ?? 0, xpPer100: p.earning?.xpPer100 ?? 0 },
       levels: (p.levels || []).map(({ name, xpRequired, dailySpins, perks }) => ({ name, xpRequired, dailySpins, perks: perks || '' })),
-      partnerBadges: (p.partnerBadges || []).map(({ name, minJobs, color }) => ({ name, minJobs, color: color || '' })),
       tasks: (p.tasks || []).map(({ key, title, hint, coins, xp, isActive }) => ({ key, title, hint: hint || '', coins, xp, isActive })),
       spinWheel: {
         isActive: p.spinWheel?.isActive ?? true,
@@ -149,7 +148,6 @@ export default function RewardsProgramEditor({ onToast, focus }) {
       const body = structuredClone(draft);
       body.earning = { coinsPer100: Number(body.earning.coinsPer100) || 0, xpPer100: Number(body.earning.xpPer100) || 0 };
       body.levels = body.levels.map((l) => ({ ...l, xpRequired: Number(l.xpRequired) || 0, dailySpins: Number(l.dailySpins) || 0 }));
-      body.partnerBadges = body.partnerBadges.map((b) => ({ ...b, minJobs: Number(b.minJobs) || 0 }));
       body.tasks = body.tasks.map((t) => ({ ...t, coins: Number(t.coins) || 0, xp: Number(t.xp) || 0 }));
       body.spinWheel = {
         ...body.spinWheel,
@@ -157,7 +155,7 @@ export default function RewardsProgramEditor({ onToast, focus }) {
         segments: body.spinWheel.segments.map((s) => ({ ...s, value: s.prizeType === 'none' ? 0 : Number(s.value) || 0, probability: Number(s.probability) || 0 })),
       };
       apply(await apiRequest('/super-admin/loyalty/program', { method: 'PUT', auth: true, body }));
-      onToast?.('Rewards program saved. Customers and partners see it now.');
+      onToast?.('Rewards program saved. Customers see it now.');
     } catch (err) {
       setError(err.message || 'Could not save the rewards program.');
     } finally {
@@ -169,22 +167,13 @@ export default function RewardsProgramEditor({ onToast, focus }) {
     return error ? <p className="text-sm text-red-600 font-semibold">{error}</p> : <Loader2 className="animate-spin text-slate-400 mx-auto" />;
   }
 
-  const sortedBadges = [...draft.partnerBadges].map((b, i) => ({ ...b, i })).sort((a, b) => Number(a.minJobs) - Number(b.minJobs));
-  const badgeRange = (b) => {
-    const pos = sortedBadges.findIndex((x) => x.i === b.i);
-    const next = sortedBadges[pos + 1];
-    if (!next) return `${b.minJobs}+ jobs`;
-    const end = Math.max(Number(next.minJobs) - 1, Number(b.minJobs));
-    return end === Number(b.minJobs) ? `${b.minJobs} jobs` : `${b.minJobs}–${end} jobs`;
-  };
-
   return (
     <div className="flex flex-col gap-5">
       {/* Header + save */}
       <div className="flex flex-wrap items-center justify-between gap-3 sticky top-16 z-20 bg-white/95 backdrop-blur py-2 -mt-2">
         <div>
           <h2 className="text-base font-black text-slate-800">Rewards Program</h2>
-          <p className="text-xs text-slate-500">Coins, levels, tasks and the spin wheel for customers, and badges for partners. Everything here is live after you save.</p>
+          <p className="text-xs text-slate-500">Coins, levels, tasks and the spin wheel for customers. Everything here is live after you save.</p>
         </div>
         <div className="flex items-center gap-3">
           <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
@@ -202,7 +191,7 @@ export default function RewardsProgramEditor({ onToast, focus }) {
         </div>
       </div>
       {error && <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3" role="alert">{error}</p>}
-      {!draft.isActive && <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">The program is off: customers earn no coins or XP, cannot spin and see no tasks. Partner badges still show.</p>}
+      {!draft.isActive && <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">The program is off: customers earn no coins or XP, cannot spin and see no tasks.</p>}
 
       {/* Stats */}
       {stats && (
@@ -263,44 +252,6 @@ export default function RewardsProgramEditor({ onToast, focus }) {
           </table>
         </div>
         <p className="text-[11px] text-slate-500">The first level must start at 0 XP. Levels are ordered by XP when saved.</p>
-      </Section>
-
-      {/* Partner badges */}
-      <Section
-        id="partner-badges"
-        icon={Award}
-        title="Partner badges"
-        hint="Partners earn badges as they complete jobs. A partner holds the badge whose range their completed jobs fall in. The badge shows on their profile and to customers."
-        action={<AddButton disabled={draft.partnerBadges.length >= 15} onClick={() => set(['partnerBadges'], [...draft.partnerBadges, { name: '', minJobs: '', color: '' }])}>Add badge</AddButton>}>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs" aria-label="Partner badges">
-            <thead className="text-[10px] uppercase text-slate-500 text-left">
-              <tr><th className="p-2">Badge name</th><th className="p-2">From completed jobs</th><th className="p-2">Range</th><th className="p-2">Colour</th><th className="p-2">Partners now</th><th /></tr>
-            </thead>
-            <tbody>
-              {draft.partnerBadges.map((b, i) => (
-                <tr key={i} className="border-t border-slate-100">
-                  <td className="p-2"><input className={input} value={b.name} maxLength={30} onChange={(e) => update(['partnerBadges'], i, 'name', e.target.value)} aria-label={`Badge ${i + 1} name`} /></td>
-                  <td className="p-2 w-36"><input type="number" min="0" className={input} value={b.minJobs} onChange={(e) => update(['partnerBadges'], i, 'minJobs', num(e.target.value))} aria-label={`Badge ${i + 1} from jobs`} /></td>
-                  <td className="p-2 text-slate-600 font-semibold whitespace-nowrap">{b.minJobs === '' ? '—' : badgeRange({ ...b, i })}</td>
-                  <td className="p-2 w-24">
-                    <input type="color" value={b.color || '#0D47A1'} onChange={(e) => update(['partnerBadges'], i, 'color', e.target.value)} aria-label={`Badge ${i + 1} colour`} className="w-10 h-8 rounded border border-slate-200 cursor-pointer" />
-                  </td>
-                  <td className="p-2 text-slate-600 font-bold">{stats?.partnersPerBadge?.find((x) => x.name === b.name)?.partners ?? '—'}</td>
-                  <td className="p-2 text-right"><RemoveButton disabled={draft.partnerBadges.length <= 1} label={`Remove badge ${b.name || i + 1}`} onClick={() => set(['partnerBadges'], draft.partnerBadges.filter((_, j) => j !== i))} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {sortedBadges.map((b) => (
-            <span key={b.i} className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold text-white" style={{ background: b.color || '#0D47A1' }}>
-              <Award size={12} /> {b.name || 'Unnamed'} · {b.minJobs === '' ? '?' : badgeRange(b)}
-            </span>
-          ))}
-        </div>
-        <p className="text-[11px] text-slate-500">The first badge must start at 0 jobs, so every partner has one. A partner is notified when a completed job moves them up.</p>
       </Section>
 
       {/* Tasks */}

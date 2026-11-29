@@ -639,16 +639,17 @@ const BookingDetails = () => {
                   </p>
                   <div className="flex items-center gap-1 mt-1 text-xs font-bold text-amber-600">
                     <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                    {/* Real rating, completed jobs and the partner's badge (Rewards Program). */}
+                    {/* Real rating, eligible jobs and the partner's career rank. */}
                     <span>
                       {booking.serviceProvider.rating > 0 ? Number(booking.serviceProvider.rating).toFixed(1) : "New"} •{" "}
                       {booking.serviceProvider.completedJobsCount || 0} jobs completed
                     </span>
-                    {booking.serviceProvider.badge?.name && (
+                    {booking.serviceProvider.rank && (
                       <span
                         className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-black text-white"
-                        style={{ background: booking.serviceProvider.badge.color || "#0D47A1" }}>
-                        {booking.serviceProvider.badge.name}
+                        title={booking.serviceProvider.rank.name}
+                        style={{ background: "#0A2257" }}>
+                        {booking.serviceProvider.rank.abbr}
                       </span>
                     )}
                   </div>

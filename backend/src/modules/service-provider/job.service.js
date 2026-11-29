@@ -37,7 +37,7 @@ import { initialJobPayout, withAddOnPayout, computeJobBilling } from '../shared/
 import { computeCharges } from '../shared/pricingEngine.js';
 import { extraWorkView } from './extraWork.js';
 import { awardForSpend } from '../rewards-loyalty/rewards.service.js';
-import { getRewardsProgram, badgeFor } from '../rewards-loyalty/rewardsProgram.model.js';
+import { syncPartner } from '../partner-growth/progress.service.js';
 import { loadBookableOfferings } from '../catalog/offeringBrowse.service.js';
 import { buildQuote } from '../catalog/quote.service.js';
 import { toRupees } from '../catalog/money.js';
@@ -1546,28 +1546,18 @@ async function finalizeJobCompletion(job, payment) {
   job.activeStep = 'completed';
   await job.save();
 
-  const providerAfter = await ServiceProvider.findByIdAndUpdate(serviceProviderId, {
+  await ServiceProvider.findByIdAndUpdate(serviceProviderId, {
     $inc: {
       activeJobsCount: -1,
       completedJobsCount: 1,
       // Cash the partner took from the customer is the company's money in their hand.
       ...(payment?.method === 'Cash' && payment.amount > 0 ? { cashCollected: payment.amount } : {}),
     },
-  }, { new: true });
+  });
 
-  // Partner badges (Rewards Program): tell the partner when this job moved them up.
-  try {
-    const { badges, before, after } = await (async () => {
-      const program = await getRewardsProgram();
-      const count = providerAfter?.completedJobsCount || 0;
-      return { badges: program.partnerBadges, before: badgeFor(count - 1, program.partnerBadges), after: badgeFor(count, program.partnerBadges) };
-    })();
-    if (badges && after.number > before.number && providerAfter?.user) {
-      await emitNotification('partner.badge_earned', { user: providerAfter.user, badge: after.name, jobs: after.completedJobs, next: after.next }).catch(() => {});
-    }
-  } catch (err) {
-    console.warn('[rewards] Could not check the partner badge:', err.message);
-  }
+  // Career rank, job milestones and newly unlocked benefits. The hourly sweep
+  // catches up if this fails, so it never holds up the customer's completion.
+  await syncPartner(serviceProviderId).catch((err) => console.warn('[partner-growth] Could not update after a job:', err.message));
 
   // confirmRepairComplete() already drove the SR to 'Repair Completed'; collecting
   // payment is what hands it off to the customer for final sign-off. 'Closed' itself

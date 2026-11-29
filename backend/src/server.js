@@ -14,6 +14,8 @@ import { reconcilePendingPayments } from './modules/payments-wallet/paymentSettl
 import { autoCloseCompletedClaims } from './modules/partner-warranty/partnerWarrantyJob.service.js';
 import { runSlaSweep } from './modules/partner-warranty/claimSla.service.js';
 import { runWebhookSweep } from './modules/partner-warranty/claimWebhooks.service.js';
+import { runGrowthSweep } from './modules/partner-growth/progress.service.js';
+import { ensureWelfarePermissions } from './modules/partner-growth/permissions.js';
 
 async function main() {
   const modelCount = await registerAllModels();
@@ -130,7 +132,20 @@ async function main() {
   runBillingSweep();
   const billingTimer = setInterval(runBillingSweep, 60 * 60 * 1000);
 
+  // Partner Growth & Welfare: anniversaries, unlocks and ended schemes, hourly.
+  ensureWelfarePermissions().catch((err) => console.warn('[partner-growth] permissions not ready:', err.message));
+  let growthRunning = false;
+  const runGrowth = async () => {
+    if (growthRunning) return;
+    growthRunning = true;
+    try { await runGrowthSweep(); } catch (err) { console.warn('[partner-growth] sweep failed:', err.message); }
+    finally { growthRunning = false; }
+  };
+  runGrowth();
+  const growthTimer = setInterval(runGrowth, 60 * 60 * 1000);
+
   const shutdown = (signal) => {
+    clearInterval(growthTimer);
     clearInterval(billingTimer);
     clearInterval(callbackTimer);
     console.log(`[server] ${signal} received, shutting down`);

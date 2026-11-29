@@ -77,6 +77,7 @@ import { cmsRouter } from './modules/super-admin/cms.routes.js';
 import { homeTileRouter } from './modules/super-admin/homeTile.routes.js';
 import { homeSectionRouter } from './modules/super-admin/homeSection.routes.js';
 import { loyaltyConfigRouter } from './modules/super-admin/loyaltyConfig.routes.js';
+import { partnerGrowthRouter, adminPartnerGrowthRouter } from './modules/partner-growth/partnerGrowth.routes.js';
 import { platformRoleRouter } from './modules/super-admin/platformRole.routes.js';
 import { platformUserRouter } from './modules/super-admin/platformUser.routes.js';
 import { adminServiceProviderRouter } from './modules/super-admin/adminServiceProvider.routes.js';
@@ -227,6 +228,7 @@ export function createApp() {
   app.use('/api/v1/service-provider/inventory', inventoryRouter);
   app.use('/api/v1/service-provider/earnings', earningsRouter);
   app.use('/api/v1/service-provider/academy', academyRouter);
+  app.use('/api/v1/service-provider/growth', partnerGrowthRouter);
   // Brand Panel access control (docs/brand-crm Phase 2): authenticates, checks
   // brand scope and the route's permission — deny by default — before any
   // brand router runs.
@@ -276,6 +278,7 @@ export function createApp() {
   app.use('/api/v1/super-admin/audit-logs', auditLogRouter);
   app.use('/api/v1/super-admin/tracking', liveTrackingRouter);
   app.use('/api/v1/super-admin/loyalty', loyaltyConfigRouter);
+  app.use('/api/v1/super-admin/partner-growth', adminPartnerGrowthRouter);
   app.use('/api/v1/super-admin/roles', platformRoleRouter);
   app.use('/api/v1/super-admin/users', platformUserRouter);
   app.use('/api/v1/super-admin/service-providers', adminServiceProviderRouter);

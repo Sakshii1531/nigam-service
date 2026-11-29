@@ -1,8 +1,7 @@
 import { test, expect } from '@playwright/test';
 
-// Super Admin → Rewards Program (earning, customer levels, partner badges,
-// tasks and the spin wheel on one page) drives the customer Play Zone and the
-// partner's badge.
+// Super Admin → Rewards Program (earning, customer levels, tasks and the spin
+// wheel on one page) drives the customer Play Zone.
 
 const API = `${process.env.UI_API_ORIGIN || 'http://localhost:4111'}/api/v1`;
 const SHOTS = process.env.REWARD_SHOTS || '';
@@ -26,7 +25,7 @@ async function signIn(page, s) {
 
 const shot = (page, name) => (SHOTS ? page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }) : null);
 
-test('admin sets levels, badges and the wheel; the customer and partner see them', async ({ browser, request }) => {
+test('admin sets levels and the wheel; the customer sees them', async ({ browser, request }) => {
   test.setTimeout(120_000);
   const email = `rewards-${uniquePhone()}@e2e.test`;
   await request.post(`${API}/_dev/test-user`, { data: { role: 'super_admin', email, password: 'password123' } });
@@ -34,13 +33,12 @@ test('admin sets levels, badges and the wheel; the customer and partner see them
   // Unique per run: the test database keeps the programme between runs.
   const run = uniquePhone().slice(-4);
   const levelName = `Silver Star ${run}`;
-  const badgeName = `Rising Fixer ${run}`;
 
   const adminPage = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
   await signIn(adminPage, admin);
   await adminPage.goto('/super-admin/loyalty-program?tab=rewards');
   await expect(adminPage.getByRole('heading', { name: 'Rewards Program' })).toBeVisible();
-  for (const section of ['Earning on services', 'Customer levels', 'Partner badges', 'One-time tasks', 'Spin wheel']) {
+  for (const section of ['Earning on services', 'Customer levels', 'One-time tasks', 'Spin wheel']) {
     await expect(adminPage.getByRole('heading', { name: section })).toBeVisible();
   }
   await expect(adminPage.getByRole('img', { name: 'Spin wheel preview' })).toBeVisible();
@@ -48,9 +46,6 @@ test('admin sets levels, badges and the wheel; the customer and partner see them
 
   // Customer levels: rename Silver.
   await adminPage.getByLabel('Level 2 name').fill(levelName);
-  // Partner badges: rename the first paid badge.
-  await adminPage.getByLabel('Badge 2 name').fill(badgeName);
-  await expect(adminPage.getByLabel('Partner badges')).toContainText('1–99 jobs');
 
   // The wheel's chances must add up to 100: break it, see the warning and the server's refusal, then fix it.
   const firstChance = adminPage.getByLabel('Segment 1 chance');
@@ -89,17 +84,4 @@ test('admin sets levels, badges and the wheel; the customer and partner see them
   await result.getByRole('button', { name: /Collect|Continue/ }).click();
   // The one daily spin is used, unless the wheel gave an extra spin.
   await expect(custPage.getByRole('button', { name: wonExtraSpin ? 'Spin now' : 'Come back tomorrow' })).toBeVisible();
-
-  // Partner: the badge their completed jobs reach.
-  const spPhone = uniquePhone();
-  await request.post(`${API}/_dev/test-serviceProvider`, { data: { phone: spPhone, password: 'password123', specs: ['AC'], availability: 'Offline' } });
-  const partner = await session(request, 'service_provider', spPhone);
-  const spPage = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
-  await signIn(spPage, partner);
-  await spPage.goto('/service-provider/profile');
-  const badge = spPage.getByLabel('Your badge');
-  await expect(badge).toBeVisible();
-  await expect(badge).toContainText('New Partner');
-  await expect(badge).toContainText(`1 more job to reach ${badgeName}`);
-  await shot(spPage, 'partner-badge');
 });

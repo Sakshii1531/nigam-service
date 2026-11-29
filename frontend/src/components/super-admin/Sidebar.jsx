@@ -188,6 +188,7 @@ const Sidebar = () => {
     { type: "link", label: "Pending Service Providers", path: "/super-admin/pending-service-providers", icon: <Clock size={18} />, badgeKey: "pendingServiceProviders" },
     { type: "link", label: "City Change Requests", path: "/super-admin/city-change-requests", icon: <RefreshCw size={18} />, badgeKey: "pendingCityChanges" },
     { type: "link", label: "ASM Management", path: "/super-admin/asm", icon: <Users size={18} /> },
+    { type: "link", label: "Partner Growth & Welfare", path: "/super-admin/partner-growth", icon: <Award size={18} /> },
     { type: "link", label: "Provider Kit Catalog", path: "/super-admin/provider-kits", icon: <Package size={18} /> },
     { type: "link", label: "Provider Kit Orders", path: "/super-admin/provider-kit-orders", icon: <Truck size={18} /> },
     { type: "link", label: "Payouts & Advance", path: "/super-admin/settings?tab=commission", icon: <Coins size={18} /> },

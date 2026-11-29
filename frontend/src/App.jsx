@@ -177,6 +177,8 @@ const SuperAdminRevenue = lazy(() => import("./pages/super-admin/Revenue"));
 const SuperAdminPlans = lazy(() => import("./pages/super-admin/Plans"));
 const SuperAdminTransactions = lazy(() => import("./pages/super-admin/Transactions"));
 const SuperAdminCMS = lazy(() => import("./pages/super-admin/CMS"));
+const SuperAdminPartnerGrowth = lazy(() => import("./pages/super-admin/PartnerGrowth"));
+const PartnerGrowthPage = lazy(() => import("./pages/service-provider/Growth"));
 const SuperAdminLoyaltyProgram = lazy(() => import("./pages/super-admin/LoyaltyProgram"));
 const SuperAdminServiceProviderAppCustomization = lazy(() => import("./pages/super-admin/ServiceProviderAppCustomization"));
 const SuperAdminReviewsCustomization = lazy(() => import("./pages/super-admin/ReviewsCustomization"));
@@ -402,7 +404,7 @@ const ScrollToTop = () => {
     // 3. SERVICE_PROVIDER PORTAL
     else if (pathname.startsWith("/service-provider")) {
       if (user && user.role === "service_provider") {
-        const onboardingPaths = ["/service-provider/onboarding", "/service-provider/kits", "/service-provider/profile", "/service-provider/personal-info", "/service-provider/help-support", "/service-provider/notifications", "/service-provider/verification"];
+        const onboardingPaths = ["/service-provider/onboarding", "/service-provider/kits", "/service-provider/profile", "/service-provider/growth", "/service-provider/personal-info", "/service-provider/help-support", "/service-provider/notifications", "/service-provider/verification"];
         if (user.providerAccess?.eligible === false && !onboardingPaths.some(path => pathname === path || pathname.startsWith(`${path}/`))) {
           navigate("/service-provider/onboarding", { replace: true });
           return;
@@ -1160,6 +1162,7 @@ function App() {
                             path="/service-provider/payout-settings"
                             element={<PayoutSettings />}
                           />
+                          <Route path="/service-provider/growth" element={<PartnerGrowthPage />} />
                           <Route
                             path="/service-provider/verification"
                             element={<Verification />}
@@ -1433,6 +1436,7 @@ function App() {
                             path="/super-admin/loyalty-program"
                             element={<SuperAdminLoyaltyProgram />}
                           />
+                          <Route path="/super-admin/partner-growth" element={<SuperAdminPartnerGrowth />} />
                           <Route
                             path="/super-admin/service-provider-app-customization"
                             element={

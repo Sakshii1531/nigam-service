@@ -223,6 +223,9 @@ const jobSchema = new mongoose.Schema(
     providerRescheduleStatus: { type:String, enum:['PENDING','ACCEPTED','REJECTED'] },
     reschedule: { date:String, slot:String, reason:String },
     completion: { uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, notes: String, workDone: String, photos: [String], at: Date, otpVerifiedAt: Date },
+    // Set by an admin for a fake, duplicate or otherwise invalid job: it stops
+    // counting towards the partner's career rank (partner-growth).
+    disqualified: { at: { type: Date, default: null }, by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, reason: String },
     diagnosis: diagnosisSchema,
     additionalServices: [addOnSchema],
     extraParts: [extraPartSchema],
