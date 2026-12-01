@@ -9,7 +9,7 @@ import { OwnedAppliance } from '../service-requests/ownedAppliance.model.js';
 import { Payment } from '../payments-wallet/payment.model.js';
 import { createRazorpayOrder, verifyRazorpaySignature, verifyCapturedPayment } from '../payments-wallet/paymentGateway.js';
 import { env } from '../../config/env.js';
-import { afterPaid, confirmCheckout } from './protectionCheckout.service.js';
+import { activationOnPayment, afterPaid, confirmCheckout } from './protectionCheckout.service.js';
 
 // Payment alone never activates a plan (client Buy Section brief): purchases
 // made through these older routes also wait for NCC product verification.
@@ -405,7 +405,7 @@ router.post('/extended-warranty/orders/:id/verify-payment', async (req, res) => 
       razorpaySignature: req.body.razorpaySignature,
     });
 
-    order.paid = true;
+    if (!order.paid) order.set({ paid: true, ...activationOnPayment(order) });
     await order.save();
     await afterPaid('extended-warranty', order._id);
     return res.json({ data: order });
@@ -432,7 +432,7 @@ router.post('/amc/subscriptions/:id/verify-payment', async (req, res) => {
       razorpaySignature: req.body.razorpaySignature,
     });
 
-    subscription.paid = true;
+    if (!subscription.paid) subscription.set({ paid: true, ...activationOnPayment(subscription) });
     await subscription.save();
     await afterPaid('amc', subscription._id);
     return res.json({ data: await subscription.populate('plan') });

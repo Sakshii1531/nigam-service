@@ -127,6 +127,43 @@ it('NCC Shield: payment alone does not cover; NCC asks for more, then approves a
   await request(app).patch(`/api/v1/super-admin/warranty-registrations/${id}/verification`).set(admin).send({ verificationStatus: 'Rejected' }).expect(409);
 });
 
+it('a purchase started under the old rules but paid for now also waits for verification; one already paid keeps working', async () => {
+  const c = await setup({ ageDays: 3 * 365 });
+  const find = () => detectWarrantyForAppliance({ userId: c.user._id, category: 'AC', brandName: 'Cool Brand', applianceId: c.appliance.id });
+  const oldRules = { $set: { status: 'Active' }, $unset: { activation: 1 } };
+
+  // Through the checkout.
+  const plan = await ExtendedWarrantyPlan.create({ name: 'Old Shield', applianceCategory: 'AC', price: 999, durationYears: 1, claimsTotal: 2, maxApplianceAgeMonths: null, requiresInvoice: false });
+  const key = randomUUID();
+  const started = (await request(app).post(checkouts).set(c.auth).send({ key, kind: 'extended-warranty', plan: plan.id, appliance: c.appliance.id, pincode: '452001', expectedPrice: 999, invoiceValue: 20000 }).expect(200)).body.data;
+  await ExtendedWarrantyOrder.updateOne({ _id: started.purchase.id }, oldRules);
+  expect((await pay(c, key)).purchase).toMatchObject({ paid: true, status: 'Pending Activation', activation: { required: true, status: 'Awaiting Documents' } });
+  expect((await find()).extendedWarrantyOrderId).toBeNull();
+
+  // Through the older direct purchase routes.
+  for (const [kind, path, Model, oldPlan] of [
+    ['amc', 'amc/subscriptions', AMCSubscription, await AMCPlan.create({ name: 'Old AMC', applianceCategory: 'AC', price: 500, visitsTotal: 2, durationMonths: 12 })],
+    ['extended-warranty', 'extended-warranty/orders', ExtendedWarrantyOrder, plan],
+  ]) {
+    const base = `/api/v1/warranty-amc/${path}`;
+    const made = (await request(app).post(base).set(c.auth).send({ plan: oldPlan.id, category: 'AC', brand: 'Cool Brand', model: 'CB-18', modelName: 'CB-18', appliance: c.appliance.id, purchaseDate: c.appliance.purchaseDate }).expect(201)).body.data;
+    const id = (made.subscription || made.order).id;
+    await Model.updateOne({ _id: id }, oldRules);
+    const paymentId = `pay_old_${kind}`;
+    const body = { razorpayPaymentId: paymentId, razorpaySignature: signForTesting({ orderId: made.razorpay.orderId, paymentId }) };
+    await request(app).post(`${base}/${id}/verify-payment`).set(c.auth).send(body).expect(200);
+    expect(await Model.findById(id)).toMatchObject({ paid: true, status: 'Pending Activation' });
+
+    // Already paid under the old rules: a repeated payment message changes nothing.
+    await Model.updateOne({ _id: id }, oldRules);
+    await request(app).post(`${base}/${id}/verify-payment`).set(c.auth).send(body).expect(200);
+    const kept = await Model.findById(id);
+    expect(kept.status).toBe('Active');
+    expect(kept.activation?.required).toBeFalsy();
+    await Model.deleteOne({ _id: id });
+  }
+});
+
 it('NCC Shield refuses devices past the age limit with the client wording', async () => {
   const c = await setup({ ageDays: 500 });
   const plan = await ExtendedWarrantyPlan.create({ name: '1 Year NCC Shield', applianceCategory: 'AC', price: 1499, durationYears: 1, claimsTotal: 2, maxApplianceAgeMonths: 12, requiresInvoice: false });

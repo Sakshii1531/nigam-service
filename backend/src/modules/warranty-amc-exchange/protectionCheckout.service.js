@@ -141,6 +141,15 @@ export async function initiatePayment(userId,key){
     return {...await view(checkout),razorpay:gateway(payment)};
   }finally{await ProtectionCheckout.updateOne({_id:checkout._id},{$set:{paymentPreparingAt:null}});}
 }
+/**
+ * A purchase started before product verification existed, but paid for now,
+ * must be verified too. Returns nothing for purchases already set up for it.
+ * Use only when an unpaid purchase becomes paid: plans paid earlier keep working.
+ */
+export function activationOnPayment(purchase){
+  if(purchase.activation?.required)return {};
+  return {status:'Pending Activation',activation:{required:true,status:'Awaiting Documents',history:[{byRole:'system',action:'Paid after product verification was introduced'}]}};
+}
 /** Settles an AMC / extended-warranty payment from Razorpay's own record (webhook or sweep). */
 export async function reconcileProtectionPayment(payment){
   const checkout=await ProtectionCheckout.findOne({purchase:payment.targetId});
@@ -167,7 +176,7 @@ export async function confirmCheckout(userId,key,data,{reconcile=false}={}){
     const other=await Payment.exists({razorpayPaymentId:paymentId,status:'Success',_id:{$ne:payment._id}}).session(session);
     if(other)throw new ApiError(409,'This payment was already used');
     await Payment.updateOne({_id:payment._id},{$set:{status:'Success',razorpayPaymentId:paymentId,method:({card:'Card',netbanking:'NetBanking',wallet:'Wallet'})[capture.method]||'UPI'}},{session});
-    await model.updateOne({_id:purchase._id,paid:false},{$set:{paid:true,paidAt,...coverage}},{session});
+    await model.updateOne({_id:purchase._id,paid:false},{$set:{paid:true,paidAt,...coverage,...activationOnPayment(purchase)}},{session});
   });}finally{await session.endSession();}
   await afterPaid(checkout.kind,purchase._id);
   return view(checkout);
