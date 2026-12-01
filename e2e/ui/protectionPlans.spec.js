@@ -41,3 +41,19 @@ test('real AMC details, protection cards and named coverage lead to a saved, tra
  await page.goto(`/protection-plans/extended-warranty/${order.id}`);await expect(page.getByText('Electrical failures',{exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Raise a claim',exact:true})).toBeVisible();
  await page.goto('/buy/file-claim');await expect(page).toHaveURL(/\/protection-plans$/);await expect(page.getByText('Claim Ticket Raised!',{exact:true})).toHaveCount(0);
 });
+
+// A Shield approved during the brand warranty has not started, so no screen may call it active.
+test('a Shield that starts after the brand warranty is not shown as active',async({page,request})=>{
+ const phone=`9${String(Math.floor(Math.random()*1e9)).padStart(9,'0')}`;await request.post(`${API}/_dev/test-user`,{data:{role:'customer',phone,name:'Upcoming Customer',password:'password123'}});const customer=await login(request,'customer',phone);
+ const at=days=>new Date(Date.now()+days*864e5).toISOString(),plan=(id,planName,validFrom)=>({id,planName,paid:true,status:'Active',verificationStatus:'Approved',activation:{required:true,status:'Approved'},applianceCategory:'TV',brand:'LG',claimsTotal:2,claimsRemaining:2,validFrom,validTill:at(900)});
+ let plans=[plan('a'.repeat(24),'Upcoming Shield',at(200))];
+ await page.route(`${API}/warranty-amc/extended-warranty/orders`,r=>r.fulfill({json:{data:plans}}));
+ await page.addInitScript(s=>{localStorage.setItem('ncc_access_token_customer',s.accessToken);localStorage.setItem('ncc_user_customer',JSON.stringify(s.user));},customer);
+ await page.setViewportSize({width:390,height:844});await page.goto('/protection-plans');
+ const upcoming=page.getByRole('article').filter({hasText:'Upcoming Shield'});await expect(upcoming).toContainText('Starts after brand warranty');await expect(upcoming.getByText('Active',{exact:true})).toHaveCount(0);
+ await page.getByLabel('Plan status').selectOption('Starts after brand warranty');await expect(upcoming).toBeVisible();await page.getByLabel('Plan status').selectOption('Active');await expect(upcoming).toHaveCount(0);
+ await page.goto('/profile');await expect(page.getByText(/^Starts \d/).filter({visible:true})).toHaveCount(1);
+ await page.setViewportSize({width:1440,height:1000});await page.reload();await expect(page.getByText('My Upcoming Plan',{exact:true}).filter({visible:true})).toHaveCount(1);await expect(page.getByText('My Active Plan',{exact:true})).toHaveCount(0);
+ // One that has already started is shown first.
+ plans=[...plans,plan('b'.repeat(24),'Running Shield',at(-5))];await page.reload();await expect(page.getByText('My Active Plan',{exact:true}).filter({visible:true})).toHaveCount(1);await expect(page.getByText('Running Shield',{exact:true}).filter({visible:true}).first()).toBeVisible();await expect(page.getByText(/^Starts \d/)).toHaveCount(0);
+});

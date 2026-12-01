@@ -35,6 +35,7 @@ const Profile = () => {
   const [hasMembership, setHasMembership] = useState(null); // null = still loading
   const [membershipName, setMembershipName] = useState('');
   const [membershipExpiry, setMembershipExpiry] = useState('');
+  const [membershipStarts, setMembershipStarts] = useState(''); // set only when cover has not started yet
   const [membershipLink, setMembershipLink] = useState('/protection-plans');
   const [bookingsCount, setBookingsCount] = useState(null); // null = still loading
 
@@ -68,7 +69,12 @@ const Profile = () => {
           const amcList = Array.isArray(amcRes) ? amcRes : amcRes || [];
           const warrantyList = Array.isArray(warrantiesRes) ? warrantiesRes : warrantiesRes || [];
           const activeAmc = amcList.find((s) => s.paid && ['Active', 'Expiring Soon'].includes(s.status) && new Date(s.expiryDate) > new Date());
-          const activeWarranty = warrantyList.find((w) => w.paid && w.status === 'Active' && w.verificationStatus !== 'Rejected' && new Date(w.validTill) > new Date());
+          // A Shield bought during the brand warranty starts when that ends, so
+          // show one that has already started first.
+          const notStarted = (w) => Boolean(w.validFrom) && new Date(w.validFrom) > new Date();
+          const warranties = warrantyList.filter((w) => w.paid && w.status === 'Active' && w.verificationStatus !== 'Rejected' && new Date(w.validTill) > new Date());
+          const activeWarranty = warranties.find((w) => !notStarted(w)) || warranties[0];
+          setMembershipStarts('');
           if (activeAmc) {
             setMembershipLink(`/protection-plans/amc/${activeAmc.id}`);
             setMembershipName(activeAmc.plan?.name || activeAmc.planName || 'AMC Plan');
@@ -78,6 +84,7 @@ const Profile = () => {
             setMembershipLink(`/protection-plans/extended-warranty/${activeWarranty.id}`);
             setMembershipName(activeWarranty.planName || `${activeWarranty.brand} Warranty`);
             setMembershipExpiry(new Date(activeWarranty.validTill).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }));
+            if (notStarted(activeWarranty)) setMembershipStarts(new Date(activeWarranty.validFrom).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }));
             setHasMembership(true);
           } else {
             setHasMembership(false);
@@ -173,7 +180,7 @@ const Profile = () => {
               <div className="flex justify-between items-center border-t border-white/10 pt-2.5">
                 <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-300">
                   <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
-                  <span>Valid till {membershipExpiry}</span>
+                  <span>{membershipStarts ? `Starts ${membershipStarts}` : `Valid till ${membershipExpiry}`}</span>
                 </div>
                 <button 
                   onClick={() => navigate(membershipLink)}
@@ -598,14 +605,14 @@ const Profile = () => {
                       <Award className="h-5 w-5 text-amber-950" />
                     </div>
                     <div>
-                      <span className="text-slate-300 text-[10px] font-bold uppercase tracking-wider block">My Active Plan</span>
+                      <span className="text-slate-300 text-[10px] font-bold uppercase tracking-wider block">{membershipStarts ? 'My Upcoming Plan' : 'My Active Plan'}</span>
                       <span className="text-[#FFDF00] text-base font-black tracking-wide leading-tight">{membershipName}</span>
                     </div>
                   </div>
                 </div>
                 
                 <div className="flex justify-between items-center border-t border-white/10 pt-3 mt-2">
-                  <span className="text-xs text-slate-300 font-medium">Valid till {membershipExpiry}</span>
+                  <span className="text-xs text-slate-300 font-medium">{membershipStarts ? `Starts ${membershipStarts}` : `Valid till ${membershipExpiry}`}</span>
                   <button 
                     onClick={() => navigate(membershipLink)}
                     className="bg-transparent border border-[#FFDF00]/60 hover:bg-white/10 text-[#FFDF00] text-xs font-bold px-4 py-1.5 rounded-xl transition-all cursor-pointer"

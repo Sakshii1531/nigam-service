@@ -23,7 +23,9 @@ function stateOf(p,kind) {
   if (p.activation?.required && ACTIVATION_STATE[p.activation.status]) return ACTIVATION_STATE[p.activation.status];
   if (!p.activation?.required && kind !== 'amc' && p.verificationStatus === 'Rejected') return 'Verification rejected';
   if (!expiry(p,kind) || new Date(expiry(p,kind)) <= new Date() || p.status === 'Expired') return 'Expired';
-  return allowance(p,kind).left > 0 ? 'Active' : 'Allowance used';
+  if (allowance(p,kind).left <= 0) return 'Allowance used';
+  if (kind !== 'amc' && p.validFrom && new Date(p.validFrom) > new Date()) return 'Starts after brand warranty';
+  return 'Active';
 }
 const pill = state => state === 'Active' ? 'bg-emerald-50 text-emerald-700' : state === 'Expired' || state === 'Verification rejected' ? 'bg-red-50 text-red-700' : state === 'Under review' ? 'bg-blue-50 text-blue-800' : 'bg-amber-50 text-amber-800';
 const panel = 'rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6';

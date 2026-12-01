@@ -89,7 +89,7 @@ function Detail({ kind, id, onClose, onDecided }) {
         </div>
         {a.status !== 'Under Review' && <p className="mt-2 text-xs text-slate-500">Approve becomes available when the customer sends the purchase for review.</p>}
       </div>}
-      {a.status === 'Approved' && <p className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800"><CheckCircle2 size={18} />Active · certificate {a.certificateNumber} · cover until {new Date(kind === 'amc' ? p.expiryDate : p.validTill).toLocaleDateString('en-IN')}</p>}
+      {a.status === 'Approved' && <p className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800"><CheckCircle2 size={18} />{kind !== 'amc' && p.validFrom && new Date(p.validFrom) > new Date() ? `Approved, cover starts ${new Date(p.validFrom).toLocaleDateString('en-IN')}` : 'Active'} · certificate {a.certificateNumber} · cover until {new Date(kind === 'amc' ? p.expiryDate : p.validTill).toLocaleDateString('en-IN')}</p>}
       {a.status === 'Rejected' && <div className="rounded-2xl border border-slate-200 p-4 text-sm">
         <p><strong>Refund:</strong> {a.refund.status}{a.refund.amount ? ` · ${money(a.refund.amount)}` : ''}{a.refund.reference ? ` · ${a.refund.reference}` : ''}{a.refund.note ? ` · ${a.refund.note}` : ''}</p>
         {a.refund.status === 'To decide' && <>
