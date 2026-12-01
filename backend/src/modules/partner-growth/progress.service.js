@@ -134,7 +134,8 @@ export async function syncStanding({ provider, config, facts, rank, loyalty }, b
   }
 
   for (const c of provider.certifications || []) {
-    if (c.name && c._id) await recordEvent({ partner: provider._id, key: `${id}:cert:${c._id}`, kind: 'certification', title: c.name });
+    // Certifications have no _id of their own, so the NCC certificate number identifies one.
+    if (c.name && c.certificateId) await recordEvent({ partner: provider._id, key: `${id}:cert:${c.certificateId}`, kind: 'certification', title: c.name, detail: c.certificateId });
   }
 
   for (const b of benefits) {

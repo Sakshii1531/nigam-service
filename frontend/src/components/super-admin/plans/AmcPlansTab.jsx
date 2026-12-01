@@ -19,6 +19,20 @@ const BLANK = {
   durationMonths: 12,
   description: '',
   benefits: '',
+  preventiveServices: '',
+  gasServices: '',
+  filterChanges: '',
+  breakdownVisits: '',
+  labourCovered: true,
+  partsCovered: false,
+  under2: '',
+  from2to5: '',
+  over5: '',
+  maxUnits: 5,
+  requiresSerialPhoto: false,
+  covered: '',
+  notCovered: '',
+  terms: '',
   displayOrder: 0,
   isPopular: false,
   isActive: true,
@@ -29,7 +43,21 @@ const toForm = (plan) => ({
   ...plan,
   applianceCategory: plan.applianceCategory || '',
   benefits: (plan.benefits || []).join('\n'),
+  preventiveServices: plan.preventiveServices ?? '',
+  gasServices: plan.gasServices ?? '',
+  filterChanges: plan.filterChanges ?? '',
+  breakdownVisits: plan.breakdownVisits ?? '',
+  under2: plan.agePrices?.under2 ?? '',
+  from2to5: plan.agePrices?.from2to5 ?? '',
+  over5: plan.agePrices?.over5 ?? '',
+  covered: (plan.covered || []).join('\n'),
+  notCovered: (plan.notCovered || []).join('\n'),
+  terms: plan.terms || '',
 });
+
+const lines = (text) => text.split('\n').map((b) => b.trim()).filter(Boolean);
+const optional = (v) => (v === '' || v == null ? null : Number(v));
+
 
 const toBody = (form) => ({
   maxApplianceAgeMonths: form.maxApplianceAgeMonths === '' || form.maxApplianceAgeMonths == null ? null : Number(form.maxApplianceAgeMonths),
@@ -41,7 +69,19 @@ const toBody = (form) => ({
   visitsTotal: Number(form.visitsTotal),
   durationMonths: Number(form.durationMonths) || 12,
   description: form.description.trim(),
-  benefits: form.benefits.split('\n').map((b) => b.trim()).filter(Boolean),
+  benefits: lines(form.benefits),
+  preventiveServices: optional(form.preventiveServices),
+  gasServices: optional(form.gasServices),
+  filterChanges: optional(form.filterChanges),
+  breakdownVisits: optional(form.breakdownVisits),
+  labourCovered: Boolean(form.labourCovered),
+  partsCovered: Boolean(form.partsCovered),
+  agePrices: { under2: optional(form.under2), from2to5: optional(form.from2to5), over5: optional(form.over5) },
+  maxUnits: Number(form.maxUnits) || 5,
+  requiresSerialPhoto: Boolean(form.requiresSerialPhoto),
+  covered: lines(form.covered),
+  notCovered: lines(form.notCovered),
+  terms: form.terms.trim(),
   displayOrder: Number(form.displayOrder) || 0,
   isPopular: Boolean(form.isPopular),
   isActive: Boolean(form.isActive),
@@ -89,10 +129,10 @@ function PlanEditor({ plan, categories, onClose, onSaved }) {
           <Field label="Tier label" hint="Shown as a badge, e.g. Silver / Gold / Platinum.">
             <input value={form.tier} onChange={set('tier')} className={inputClass} placeholder="Gold" />
           </Field>
-          <Field label="Price (₹)">
+          <Field label="Base price per unit (₹)" hint="Including GST.">
             <input required type="number" min="0" step="1" value={form.price} onChange={set('price')} className={inputClass} />
           </Field>
-          <Field label="Visits included">
+          <Field label="Total covered visits per unit" hint="Used up as services are booked.">
             <input required type="number" min="0" max="52" step="1" value={form.visitsTotal} onChange={set('visitsTotal')} className={inputClass} />
           </Field>
           <Field label="Validity (months)">
@@ -105,11 +145,31 @@ function PlanEditor({ plan, categories, onClose, onSaved }) {
           <Field label="Short description" className="col-span-2">
             <input value={form.description} onChange={set('description')} className={inputClass} placeholder="Year-round care for your AC" />
           </Field>
-          <Field label="Benefits (one per line)" className="col-span-2" hint="Shown on the plan card exactly as written.">
-            <textarea rows={5} value={form.benefits} onChange={set('benefits')} className={inputClass} placeholder={'3 scheduled service visits\nFree gas top-up once a year\nPriority booking'} />
+          <Field label="Preventive services" hint="Blank = not shown."><input type="number" min="0" max="52" step="1" value={form.preventiveServices} onChange={set('preventiveServices')} className={inputClass} /></Field>
+          <Field label="Gas / jet services"><input type="number" min="0" max="52" step="1" value={form.gasServices} onChange={set('gasServices')} className={inputClass} /></Field>
+          <Field label="Pre-filter replacements"><input type="number" min="0" max="52" step="1" value={form.filterChanges} onChange={set('filterChanges')} className={inputClass} /></Field>
+          <Field label="Breakdown visit limit" hint="Blank = as many as needed."><input type="number" min="0" max="52" step="1" value={form.breakdownVisits} onChange={set('breakdownVisits')} className={inputClass} /></Field>
+          <Field label="Price if under 2 years (₹)" hint="Per unit. Blank = base price."><input type="number" min="0" step="1" value={form.under2} onChange={set('under2')} className={inputClass} /></Field>
+          <Field label="Price if 2-5 years (₹)"><input type="number" min="0" step="1" value={form.from2to5} onChange={set('from2to5')} className={inputClass} /></Field>
+          <Field label="Price if over 5 years (₹)"><input type="number" min="0" step="1" value={form.over5} onChange={set('over5')} className={inputClass} /></Field>
+          <Field label="Most units in one purchase"><input type="number" min="1" max="20" step="1" value={form.maxUnits} onChange={set('maxUnits')} className={inputClass} /></Field>
+          <Field label="Other benefits (one per line)" className="col-span-2" hint="Shown on the plan card exactly as written.">
+            <textarea rows={4} value={form.benefits} onChange={set('benefits')} className={inputClass} placeholder={'Priority booking\nFree annual health check'} />
+          </Field>
+          <Field label="What's covered (one per line)" className="col-span-2" hint={`Expandable section on the AMC card.`}>
+            <textarea rows={4} value={form.covered} onChange={set('covered')} className={inputClass} placeholder={'Electrical and mechanical breakdowns\nLabour for covered repairs'} />
+          </Field>
+          <Field label="What's not covered (one per line)" className="col-span-2">
+            <textarea rows={4} value={form.notCovered} onChange={set('notCovered')} className={inputClass} placeholder={'Physical or liquid damage\nCosmetic parts and accessories'} />
+          </Field>
+          <Field label="Terms & conditions" className="col-span-2" hint="Customers must accept these before paying. Shown on the certificate.">
+            <textarea rows={5} value={form.terms} onChange={set('terms')} className={inputClass} />
           </Field>
         </div>
         <div className="flex flex-wrap gap-5">
+          <Toggle checked={form.labourCovered} onChange={(v) => setForm((f) => ({ ...f, labourCovered: v }))} label="Labour covered" />
+          <Toggle checked={form.partsCovered} onChange={(v) => setForm((f) => ({ ...f, partsCovered: v }))} label="Spare parts covered (comprehensive)" />
+          <Toggle checked={form.requiresSerialPhoto} onChange={(v) => setForm((f) => ({ ...f, requiresSerialPhoto: v }))} label="Serial label photo required" />
           <Toggle checked={form.requiresInvoice} onChange={(v) => setForm((f) => ({ ...f, requiresInvoice:v }))} label="Purchase invoice required" />
           <Toggle checked={form.isPopular} onChange={(v) => setForm((f) => ({ ...f, isPopular: v }))} label="Mark as most popular" />
           <Toggle checked={form.isActive} onChange={(v) => setForm((f) => ({ ...f, isActive: v }))} label="Live (customers can buy it)" />

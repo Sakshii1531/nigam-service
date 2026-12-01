@@ -204,7 +204,7 @@ const Sidebar = () => {
     { type: "header", label: "PLANS & CLAIMS" },
     { type: "link", label: "NCC AMC", path: "/super-admin/amc", icon: <ClipboardList size={18} /> },
     { type: "link", label: "AMC Plans", path: "/super-admin/plans?tab=amc", icon: <Award size={18} /> },
-    { type: "link", label: "Warranty Packs", path: "/super-admin/plans?tab=warranty", icon: <Shield size={18} /> },
+    { type: "link", label: "NCC Shield Plans", path: "/super-admin/plans?tab=warranty", icon: <Shield size={18} /> },
     { type: "link", label: "Parts Claims", path: "/super-admin/warranty", icon: <Shield size={18} /> },
 
     { type: "header", label: "CUSTOMER APP" },
@@ -236,7 +236,7 @@ const Sidebar = () => {
     { type: "link", label: "Brand Partners", path: "/super-admin/brands", icon: <Building size={18} /> },
     { type: "link", label: "Brand Administrators", path: "/super-admin/brand-administrators", icon: <UserPlus size={18} /> },
     { type: "link", label: "Brand Rates", path: "/super-admin/brand-rates", icon: <DollarSign size={18} /> },
-    { type: "link", label: "Warranty Verification", path: "/super-admin/warranty-verification", icon: <CheckCircle size={18} /> },
+    { type: "link", label: "Plan Verification", path: "/super-admin/warranty-verification", icon: <CheckCircle size={18} /> },
 
     { type: "header", label: "PARTNER WARRANTY" },
     { type: "link", label: "Brand Tickets", path: "/super-admin/partner-warranty/claims", icon: <ClipboardList size={18} />, badgeKey: "warrantyNoPartner" },

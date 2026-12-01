@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { applyStandardPlugins } from '../shared/plugins.js';
 import { ID_PREFIXES } from '../../config/constants.js';
 import { Brand } from '../super-admin/brand.model.js';
+import { activationSchema, addressSchema, contactSchema } from './protectionActivation.js';
 
 const extendedWarrantyOrderSchema = new mongoose.Schema(
   {
@@ -29,7 +30,13 @@ const extendedWarrantyOrderSchema = new mongoose.Schema(
     validFrom: { type: Date, default: null },
     validTill: Date,
     // Coverage lifecycle — independent of the invoice check below.
-    status: { type: String, enum: ['Active', 'Expired'], default: 'Active', index: true },
+    // 'Pending Activation' until NCC verifies the product; 'Cancelled' if rejected.
+    status: { type: String, enum: ['Pending Activation', 'Active', 'Expired', 'Cancelled'], default: 'Active', index: true },
+    invoiceValue: { type: Number, default: null, min: 0 },
+    serialNumber: String,
+    contact: { type: contactSchema, default: undefined },
+    address: { type: addressSchema, default: undefined },
+    activation: { type: activationSchema, default: undefined },
     // Whether the gateway actually collected the price. The policy used to be
     // created and shown as covered with no payment record of any kind.
     paid: { type: Boolean, default: false, index: true },

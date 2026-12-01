@@ -1,6 +1,15 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 const API='http://localhost:4111/api/v1';
+const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWMwTluFFTEMLQkAb9lQwZVmGW0AAAAASUVORK5CYII=','base64');
+// Plans activate only after NCC verifies the product (client Buy Section brief).
+async function verifyAndApprove(request,kind,id,customerToken,adminToken){
+ const auth={Authorization:`Bearer ${customerToken}`};
+ const docs=[['product','p.png','image/png',PNG],['serial','s.png','image/png',PNG],...(kind==='amc'?[]:[['invoice','i.pdf','application/pdf',Buffer.from('%PDF-1.4\n%%EOF')]])];
+ for(const [docKind,name,mimeType,buffer] of docs){const r=await request.post(`${API}/warranty-amc/activation/${kind}/${id}/documents`,{headers:auth,multipart:{kind:docKind,file:{name,mimeType,buffer}}});expect(r.status()).toBe(200);}
+ await call(request,'post',`/warranty-amc/activation/${kind}/${id}/submit`,customerToken,{serialNumber:'SER-12345'});
+ await call(request,'post',`/super-admin/protection-verification/${kind}/${id}/decision`,adminToken,{action:'approve'});
+}
 async function call(request,method,path,token,data){const res=await request[method](`${API}${path}`,{headers:{Authorization:`Bearer ${token}`},...(data?{data}:{})});const body=await res.json();if(!res.ok())throw new Error(`${path}: ${JSON.stringify(body.error)}`);return body.data;}
 async function login(request,role,identifier){if(role==='customer'||role==='service_provider')return call(request,'post','/auth/login','',{role,identifier,password:'password123'});await request.post(`${API}/auth/otp/send`,{data:{role,identifier}});const code=(await(await request.get(`${API}/_dev/last-otp/${encodeURIComponent(identifier)}`)).json()).data.code;return call(request,'post','/auth/otp/verify','',{role,identifier,code});}
 test('real AMC details, protection cards and named coverage lead to a saved, trackable service request',async({page,request})=>{
@@ -14,11 +23,12 @@ test('real AMC details, protection cards and named coverage lead to a saved, tra
  const {subscription}=await call(request,'post','/warranty-amc/amc/subscriptions',customer.accessToken,{plan:plan.id,category:'AC',brand:'Voltas',model:'SPLIT-18',appliance:appliance.id});
  const ewPlan=await call(request,'post','/super-admin/plans/extended-warranty',admin.accessToken,{name:`AC Extended Protect ${tag}`,applianceCategory:'AC',price:0,durationYears:1,claimsTotal:2,features:['Electrical failures']});
  const {order}=await call(request,'post','/warranty-amc/extended-warranty/orders',customer.accessToken,{plan:ewPlan.id,category:'AC',brand:'Voltas',modelName:'SPLIT-18',appliance:appliance.id});
+ await verifyAndApprove(request,'amc',subscription.id,customer.accessToken,admin.accessToken);await verifyAndApprove(request,'extended-warranty',order.id,customer.accessToken,admin.accessToken);
  await page.addInitScript(s=>{localStorage.setItem('ncc_access_token_customer',s.accessToken);localStorage.setItem('ncc_user_customer',JSON.stringify(s.user));},customer);
  await page.goto('/profile');await page.getByRole('button',{name:`View ${planName} benefits`,exact:true}).click();await expect(page).toHaveURL(new RegExp(`/protection-plans/amc/${subscription.id}$`));await expect(page.getByRole('dialog')).toHaveCount(0);
  await expect(page.getByRole('heading',{name:planName,exact:true})).toBeVisible();await expect(page.getByText('Bedroom AC',{exact:true})).toBeVisible();await expect(page.getByText('Three scheduled service visits',{exact:true})).toBeVisible();await expect(page.getByText('RO Membrane',{exact:false})).toHaveCount(0);
  await page.screenshot({path:'/tmp/protection-plan-mobile.png',fullPage:true});await page.reload();await expect(page.getByText('Three scheduled service visits',{exact:true})).toBeVisible();
- await page.getByLabel('Protection service issue',{exact:true}).fill('AC airflow is weak');await page.getByRole('button',{name:'Schedule AMC service',exact:true}).click();
+ await page.getByLabel('Protection service issue',{exact:true}).fill('AC airflow is weak');await page.getByRole('button',{name:'Book AMC service',exact:true}).click();
  await page.getByText('Split AC',{exact:true}).click();await page.getByRole('button',{name:/^1\.5 Ton/}).click();await page.getByRole('button',{name:/Continue — Select Service/i}).click();await page.getByRole('button',{name:/Installation/i}).first().click();await page.getByRole('button',{name:/Continue — Schedule Visit/i}).click();
  await page.getByText(/Service Needed Now/i).click();await page.getByRole('button',{name:/Continue — Address & Payment/i}).click();await page.getByLabel('Wall type *',{exact:true}).selectOption('Brick');
  await expect(page.getByRole('region',{name:'Applied protection'}).getByText(planName,{exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'Applied protection'})).toContainText(subscription.humanId);await page.screenshot({path:'/tmp/protection-named-discount.png',fullPage:true});
@@ -28,6 +38,6 @@ test('real AMC details, protection cards and named coverage lead to a saved, tra
  await call(request,'post',`/bookings/${booking.id}/cancel`,customer.accessToken,{reason:'Test cleanup'});
  await page.goto(`/protection-plans/amc/${subscription.id}`);await expect(page.getByText(booking.humanId,{exact:true})).toBeVisible();await expect(page.getByText('Cancelled',{exact:true})).toBeVisible();const detail=await call(request,'get',`/warranty-amc/amc/subscriptions/${subscription.id}`,customer.accessToken);expect(detail.purchase.visitsRemaining).toBe(3);
  await page.goto('/buy/my-warranty?kind=amc');await expect(page.getByRole('heading',{name:planName,exact:true})).toBeVisible();await expect(page.getByText('Comprehensive AMC Plan',{exact:true})).toHaveCount(0);await page.screenshot({path:'/tmp/protection-cards-mobile.png',fullPage:true});await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:'/tmp/protection-cards-desktop.png',fullPage:true});
- await page.goto(`/protection-plans/extended-warranty/${order.id}`);await expect(page.getByText('Electrical failures',{exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Schedule warranty service',exact:true})).toBeVisible();
+ await page.goto(`/protection-plans/extended-warranty/${order.id}`);await expect(page.getByText('Electrical failures',{exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Raise a claim',exact:true})).toBeVisible();
  await page.goto('/buy/file-claim');await expect(page).toHaveURL(/\/protection-plans$/);await expect(page.getByText('Claim Ticket Raised!',{exact:true})).toHaveCount(0);
 });

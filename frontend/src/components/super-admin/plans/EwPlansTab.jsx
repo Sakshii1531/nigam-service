@@ -18,6 +18,12 @@ const BLANK = {
   claimsTotal: 2,
   description: '',
   features: '',
+  cashlessRepair: false,
+  genuineParts: false,
+  pickupDrop: false,
+  covered: '',
+  notCovered: '',
+  terms: '',
   displayOrder: 0,
   isPopular: false,
   isActive: true,
@@ -28,7 +34,13 @@ const toForm = (plan) => ({
   ...plan,
   applianceCategory: plan.applianceCategory || '',
   features: (plan.features || []).join('\n'),
+  covered: (plan.covered || []).join('\n'),
+  notCovered: (plan.notCovered || []).join('\n'),
+  terms: plan.terms || '',
 });
+
+const lines = (text) => text.split('\n').map((b) => b.trim()).filter(Boolean);
+
 
 const toBody = (form) => ({
   maxApplianceAgeMonths: form.maxApplianceAgeMonths === '' || form.maxApplianceAgeMonths == null ? null : Number(form.maxApplianceAgeMonths),
@@ -39,7 +51,13 @@ const toBody = (form) => ({
   durationYears: Number(form.durationYears) || 1,
   claimsTotal: Number(form.claimsTotal) || 0,
   description: form.description.trim(),
-  features: form.features.split('\n').map((b) => b.trim()).filter(Boolean),
+  features: lines(form.features),
+  cashlessRepair: Boolean(form.cashlessRepair),
+  genuineParts: Boolean(form.genuineParts),
+  pickupDrop: Boolean(form.pickupDrop),
+  covered: lines(form.covered),
+  notCovered: lines(form.notCovered),
+  terms: form.terms.trim(),
   displayOrder: Number(form.displayOrder) || 0,
   isPopular: Boolean(form.isPopular),
   isActive: Boolean(form.isActive),
@@ -87,7 +105,7 @@ function PlanEditor({ plan, categories, onClose, onSaved }) {
           <Field label="Extends warranty by (years)">
             <input required type="number" min="1" max="10" step="1" value={form.durationYears} onChange={set('durationYears')} className={inputClass} />
           </Field>
-          <Field label="Price (₹)">
+          <Field label="Price incl. GST (₹)">
             <input required type="number" min="0" step="1" value={form.price} onChange={set('price')} className={inputClass} />
           </Field>
           <Field label="Claims included">
@@ -100,12 +118,24 @@ function PlanEditor({ plan, categories, onClose, onSaved }) {
           <Field label="Short description" className="col-span-2">
             <input value={form.description} onChange={set('description')} className={inputClass} placeholder="Extends your AC warranty by 2 years" />
           </Field>
-          <Field label="What's covered (one per line)" className="col-span-2" hint="Shown on the pack card exactly as written.">
-            <textarea rows={5} value={form.features} onChange={set('features')} className={inputClass} placeholder={'Compressor and PCB cover\nGenuine brand parts'} />
+          <Field label="Key benefits (one per line)" className="col-span-2" hint="Shown on the plan card exactly as written.">
+            <textarea rows={4} value={form.features} onChange={set('features')} className={inputClass} placeholder={'Compressor and PCB cover\nUnlimited repair visits'} />
+          </Field>
+          <Field label="What's covered (one per line)" className="col-span-2" hint={`Expandable section on the NCC Shield card.`}>
+            <textarea rows={4} value={form.covered} onChange={set('covered')} className={inputClass} placeholder={'Electrical and mechanical breakdowns\nLabour for covered repairs'} />
+          </Field>
+          <Field label="What's not covered (one per line)" className="col-span-2">
+            <textarea rows={4} value={form.notCovered} onChange={set('notCovered')} className={inputClass} placeholder={'Physical or liquid damage\nCosmetic parts and accessories'} />
+          </Field>
+          <Field label="Terms & conditions" className="col-span-2" hint="Customers must accept these before paying. Shown on the certificate.">
+            <textarea rows={5} value={form.terms} onChange={set('terms')} className={inputClass} />
           </Field>
         </div>
         <div className="flex flex-wrap gap-5">
-          <Toggle checked={form.requiresInvoice} onChange={(v) => setForm((f) => ({ ...f, requiresInvoice:v }))} label="Purchase invoice required" />
+          <Toggle checked={form.cashlessRepair} onChange={(v) => setForm((f) => ({ ...f, cashlessRepair: v }))} label="Cashless repairs" />
+          <Toggle checked={form.genuineParts} onChange={(v) => setForm((f) => ({ ...f, genuineParts: v }))} label="Genuine spare parts" />
+          <Toggle checked={form.pickupDrop} onChange={(v) => setForm((f) => ({ ...f, pickupDrop: v }))} label="Pickup and drop" />
+          <Toggle checked={form.requiresInvoice} onChange={(v) => setForm((f) => ({ ...f, requiresInvoice:v }))} label="Invoice needed before payment (always checked after payment)" />
           <Toggle checked={form.isPopular} onChange={(v) => setForm((f) => ({ ...f, isPopular: v }))} label="Mark as most popular" />
           <Toggle checked={form.isActive} onChange={(v) => setForm((f) => ({ ...f, isActive: v }))} label="Live (customers can buy it)" />
         </div>

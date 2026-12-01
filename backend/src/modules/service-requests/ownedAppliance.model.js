@@ -19,7 +19,7 @@ const ownedApplianceSchema = new mongoose.Schema(
     registryKey: String,
     documents: [{
       fileId: { type: mongoose.Schema.Types.ObjectId, required: true },
-      name: String, kind: { type: String, enum: ['invoice', 'warranty', 'photo', 'other'] },
+      name: String, kind: { type: String, enum: ['invoice', 'warranty', 'photo', 'serial', 'other'] },
       mimeType: String, size: Number, uploadedAt: Date,
     }],
     model: String,

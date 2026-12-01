@@ -12,7 +12,7 @@ import { apiRequest } from '../../lib/apiClient';
 
 const TABS = [
   { id: 'amc', label: 'AMC Plans' },
-  { id: 'warranty', label: 'Extended Warranty' },
+  { id: 'warranty', label: 'NCC Shield' },
 ];
 
 export default function Plans() {

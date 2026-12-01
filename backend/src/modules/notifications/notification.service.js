@@ -146,6 +146,41 @@ const EVENT_TEMPLATES = {
     message: p.message,
     cta: { label: 'Open Growth & Welfare', route: `/service-provider/growth?tab=${p.tab || 'ranks'}` },
   }),
+  // To the PARTNER: the decision on a skill certificate.
+  'certification.update': (p) => ({
+    recipient: p.user,
+    type: 'provider',
+    title: p.title,
+    message: p.message,
+    cta: { label: 'Open Skills & Certifications', route: p.route },
+  }),
+  // To SUPER ADMINS: a partner passed a test and needs a certificate decision.
+  'certification.review_admin': (p) => ({
+    recipient: p.user,
+    type: 'provider',
+    title: 'Certificate approval waiting',
+    message: `${p.partnerName} (${p.partnerCode}) passed ${p.skill} with ${p.percentage}%.`,
+    cta: { label: 'Review result', route: '/super-admin/service-provider-app-customization?tab=skills&view=results' },
+    priority: 'Medium',
+  }),
+  // To the CUSTOMER: NCC Shield / AMC verification and activation updates.
+  'protection.update': (p) => ({
+    recipient: p.user,
+    type: 'service',
+    title: p.title,
+    message: p.message,
+    cta: { label: 'Open My Plan', route: `/protection-plans/${p.kind}/${p.id}` },
+    smsBody: `Nigam Care: ${p.message}`,
+  }),
+  // To SUPER ADMINS: a purchase is waiting for product verification.
+  'protection.review_admin': (p) => ({
+    recipient: p.user,
+    type: 'claims',
+    title: `${p.label} verification waiting`,
+    message: `${p.number || 'A purchase'}: ${p.name} needs product verification before it can be activated.`,
+    cta: { label: 'Open Plan Verification', route: `/super-admin/warranty-verification?kind=${p.kind}` },
+    priority: 'Medium',
+  }),
   // To the PARTNER: the customer's answer on an extra-appliance part.
   'job.extra_part_answered': (p) => ({
     recipient: p.user,

@@ -3,7 +3,7 @@ import ApplianceDialog from './ApplianceDialog';
 import { useEffect, useRef, useState } from 'react';
 import { Download, FileText, Image, Trash2, Upload, X } from 'lucide-react';
 import { apiDownload, apiRequest } from '../../lib/apiClient';
-const labels = { invoice:'Purchase invoice', warranty:'Warranty document', photo:'Product photo', other:'Other document' };
+const labels = { invoice:'Purchase invoice', warranty:'Warranty document', photo:'Product photo', serial:'Serial number label', other:'Other document' };
 export default function ApplianceDocuments({ appliance, onChanged }) {
   const [kind, setKind] = useState('invoice'), [busy, setBusy] = useState(false), [error, setError] = useState(''), [preview, setPreview] = useState(null);
   const alive = useRef(true), latestUrl = useRef(null);

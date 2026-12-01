@@ -1,10 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import Sidebar from '../../components/super-admin/Sidebar';
 import Topbar from '../../components/super-admin/Topbar';
-import {
-  Plus, Trash2, Check, RefreshCw,
-  Image, Video, Bell, Award, Upload
-} from 'lucide-react';
+import SkillCertificationPanel from '../../components/super-admin/partner-app/SkillCertificationPanel';
+import TrainingVideosPanel from '../../components/super-admin/partner-app/TrainingVideosPanel';
+import { Plus, Trash2, Check, RefreshCw, Image, Bell, Upload } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { apiRequest, resolveMediaUrl } from '../../lib/apiClient';
 
@@ -19,14 +18,6 @@ const toBanner = (d) => ({
   image: resolveMediaUrl(d.imageUrl),
   imageUrl: d.imageUrl,
 });
-const toVideo = (d) => ({
-  id: d.id,
-  title: d.title,
-  category: d.category || 'General',
-  duration: d.duration || '—',
-  url: d.url || '',
-  status: d.isActive ? 'Active' : 'Inactive',
-});
 const toAnnouncement = (d) => ({
   id: d.id,
   msg: d.message,
@@ -35,8 +26,6 @@ const toAnnouncement = (d) => ({
   // the audience label the console shows.
   scope: d.region || 'All Regions',
 });
-const toSkill = (d) => ({ id: d.id, name: d.name, code: d.code, group: d.group || 'General', status: d.isActive ? 'Active' : 'Inactive' });
-
 const ServiceProviderAppCustomization = () => {
   const [searchParams] = useSearchParams();
   const activeTab = searchParams.get('tab') || 'banners';
@@ -50,14 +39,10 @@ const ServiceProviderAppCustomization = () => {
 
   // Modals state
   const [showAddBannerModal, setShowAddBannerModal] = useState(false);
-  const [showAddVideoModal, setShowAddVideoModal] = useState(false);
   const [showAddAnnounceModal, setShowAddAnnounceModal] = useState(false);
-  const [showAddSkillModal, setShowAddSkillModal] = useState(false);
 
   const [banners, setBanners] = useState([]);
-  const [videos, setVideos] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
-  const [skills, setSkills] = useState([]);
   const [settings, setSettings] = useState({
     offlineMode: true,
     autoAssign: true,
@@ -68,9 +53,7 @@ const ServiceProviderAppCustomization = () => {
   const [loadError, setLoadError] = useState('');
 
   const [newBanner, setNewBanner] = useState({ title: '', desc: '', imageUrl: '' });
-  const [newVideo, setNewVideo] = useState({ title: '', category: '', duration: '', url: '' });
   const [newAnnounce, setNewAnnounce] = useState({ msg: '', scope: '', severity: 'Info' });
-  const [newSkill, setNewSkill] = useState({ name: '', code: '', group: '' });
   const [uploadingBanner, setUploadingBanner] = useState(false);
 
   const loadAll = useCallback(async () => {
@@ -79,17 +62,13 @@ const ServiceProviderAppCustomization = () => {
     try {
       // The console has to show inactive rows too, so banners/videos use the
       // /admin readers rather than the publish-filtered public ones.
-      const [bannerRes, videoRes, announceRes, skillRes, settingRes] = await Promise.all([
+      const [bannerRes, announceRes, settingRes] = await Promise.all([
         apiRequest('/cms/banners/admin?app=service_provider', { auth: true }),
-        apiRequest('/cms/videos/admin', { auth: true }),
         apiRequest('/cms/announcements', { auth: true }),
-        apiRequest('/cms/skills/admin', { auth: true }),
         apiRequest('/cms/app-settings/service_provider'),
       ]);
       setBanners((bannerRes || []).map(toBanner));
-      setVideos((videoRes || []).map(toVideo));
       setAnnouncements((announceRes || []).map(toAnnouncement));
-      setSkills((skillRes || []).map(toSkill));
       setSettings((prev) => ({ ...prev, ...(settingRes || {}) }));
     } catch (err) {
       setLoadError(err.message || 'Failed to load service provider app content.');
@@ -160,52 +139,7 @@ const ServiceProviderAppCustomization = () => {
     }
   };
 
-  // 2. VIDEOS
-  const handleAddVideo = async (e) => {
-    e.preventDefault();
-    if (!newVideo.title || !newVideo.url) return;
-    try {
-      const res = await apiRequest('/cms/videos', {
-        method: 'POST',
-        auth: true,
-        body: {
-          title: newVideo.title,
-          category: newVideo.category || 'General',
-          duration: newVideo.duration || '10 mins',
-          url: newVideo.url,
-        },
-      });
-      setVideos((prev) => [...prev, toVideo(res)]);
-      setNewVideo({ title: '', category: '', duration: '', url: '' });
-      setShowAddVideoModal(false);
-      showToast('Training video added successfully!');
-    } catch (err) {
-      showToast(err.message || 'Could not add video.');
-    }
-  };
-
-  const handleToggleVideo = async (video) => {
-    try {
-      const res = await apiRequest(`/cms/videos/${video.id}`, {
-        method: 'PUT', auth: true, body: { isActive: video.status !== 'Active' },
-      });
-      setVideos((prev) => prev.map((item) => item.id === video.id ? toVideo(res) : item));
-    } catch (err) {
-      showToast(err.message || 'Could not update video status.');
-    }
-  };
-
-  const handleDeleteVideo = async (id) => {
-    try {
-      await apiRequest(`/cms/videos/${id}`, { method: 'DELETE', auth: true });
-      setVideos((prev) => prev.filter((v) => v.id !== id));
-      showToast('Video deleted.');
-    } catch (err) {
-      showToast(err.message || 'Could not delete video.');
-    }
-  };
-
-  // 3. ANNOUNCEMENTS
+  // 2. ANNOUNCEMENTS
   const handleAddAnnounce = async (e) => {
     e.preventDefault();
     if (!newAnnounce.msg) return;
@@ -234,50 +168,6 @@ const ServiceProviderAppCustomization = () => {
       showToast('Announcement recalled.');
     } catch (err) {
       showToast(err.message || 'Could not recall announcement.');
-    }
-  };
-
-  // 4. SKILLS
-  const handleAddSkill = async (e) => {
-    e.preventDefault();
-    if (!newSkill.name || !newSkill.code) return;
-    try {
-      const res = await apiRequest('/cms/skills', {
-        method: 'POST',
-        auth: true,
-        body: {
-          name: newSkill.name,
-          code: newSkill.code.toUpperCase(),
-          group: newSkill.group || 'General',
-        },
-      });
-      setSkills((prev) => [...prev, toSkill(res)]);
-      setNewSkill({ name: '', code: '', group: '' });
-      setShowAddSkillModal(false);
-      showToast('Dynamic skill tag added!');
-    } catch (err) {
-      showToast(err.message || 'Could not add skill.');
-    }
-  };
-
-  const handleDeleteSkill = async (id) => {
-    try {
-      await apiRequest(`/cms/skills/${id}`, { method: 'DELETE', auth: true });
-      setSkills((prev) => prev.filter((s) => s.id !== id));
-      showToast('Skill tag deleted.');
-    } catch (err) {
-      showToast(err.message || 'Could not delete skill.');
-    }
-  };
-
-  const handleToggleSkill = async (skill) => {
-    try {
-      const res = await apiRequest(`/cms/skills/${skill.id}`, {
-        method: 'PUT', auth: true, body: { isActive: skill.status !== 'Active' },
-      });
-      setSkills((prev) => prev.map((item) => item.id === skill.id ? toSkill(res) : item));
-    } catch (err) {
-      showToast(err.message || 'Could not update skill status.');
     }
   };
 
@@ -478,152 +368,8 @@ const ServiceProviderAppCustomization = () => {
               </div>
             )}
 
-            {/* SUBSECTION 2: VIDEOS */}
-            {activeTab === 'training' && (
-              <div className="flex flex-col gap-6">
-                <div className="flex justify-between items-center">
-                  <div>
-                    <h3 className="text-sm font-black text-slate-800 uppercase tracking-wider">Training & Support Videos</h3>
-                    <p className="text-xs text-slate-400 font-semibold mt-1">Configure instructional training classes and video links for the service provider app.</p>
-                  </div>
-                  <button 
-                    onClick={() => setShowAddVideoModal(true)}
-                    className="bg-[#0D47A1] hover:bg-blue-800 text-white font-bold py-2.5 px-4.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>Add Video</span>
-                  </button>
-                </div>
+            {activeTab === 'training' && <TrainingVideosPanel />}
 
-                <div className="border border-slate-150 rounded-xl overflow-hidden shadow-2xs mt-2">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-150 text-slate-500 font-bold uppercase">
-                      <tr>
-                        <th className="p-3">Video Title</th>
-                        <th className="p-3">Category</th>
-                        <th className="p-3">Duration</th>
-                        <th className="p-3">Status</th>
-                        <th className="p-3 text-center">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-150">
-                      {videos.map((v) => (
-                        <tr key={v.id} className="hover:bg-slate-50/50 font-semibold text-slate-700">
-                          <td className="p-3 font-bold text-slate-800">{v.title}</td>
-                          <td className="p-3 text-[#0D47A1]">{v.category}</td>
-                          <td className="p-3 text-slate-500">{v.duration}</td>
-                          <td className="p-3">
-                            <button type="button" onClick={() => handleToggleVideo(v)} className={`px-2 py-0.5 rounded-full text-[10px] border ${v.status === 'Active' ? 'bg-green-50 text-green-600 border-green-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>{v.status}</button>
-                          </td>
-                          <td className="p-3 text-center">
-                            <button
-                              onClick={() => handleDeleteVideo(v.id)}
-                              className="text-red-500 hover:text-red-700 p-1.5 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="h-4.5 w-4.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {videos.length === 0 && !loading && (
-                    <div className="text-center py-16">
-                      <Video size={40} className="mx-auto mb-2 text-slate-300" />
-                      <p className="text-sm font-bold text-slate-600">No Training Videos Yet</p>
-                      <p className="text-xs text-slate-400 mt-1">Add one to guide service providers through common repairs.</p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Create Video Modal */}
-                {showAddVideoModal && (
-                  <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-3xl border border-slate-100 shadow-2xl max-w-lg w-full overflow-hidden p-6 animate-in fade-in zoom-in-95 duration-150">
-                      <div className="flex justify-between items-center pb-4 border-b border-slate-100">
-                        <span className="text-sm font-black text-slate-800 uppercase tracking-wider">Add Training Video</span>
-                        <button 
-                          onClick={() => setShowAddVideoModal(false)}
-                          className="text-slate-400 hover:text-slate-655 font-black text-lg p-1.5 cursor-pointer"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                      
-                      <form onSubmit={handleAddVideo} className="flex flex-col gap-4 text-left mt-4">
-                        <div className="flex flex-col gap-1.5">
-                          <label className="text-[10px] text-slate-400 font-bold uppercase">Video Title</label>
-                          <input 
-                            type="text"
-                            placeholder="e.g. Compressor Replacement Guide"
-                            value={newVideo.title}
-                            onChange={(e) => setNewVideo({ ...newVideo, title: e.target.value })}
-                            className="bg-white border border-slate-200 rounded-lg p-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-brand-blue"
-                            required
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-4">
-                          <div className="flex flex-col gap-1.5">
-                            <label className="text-[10px] text-slate-400 font-bold uppercase">Category</label>
-                            <input 
-                              type="text"
-                              placeholder="e.g. Fridge Repair"
-                              value={newVideo.category}
-                              onChange={(e) => setNewVideo({ ...newVideo, category: e.target.value })}
-                              className="bg-white border border-slate-200 rounded-lg p-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-brand-blue"
-                            />
-                          </div>
-
-                          <div className="flex flex-col gap-1.5">
-                            <label className="text-[10px] text-slate-400 font-bold uppercase">Duration</label>
-                            <input 
-                              type="text"
-                              placeholder="e.g. 15 mins"
-                              value={newVideo.duration}
-                              onChange={(e) => setNewVideo({ ...newVideo, duration: e.target.value })}
-                              className="bg-white border border-slate-200 rounded-lg p-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-brand-blue"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col gap-1.5">
-                          <label className="text-[10px] text-slate-400 font-bold uppercase">Playable Video URL</label>
-                          <input
-                            type="url"
-                            placeholder="https://cdn.example.com/training.mp4"
-                            value={newVideo.url}
-                            onChange={(e) => setNewVideo({ ...newVideo, url: e.target.value })}
-                            className="bg-white border border-slate-200 rounded-lg p-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-brand-blue"
-                            required
-                          />
-                          <span className="text-[9px] text-slate-400">Use a direct browser-playable MP4/WebM URL.</span>
-                        </div>
-
-                        <div className="flex justify-end gap-3 mt-2 pt-4 border-t border-slate-100">
-                          <button 
-                            type="button"
-                            onClick={() => setShowAddVideoModal(false)}
-                            className="border border-slate-250 hover:bg-slate-50 text-slate-500 font-bold py-2.5 px-5 rounded-xl text-xs cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                          <button 
-                            type="submit"
-                            className="bg-[#0D47A1] hover:bg-blue-800 text-white font-bold py-2.5 px-5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-md"
-                          >
-                            <Plus className="h-4 w-4" />
-                            <span>Add Video</span>
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* SUBSECTION 3: ANNOUNCEMENTS */}
             {activeTab === 'announcements' && (
               <div className="flex flex-col gap-6">
                 <div className="flex justify-between items-center">
@@ -742,139 +488,8 @@ const ServiceProviderAppCustomization = () => {
             )}
 
             {/* SUBSECTION 4: SKILLS */}
-            {activeTab === 'skills' && (
-              <div className="flex flex-col gap-6">
-                <div className="flex justify-between items-center">
-                  <div>
-                    <h3 className="text-sm font-black text-slate-800 uppercase tracking-wider">Dynamic Skills Tags</h3>
-                    <p className="text-xs text-slate-400 font-semibold mt-1">Manage certification tags assigned to service providers for dynamic job allocation logic.</p>
-                  </div>
-                  <button 
-                    onClick={() => setShowAddSkillModal(true)}
-                    className="bg-[#0D47A1] hover:bg-blue-800 text-white font-bold py-2.5 px-4.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>Add Skill</span>
-                  </button>
-                </div>
+            {activeTab === 'skills' && <SkillCertificationPanel />}
 
-                <div className="border border-slate-150 rounded-xl overflow-hidden shadow-2xs mt-2">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-150 text-slate-500 font-bold uppercase">
-                      <tr>
-                        <th className="p-3">Skill Name</th>
-                        <th className="p-3">Unique Code</th>
-                        <th className="p-3">Skill Group</th>
-                        <th className="p-3">Status</th>
-                        <th className="p-3 text-center">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-150">
-                      {skills.map((s) => (
-                        <tr key={s.id} className="hover:bg-slate-50/50 font-semibold text-slate-700">
-                          <td className="p-3 font-bold text-slate-800">{s.name}</td>
-                          <td className="p-3 font-mono text-[#0D47A1]">{s.code}</td>
-                          <td className="p-3 text-slate-500">{s.group}</td>
-                          <td className="p-3">
-                            <button type="button" onClick={() => handleToggleSkill(s)} className={`px-2 py-0.5 rounded-full text-[10px] border ${s.status === 'Active' ? 'bg-green-50 text-green-600 border-green-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>{s.status}</button>
-                          </td>
-                          <td className="p-3 text-center">
-                            <button
-                              onClick={() => handleDeleteSkill(s.id)}
-                              className="text-red-500 hover:text-red-700 p-1.5 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="h-4.5 w-4.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {skills.length === 0 && !loading && (
-                    <div className="text-center py-16">
-                      <Award size={40} className="mx-auto mb-2 text-slate-300" />
-                      <p className="text-sm font-bold text-slate-600">No Skill Tags Yet</p>
-                      <p className="text-xs text-slate-400 mt-1">Add certification tags to drive dynamic job allocation.</p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Create Skill Modal */}
-                {showAddSkillModal && (
-                  <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-3xl border border-slate-100 shadow-2xl max-w-lg w-full overflow-hidden p-6 animate-in fade-in zoom-in-95 duration-150">
-                      <div className="flex justify-between items-center pb-4 border-b border-slate-100">
-                        <span className="text-sm font-black text-slate-800 uppercase tracking-wider">Add Certification Skill</span>
-                        <button 
-                          onClick={() => setShowAddSkillModal(false)}
-                          className="text-slate-400 hover:text-slate-655 font-black text-lg p-1.5 cursor-pointer"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                      
-                      <form onSubmit={handleAddSkill} className="flex flex-col gap-4 text-left mt-4">
-                        <div className="flex flex-col gap-1.5">
-                          <label className="text-[10px] text-slate-400 font-bold uppercase">Skill Name</label>
-                          <input 
-                            type="text"
-                            placeholder="e.g. Inverter Card Repair"
-                            value={newSkill.name}
-                            onChange={(e) => setNewSkill({ ...newSkill, name: e.target.value })}
-                            className="bg-white border border-slate-200 rounded-lg p-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-brand-blue"
-                            required
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-4">
-                          <div className="flex flex-col gap-1.5">
-                            <label className="text-[10px] text-slate-400 font-bold uppercase">Unique Tag Code</label>
-                            <input 
-                              type="text"
-                              placeholder="e.g. AC-INV-CARD"
-                              value={newSkill.code}
-                              onChange={(e) => setNewSkill({ ...newSkill, code: e.target.value })}
-                              className="bg-white border border-slate-200 rounded-lg p-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-brand-blue"
-                              required
-                            />
-                          </div>
-
-                          <div className="flex flex-col gap-1.5">
-                            <label className="text-[10px] text-slate-400 font-bold uppercase">Skill Group</label>
-                            <input 
-                              type="text"
-                              placeholder="e.g. HVAC, Plumbing"
-                              value={newSkill.group}
-                              onChange={(e) => setNewSkill({ ...newSkill, group: e.target.value })}
-                              className="bg-white border border-slate-200 rounded-lg p-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-brand-blue"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="flex justify-end gap-3 mt-2 pt-4 border-t border-slate-100">
-                          <button 
-                            type="button"
-                            onClick={() => setShowAddSkillModal(false)}
-                            className="border border-slate-250 hover:bg-slate-50 text-slate-500 font-bold py-2.5 px-5 rounded-xl text-xs cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                          <button 
-                            type="submit"
-                            className="bg-[#0D47A1] hover:bg-blue-800 text-white font-bold py-2.5 px-5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-md"
-                          >
-                            <Plus className="h-4 w-4" />
-                            <span>Create Skill</span>
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* SUBSECTION 5: SETTINGS */}
             {activeTab === 'settings' && (
               // Capped at max-w-4xl (unlike the list-oriented tabs above,
               // which should use the full width now freed up) — a toggle row

@@ -14,6 +14,13 @@ const extendedWarrantyPlanSchema = new mongoose.Schema(
     price: { type: Number, required: true },
     description: String,
     features: [String],
+    // Plan card details for NCC Shield (client Buy Section brief).
+    cashlessRepair: { type: Boolean, default: false },
+    genuineParts: { type: Boolean, default: false },
+    pickupDrop: { type: Boolean, default: false },
+    covered: { type: [String], default: [] },
+    notCovered: { type: [String], default: [] },
+    terms: { type: String, default: '' },
     // Master Catalogue category key the pack covers ("AC", "TV"); null = any
     // appliance. Admin-managed from Super Admin → Plans (docs/master-catalogue Phase 13).
     applianceCategory: { type: String, default: null, index: true },

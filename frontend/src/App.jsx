@@ -46,6 +46,7 @@ const EditProfile = lazy(() => import("./pages/EditProfile"));
 const Buy = lazy(() => import("./pages/Buy"));
 const ProtectionPurchase = lazy(() => import("./pages/ProtectionPurchase"));
 const ProtectionPlans = lazy(() => import("./pages/ProtectionPlans"));
+const ProtectionCertificate = lazy(() => import("./pages/ProtectionCertificate"));
 const AMC = lazy(() => import("./pages/AMC"));
 const Exchange = lazy(() => import("./pages/Exchange"));
 const BuyNew = lazy(() => import("./pages/BuyNew"));
@@ -168,6 +169,7 @@ const SuperAdminProductDetail = lazy(() => import("./pages/super-admin/ProductDe
 const SuperAdminProductEditor = lazy(() => import("./pages/super-admin/ProductEditor"));
 const SuperAdminProductCategories = lazy(() => import("./pages/super-admin/ProductCategories"));
 const SuperAdminWarrantyVerification = lazy(() => import("./pages/super-admin/WarrantyVerification"));
+const SuperAdminPlanVerification = lazy(() => import("./pages/super-admin/PlanVerification"));
 const SuperAdminMasterCatalogue = lazy(() => import("./pages/super-admin/MasterCatalogue"));
 const SuperAdminEscalationDesk = lazy(() => import("./pages/super-admin/EscalationDesk"));
 const SuperAdminStories = lazy(() => import("./pages/super-admin/Stories"));
@@ -204,6 +206,8 @@ const Analytics = lazy(() => import("./pages/service-provider/Analytics"));
 const Inventory = lazy(() => import("./pages/service-provider/Inventory"));
 const BillingEstimate = lazy(() => import("./pages/service-provider/BillingEstimate"));
 const SkillsCertifications = lazy(() => import("./pages/service-provider/SkillsCertifications"));
+const SkillAssessment = lazy(() => import("./pages/service-provider/SkillAssessment"));
+const SkillCertificate = lazy(() => import("./pages/service-provider/SkillCertificate"));
 const ServiceProviderSettings = lazy(() => import("./pages/service-provider/ServiceProviderSettings"));
 const Academy = lazy(() => import("./pages/service-provider/Academy"));
 const TechnicalSupport = lazy(() => import("./pages/service-provider/TechnicalSupport"));
@@ -748,6 +752,7 @@ function App() {
                           <Route path="/buy/my-warranty" element={<ProtectionPlans />} />
                           <Route path="/protection-plans" element={<ProtectionPlans />} />
                           <Route path="/protection-plans/:kind/:id" element={<ProtectionPlans />} />
+                          <Route path="/protection-plans/:kind/:id/certificate" element={<ProtectionCertificate />} />
                           <Route path="/buy/how-it-works" element={<ProtectionPurchase />} />
                           <Route
                             path="/buy/warranty-details"
@@ -1199,6 +1204,8 @@ function App() {
                             path="/service-provider/skills-certifications"
                             element={<SkillsCertifications />}
                           />
+                          <Route path="/service-provider/assessments/:id" element={<SkillAssessment />} />
+                          <Route path="/service-provider/certificates/:id" element={<SkillCertificate />} />
                           <Route
                             path="/service-provider/settings"
                             element={<ServiceProviderSettings />}
@@ -1394,6 +1401,10 @@ function App() {
                           />
                           <Route
                             path="/super-admin/warranty-verification"
+                            element={<SuperAdminPlanVerification />}
+                          />
+                          <Route
+                            path="/super-admin/warranty-registrations"
                             element={<SuperAdminWarrantyVerification />}
                           />
                           <Route

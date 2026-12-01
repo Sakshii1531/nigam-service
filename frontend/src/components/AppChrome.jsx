@@ -78,6 +78,8 @@ const TECH_TABS = [
   ["/service-provider/help-support", "profile"],
   ["/service-provider/announcements", "profile"],
   ["/service-provider/skills", "profile"],
+  ["/service-provider/assessments", "profile"],
+  ["/service-provider/certificates", "profile"],
   ["/service-provider/verification", "profile"],
   ["/service-provider/history", "history"],
 ];

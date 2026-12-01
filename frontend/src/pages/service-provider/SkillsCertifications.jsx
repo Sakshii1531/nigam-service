@@ -1,169 +1,149 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Award, CheckCircle, Clock, Wrench } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Award, BadgeCheck, CheckCircle, ClipboardCheck, Clock, Wrench, XCircle } from 'lucide-react';
 import ServiceProviderBottomNav from '../../components/ServiceProviderBottomNav';
 import { apiRequest } from '../../lib/apiClient';
 import { LoadingSection, SkeletonList } from '../../components/common/Skeleton';
 
-const levelColor = {
-  Expert: 'bg-[#E3ECF9] text-[#0D47A1]',
-  Advanced: 'bg-green-50 text-green-700',
-  Intermediate: 'bg-amber-50 text-amber-700',
+// Skill & Certification: choose a category, take its test and, once NCC
+// approves the result, open the certificate here.
+
+const card = 'bg-white border border-slate-200 rounded-2xl p-4 shadow-sm';
+const heading = 'text-sm font-bold text-[#052355] mb-3 flex items-center gap-2';
+const date = (v) => (v ? new Date(v).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '-');
+const dateTime = (v) => new Date(v).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const STATUS = {
+  'In Progress': ['Test started', 'bg-blue-50 text-blue-800'],
+  Failed: ['Not passed', 'bg-red-50 text-red-700'],
+  'Pending Approval': ['Waiting for NCC approval', 'bg-amber-50 text-amber-800'],
+  Approved: ['Certified', 'bg-green-50 text-green-700'],
+  Rejected: ['Not approved', 'bg-red-50 text-red-700'],
 };
 
-const SkillsCertifications = () => {
-  const navigate = useNavigate();
-  // Skills and certifications are part of the service provider's own profile record.
-  const [skills, setSkills] = useState([]);
-  const [certifications, setCertifications] = useState([]);
-  const [catalogue, setCatalogue] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+const StatusTag = ({ status }) => (STATUS[status]
+  ? <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${STATUS[status][1]}`}>{STATUS[status][0]}</span>
+  : null);
 
-  useEffect(() => {
+export default function SkillsCertifications() {
+  const navigate = useNavigate();
+  const [profile, setProfile] = useState(null);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [starting, setStarting] = useState('');
+
+  const load = useCallback(() => {
     Promise.all([
       apiRequest('/service-provider/profile/profile', { auth: true }),
-      apiRequest('/cms/skills'),
+      apiRequest('/service-provider/certifications', { auth: true }),
     ])
-      .then(([res, skillCatalogue]) => {
-        const recordedSkills = res?.skills?.length
-          ? res.skills
-          : (res?.specs || []).map((name) => ({ name, level: 'Intermediate' }));
-        setSkills(recordedSkills.map((sk) => ({
-          name: sk.name,
-          level: sk.level,
-          years: sk.years ? `${sk.years} yr${sk.years === 1 ? '' : 's'}` : null,
-        })));
-        setCertifications((res?.certifications || []).map((c) => ({
-          name: c.name,
-          issuer: c.issuer,
-          date: c.date ? new Date(c.date).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '—',
-          status: c.status,
-        })));
-        setCatalogue(Array.isArray(skillCatalogue) ? skillCatalogue : []);
-      })
-      .catch((err) => setError(err.message || 'Could not load your profile.'))
-      .finally(() => setLoading(false));
+      .then(([p, c]) => { setProfile(p); setData(c); setError(''); })
+      .catch((err) => setError(err.message || 'Could not load your skills.'));
   }, []);
+  useEffect(() => { load(); }, [load]);
+
+  async function start(category) {
+    setStarting(category.id);
+    setError('');
+    try {
+      const attempt = await apiRequest(`/service-provider/certifications/categories/${category.id}/start`, { method: 'POST', auth: true, silentError: true });
+      navigate(`/service-provider/assessments/${attempt.id}`);
+    } catch (err) {
+      load();
+      setError(err.message);
+      setStarting('');
+    }
+  }
+
+  const loading = !data && !error;
+  const attempts = data?.attempts || [];
+  const earned = attempts.filter((a) => a.certificate);
+  // Certifications recorded before NCC tests existed stay on this page.
+  const older = (profile?.certifications || []).filter((c) => !c.certificateId);
+  const skills = profile?.skills?.length ? profile.skills : (profile?.specs || []).map((name) => ({ name }));
+  const results = attempts.filter((a) => a.status !== 'In Progress');
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col pb-20 lg:pb-8 relative font-sans">
+    <div className="min-h-screen bg-[#F8FAFC] pb-24 lg:pb-8 font-sans">
+      <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
+        <button type="button" onClick={() => navigate('/service-provider/profile')} aria-label="Back" className="flex h-11 w-11 items-center justify-center rounded-full text-slate-700 hover:bg-slate-50 cursor-pointer"><ArrowLeft className="h-6 w-6" /></button>
+        <div><h1 className="text-base font-bold text-[#052355]">Skills &amp; Certifications</h1><p className="text-xs text-slate-500">Take a test and earn your NCC certificate</p></div>
+      </header>
 
-      {/* Mobile Header */}
-      <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center sticky top-0 z-10 lg:hidden">
-        <button onClick={() => navigate(-1)} className="p-1 hover:bg-slate-50 rounded-full text-slate-700 transition-colors">
-          <ArrowLeft className="h-6 w-6 text-slate-700" />
-        </button>
-        <h1 className="text-base font-medium text-[#052355] flex-1 text-center pr-8">Skills & Certifications</h1>
-      </div>
+      <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
+        {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error} <button type="button" onClick={load} className="font-bold underline cursor-pointer">Reload</button></div>}
 
-      {/* Desktop Page Top Header Bar (lg+ only) */}
-      <div className="hidden lg:block max-w-screen-xl mx-auto w-full px-6 xl:px-8 pt-6 pb-2">
-        <div className="flex items-center justify-between bg-white rounded-3xl p-5 border border-slate-200/80 shadow-2xs">
-          <div className="flex items-center gap-3.5">
-            <button
-              onClick={() => navigate(-1)}
-              className="p-2 bg-slate-100 hover:bg-slate-200 rounded-2xl text-[#052355] transition-colors cursor-pointer"
-              title="Back"
-            >
-              <ArrowLeft className="h-5 w-5 stroke-[2.5]" />
-            </button>
-            <div>
-              <h1 className="text-xl font-black text-[#052355] tracking-tight">Skills & Certifications</h1>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">Verified trade expertise, appliance competencies and certifications</p>
+        <section aria-label="Skill tests" className={card}>
+          <h2 className={heading}><ClipboardCheck className="h-5 w-5 text-[#0D47A1]" />Choose a category</h2>
+          {loading && <LoadingSection loading label="skill tests" skeleton={<SkeletonList rows={3} withTrailing={false} />} />}
+          {data && !data.categories.length && <p className="text-sm text-slate-500">No skill tests are open right now. Please check again later.</p>}
+          <div className="flex flex-col gap-3">
+            {data?.categories.map((c) => (
+              <article key={c.id} aria-label={c.name} className="rounded-xl border border-slate-200 p-3.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0"><h3 className="break-words text-sm font-bold text-[#052355]">{c.name}</h3>{c.group && <p className="text-xs text-slate-500">{c.group}</p>}</div>
+                  <StatusTag status={c.status} />
+                </div>
+                <p className="mt-2 text-xs leading-5 text-slate-600">{c.totalQuestions} question{c.totalQuestions === 1 ? '' : 's'} · {c.passPercent}% to pass ({c.neededToPass} of {c.totalQuestions} correct)</p>
+                {c.status === 'In Progress'
+                  ? <button type="button" onClick={() => navigate(`/service-provider/assessments/${c.attemptId}`)} className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#FFD400] text-sm font-bold text-[#052355] cursor-pointer">Continue test <ArrowRight className="h-4 w-4" /></button>
+                  : c.canStart
+                    ? <button type="button" disabled={Boolean(starting)} onClick={() => start(c)} className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0D47A1] text-sm font-bold text-white disabled:opacity-60 cursor-pointer">{starting === c.id ? 'Opening…' : c.status === 'Not started' ? 'Start test' : 'Retake test'} <ArrowRight className="h-4 w-4" /></button>
+                    : c.status === 'Approved'
+                      ? <button type="button" onClick={() => navigate(`/service-provider/certificates/${c.attemptId}`)} className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-green-200 bg-green-50 text-sm font-bold text-green-800 cursor-pointer"><Award className="h-4 w-4" /> View certificate</button>
+                      : c.blockedReason && <p className="mt-3 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-600">{c.retakeAt ? `You can retake this test after ${dateTime(c.retakeAt)}.` : `${c.blockedReason}.`}</p>}
+                {c.attemptsLeft > 0 && !['Approved', 'Pending Approval', 'In Progress'].includes(c.status) && <p className="mt-2 text-xs text-slate-500">{c.attemptsLeft} attempt{c.attemptsLeft === 1 ? '' : 's'} left</p>}
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section aria-label="My certificates" className={card}>
+          <h2 className={heading}><Award className="h-5 w-5 text-[#0D47A1]" />My certificates</h2>
+          {loading && <LoadingSection loading label="certificates" skeleton={<SkeletonList rows={1} withTrailing={false} />} />}
+          {data && !earned.length && !older.length && <p className="text-sm text-slate-500">No certificates yet. Pass a test above to earn your first one.</p>}
+          <div className="flex flex-col gap-2">
+            {earned.map((a) => (
+              <button key={a.id} type="button" onClick={() => navigate(`/service-provider/certificates/${a.id}`)} className="flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 p-3 text-left hover:border-blue-300 cursor-pointer">
+                <BadgeCheck className="h-6 w-6 shrink-0 text-green-600" />
+                <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-[#052355]">{a.certificate.skill}</span><span className="block break-all text-xs text-slate-500">{a.certificate.id} · {date(a.certificate.issuedAt)}</span></span>
+                <span className="text-xs font-bold text-[#0D47A1]">View</span>
+              </button>
+            ))}
+            {older.map((c, i) => (
+              <div key={`${c.name}-${i}`} className="flex items-center gap-3 rounded-xl border border-slate-200 p-3">
+                {c.status === 'Verified' ? <CheckCircle className="h-5 w-5 shrink-0 text-green-600" /> : <Clock className="h-5 w-5 shrink-0 text-amber-600" />}
+                <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-[#052355]">{c.name}</p><p className="text-xs text-slate-500">{[c.issuer, date(c.date), c.status].filter(Boolean).join(' · ')}</p></div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {results.length > 0 && (
+          <section aria-label="Test results" className={card}>
+            <h2 className={heading}><ClipboardCheck className="h-5 w-5 text-[#0D47A1]" />My test results</h2>
+            <div className="divide-y divide-slate-100">
+              {results.map((a) => (
+                <div key={a.id} className="py-3 first:pt-0 last:pb-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div><p className="text-sm font-semibold text-[#052355]">{a.skillName}</p><p className="text-xs text-slate-500">{a.percentage}% · {a.correctCount} of {a.totalQuestions} correct · {date(a.submittedAt)}</p></div>
+                    <StatusTag status={a.status} />
+                  </div>
+                  {a.rejectionReason && <p className="mt-2 flex gap-1.5 rounded-lg bg-red-50 p-2 text-xs text-red-700"><XCircle className="h-4 w-4 shrink-0" />{a.rejectionReason}</p>}
+                </div>
+              ))}
             </div>
-          </div>
-        </div>
-      </div>
+          </section>
+        )}
 
-      {error && (
-        <div className="mx-4 mt-4 max-w-screen-xl mx-auto w-full bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 text-[11px] font-semibold text-rose-600">
-          {error}
-        </div>
-      )}
-
-      {/* Content */}
-      <div className="flex-1 p-3.5 lg:px-6 xl:px-8 flex flex-col gap-4 max-w-screen-xl mx-auto w-full">
-
-        {/* Skills Section */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-          <h3 className="text-xs font-medium text-[#052355] mb-3 flex items-center gap-2">
-            <Wrench className="h-4 w-4 text-[#0D47A1]" />
-            My Skills
-          </h3>
-          <div className="flex flex-col gap-3">
-            {loading && <LoadingSection loading label="skills" skeleton={<SkeletonList rows={3} withTrailing={false} />} />}
-            {!loading && skills.length === 0 && (
-              <p className="text-[11px] text-slate-400 font-normal">No skills recorded yet.</p>
-            )}
-            {skills.map((skill, i) => (
-              <div key={i} className="flex items-center justify-between border-b border-slate-100 pb-3 last:border-b-0 last:pb-0">
-                <div>
-                  <p className="text-xs font-medium text-[#052355]">{skill.name}</p>
-                  {skill.years && <p className="text-[10px] text-slate-500 font-normal mt-0.5">{skill.years} experience</p>}
-                </div>
-                <span className={`text-[9px] font-medium px-2 py-0.5 rounded-full ${levelColor[skill.level] || 'bg-slate-100 text-slate-600'}`}>
-                  {skill.level}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-          <h3 className="text-xs font-medium text-[#052355] mb-3 flex items-center gap-2">
-            <Award className="h-4 w-4 text-[#0D47A1]" />
-            Active Skill Catalogue
-          </h3>
-          <p className="text-[10px] text-slate-500 mb-3">Skills currently approved by Nigam Care for partner onboarding and training.</p>
+        <section aria-label="My skills" className={card}>
+          <h2 className={heading}><Wrench className="h-5 w-5 text-[#0D47A1]" />My skills</h2>
+          {profile && !skills.length && <p className="text-sm text-slate-500">No skills recorded yet.</p>}
           <div className="flex flex-wrap gap-2">
-            {catalogue.map((item) => (
-              <span key={item.id} className="rounded-full bg-blue-50 border border-blue-100 px-2.5 py-1 text-[10px] font-medium text-[#0D47A1]">
-                {item.name}{item.group ? ` · ${item.group}` : ''}
-              </span>
-            ))}
-            {!loading && catalogue.length === 0 && <span className="text-[11px] text-slate-400">No catalogue skills published yet.</span>}
+            {skills.map((s, i) => <span key={`${s.name}-${i}`} className="rounded-full border border-blue-100 bg-blue-50 px-3 py-1.5 text-xs font-medium text-[#0D47A1]">{[s.name, s.level, s.years ? `${s.years} yr${s.years === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')}</span>)}
           </div>
-        </div>
-
-        {/* Certifications Section */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-          <h3 className="text-xs font-medium text-[#052355] mb-3 flex items-center gap-2">
-            <Award className="h-4 w-4 text-[#0D47A1]" />
-            Certifications
-          </h3>
-          <div className="flex flex-col gap-3">
-            {loading && <LoadingSection loading label="certifications" skeleton={<SkeletonList rows={2} withTrailing={false} />} />}
-            {!loading && certifications.length === 0 && (
-              <p className="text-[11px] text-slate-400 font-normal">No certifications recorded yet.</p>
-            )}
-            {certifications.map((cert, i) => (
-              <div key={i} className="flex items-start justify-between border-b border-slate-100 pb-3 last:border-b-0 last:pb-0">
-                <div className="flex-1 min-w-0 pr-2">
-                  <p className="text-xs font-medium text-[#052355]">{cert.name}</p>
-                  <p className="text-[10px] text-slate-500 font-normal mt-0.5">{cert.issuer}</p>
-                  <p className="text-[10px] text-slate-400 font-normal flex items-center gap-1 mt-0.5">
-                    <Clock className="h-3 w-3" /> Issued {cert.date}
-                  </p>
-                </div>
-                <span className={`text-[9px] font-medium px-2 py-0.5 rounded-full shrink-0 flex items-center gap-1 whitespace-nowrap ${
-                  cert.status === 'Verified' ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700'
-                }`}>
-                  {cert.status === 'Verified' ? <CheckCircle className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
-                  {cert.status}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-      </div>
-
-      {/* Bottom Navigation */}
+        </section>
+      </main>
       <ServiceProviderBottomNav activeTab="profile" />
-
     </div>
   );
-};
-
-export default SkillsCertifications;
+}

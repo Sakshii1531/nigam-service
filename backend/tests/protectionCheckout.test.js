@@ -19,6 +19,7 @@ import { ProtectionCheckout } from '../src/modules/warranty-amc-exchange/protect
 import { Payment } from '../src/modules/payments-wallet/payment.model.js';
 import { signForTesting } from '../src/modules/payments-wallet/paymentGateway.js';
 import { listSubscriptions, getSummary } from '../src/modules/super-admin/adminAmc.service.js';
+import { testPng } from './helpers/protection.js';
 let app,phone=9461260000;
 const root='/api/v1/warranty-amc/checkouts';
 beforeAll(async()=>{await registerAllModels();await mongoose.connect(testDbUri('protectionCheckout'));await ensureIndexes();app=await listenOnLoopback(createApp());});
@@ -27,9 +28,12 @@ beforeEach(async()=>{await Promise.all(Object.values(mongoose.models).map(m=>m.d
 async function actor(role='customer'){const user=await User.create({name:'Real Customer',phone:String(++phone),email:`p${phone}@test.invalid`,role,passwordHash:'test-only'});return {user,auth:{Authorization:`Bearer ${signAccessToken({sub:user.id,role})}`}};}
 async function fixture(kind='amc'){
  const c=await actor();await Category.create({key:'AC',name:'Air conditioning'});await CatalogueBrand.create({name:'Admin Brand Only',categories:['AC']});
- const appliance=await OwnedAppliance.create({user:c.user._id,category:'AC',brand:'Admin Brand Only',modelNumber:'MODEL-42',purchaseDate:new Date(Date.now()-86400000*30)});
+ const appliance=await OwnedAppliance.create({user:c.user._id,category:'AC',brand:'Admin Brand Only',modelNumber:'MODEL-42',serialNumber:'SER-42',purchaseDate:new Date(Date.now()-86400000*30)});
  const plan=kind==='amc'?await AMCPlan.create({name:'Admin Silver',price:699,visitsTotal:3,durationMonths:18,applianceCategory:'AC',benefits:['Admin benefit'],requiresInvoice:false}):await ExtendedWarrantyPlan.create({name:'Admin Shield',price:899,durationYears:2,claimsTotal:3,applianceCategory:'AC',features:['Admin cover'],requiresInvoice:true,maxApplianceAgeMonths:12});
- return {...c,kind,appliance,plan,body:{key:randomUUID(),kind,plan:plan.id,appliance:appliance.id,pincode:'452001',expectedPrice:plan.price}};
+ // AMC needs a real product photo before it can be bought (client Buy Section brief).
+ if(kind==='amc')await request(app).post(`/api/v1/appliances/${appliance.id}/documents`).set(c.auth).field('kind','photo').attach('file',await testPng(),{filename:'unit.png',contentType:'image/png'}).expect(201);
+ const extra=kind==='amc'?{condition:'Working well'}:{invoiceValue:32000};
+ return {...c,kind,appliance:await OwnedAppliance.findById(appliance._id),plan,body:{key:randomUUID(),kind,plan:plan.id,appliance:appliance.id,pincode:'452001',expectedPrice:plan.price,...extra}};
 }
 async function upload(c){const doc=(await request(app).post(`/api/v1/appliances/${c.appliance.id}/documents`).set(c.auth).field('kind','invoice').attach('file',Buffer.from('%PDF-1.4\n%%EOF'),{filename:'invoice.pdf',contentType:'application/pdf'}).expect(201)).body.data;return doc;}
 it('validates brands, age, invoice requirements and records all saved product/contact information',async()=>{

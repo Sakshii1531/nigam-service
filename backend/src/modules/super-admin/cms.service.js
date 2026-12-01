@@ -8,6 +8,8 @@ import { CMSPage } from './cmsPage.model.js';
 import { AppSetting } from './appSetting.model.js';
 import { Announcement } from '../service-provider/announcement.model.js';
 import { ServiceProviderSkill } from '../service-provider/serviceProviderSkill.model.js';
+import { SkillQuestion } from '../service-provider/skillQuestion.model.js';
+import { SkillAssessment } from '../service-provider/skillAssessment.model.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 
 // All six content types below are read by the customer/service provider apps (public
@@ -81,13 +83,18 @@ export async function deleteStory(id) {
 export async function listVideos() {
   // Old rows created before the console collected a URL are kept visible to
   // admins for cleanup, but never become unplayable cards in the partner app.
-  return Video.find({ isActive: true, url: { $type: 'string', $ne: '' } }).sort({ createdAt: -1 });
+  return Video.find({ isActive: true, isArchived: { $ne: true }, url: { $type: 'string', $ne: '' } }).sort({ createdAt: -1 });
 }
 export async function createVideo(data) {
   return Video.create(data);
 }
 export async function updateVideo(id, updates) {
-  const video = await Video.findByIdAndUpdate(id, updates, { new: true });
+  if (updates.isActive && updates.isArchived === undefined && (await Video.exists({ _id: id, isArchived: true }))) {
+    throw new ApiError(409, 'Restore this video before publishing it');
+  }
+  // Archiving also unpublishes it, so a restored video comes back as a draft.
+  const changes = updates.isArchived ? { ...updates, isActive: false } : updates;
+  const video = await Video.findByIdAndUpdate(id, changes, { new: true });
   if (!video) throw new ApiError(404, 'Video not found');
   return video;
 }
@@ -405,11 +412,17 @@ export async function createSkill(data) {
   return ServiceProviderSkill.create(data);
 }
 export async function updateSkill(id, updates) {
+  if (updates.code && (await ServiceProviderSkill.exists({ code: updates.code, _id: { $ne: id } }))) {
+    throw new ApiError(409, `A skill with code "${updates.code}" already exists`);
+  }
   const doc = await ServiceProviderSkill.findByIdAndUpdate(id, updates, { new: true });
   if (!doc) throw new ApiError(404, 'Skill not found');
   return doc;
 }
 export async function deleteSkill(id) {
+  if ((await SkillQuestion.exists({ skill: id })) || (await SkillAssessment.exists({ skill: id }))) {
+    throw new ApiError(409, 'This category has questions or partner results. Deactivate it instead.');
+  }
   const doc = await ServiceProviderSkill.findByIdAndDelete(id);
   if (!doc) throw new ApiError(404, 'Skill not found');
 }

@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWMwTluFFTEMLQkAb9lQwZVmGW0AAAAASUVORK5CYII=', 'base64');
+
 const API = 'http://localhost:4111/api/v1';
 async function call(request, method, path, token, data) {
   const res = await request[method](`${API}${path}`, { headers: { Authorization: `Bearer ${token}` }, ...(data ? { data } : {}) });
@@ -32,6 +34,8 @@ for (const kind of ['amc', 'extended-warranty']) {
     const uploaded = await request.post(`${API}/appliances/${appliance.id}/documents`, { headers: { Authorization: `Bearer ${customer.accessToken}` }, multipart: { kind: 'invoice', file: { name: 'purchase.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF') } } });
     expect(uploaded.status()).toBe(201);
     const amc = kind === 'amc';
+    // AMC needs a real product photo before payment (client Buy Section brief).
+    if (amc) expect((await request.post(`${API}/appliances/${appliance.id}/documents`, { headers: { Authorization: `Bearer ${customer.accessToken}` }, multipart: { kind: 'photo', file: { name: 'unit.png', mimeType: 'image/png', buffer: PNG } } })).status()).toBe(201);
     const plan = await call(request, 'post', `/super-admin/plans/${amc ? 'amc' : 'extended-warranty'}`, admin.accessToken, { name: planName, applianceCategory: 'AC', price: 699, requiresInvoice: true, maxApplianceAgeMonths: 24, ...(amc ? { tier: 'Silver', visitsTotal: 3, durationMonths: 18, benefits: ['Configured service benefit'] } : { durationYears: 2, claimsTotal: 3, features: ['Configured service benefit'] }) });
     const base = amc ? '/buy/amc' : '/buy/select-appliance';
     if (amc) {
@@ -82,10 +86,15 @@ for (const kind of ['amc', 'extended-warranty']) {
     await expect(page.getByText(brandName, { exact: false }).first()).toBeVisible();
     await page.getByLabel('Protection pincode', { exact: true }).fill('452001');
     await expect(page.getByLabel('Protection purchase invoice')).toContainText('purchase.pdf');
+    if (amc) await page.getByLabel('Product condition', { exact: true }).selectOption('Working well');
+    else await page.getByLabel('Invoice value', { exact: true }).fill('38990');
+    await expect(page.getByLabel('Service address', { exact: true })).toHaveValue('15 Protection Street');
     await page.getByRole('button', { name: 'Review plan & details', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Review your protection' })).toBeVisible();
     await expect(page.getByText('Configured service benefit', { exact: true })).toBeVisible();
     await page.screenshot({ path: `/tmp/${kind}-purchase-review-mobile.png`, fullPage: true });
+    await expect(page.getByRole('button', { name: /^Pay .* securely$/ })).toBeDisabled();
+    await page.getByRole('checkbox', { name: /terms and conditions/ }).check();
     await page.getByRole('button', { name: /^Pay .* securely$/ }).click();
     await expect(page.getByRole('heading', { name: 'Payment confirmation pending' })).toBeVisible();
     await expect(page.getByRole('alert')).toContainText('cancelled');
@@ -95,17 +104,36 @@ for (const kind of ['amc', 'extended-warranty']) {
     expect(pending.purchase.paid).toBe(false);
     await page.reload();
     await page.getByRole('button', { name: 'Continue payment', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Your protection plan is confirmed' })).toBeVisible();
+    // Payment alone does not activate the plan.
+    const afterPay = amc ? 'Payment received – NCC is verifying your product' : 'Activate your NCC Shield – complete product verification';
+    await expect(page.getByRole('heading', { name: afterPay })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Your protection plan is confirmed' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: afterPay })).toBeVisible();
     const paid = await call(request, 'get', `/warranty-amc/checkouts/${checkoutKey}`, customer.accessToken);
     expect(paid.purchase.id).toBe(pending.purchase.id);
     expect(paid.purchase.paid).toBe(true);
     expect(paid.invoice.name).toBe('purchase.pdf');
     const invoice = await request.get(`${API}/warranty-amc/checkouts/${checkoutKey}/invoice`, { headers: { Authorization: `Bearer ${admin.accessToken}` } });
     expect(invoice.status()).toBe(200);
-    await page.getByRole('button', { name: 'View my plan details', exact: true }).click();
+    if (amc) await page.getByRole('button', { name: 'View my plan details', exact: true }).click();
+    else {
+      await page.getByRole('button', { name: 'Complete product verification', exact: true }).click();
+      const verification = page.getByRole('region', { name: 'Product verification' });
+      await expect(verification).toContainText('Still needed');
+      for (const [docKind, name] of [['product', 'front.png'], ['serial', 'label.png']]) {
+        await verification.getByLabel('Verification document type').selectOption(docKind);
+        await verification.getByLabel('Upload verification file').setInputFiles({ name, mimeType: 'image/png', buffer: PNG });
+        await expect(verification.getByText(name, { exact: true })).toBeVisible();
+      }
+      await verification.getByLabel('Verification serial number').fill(tag);
+      await verification.getByRole('button', { name: 'Send for verification', exact: true }).click();
+      await expect(verification).toContainText('NCC is verifying your product');
+    }
     await expect(page.getByRole('heading', { name: planName, exact: true })).toBeVisible();
+    // NCC approves the verification in Plan Verification.
+    await call(request, 'post', `/super-admin/protection-verification/${kind}/${pending.purchase.id}/decision`, admin.accessToken, { action: 'approve' });
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'View & download certificate', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'View private invoice', exact: true })).toBeVisible();
     await expect(page.getByText('Configured service benefit', { exact: true })).toBeVisible();
     await page.screenshot({ path: `/tmp/${kind}-purchased-mobile.png`, fullPage: true });
@@ -114,7 +142,8 @@ for (const kind of ['amc', 'extended-warranty']) {
     if (!amc) {
       await page.setViewportSize({width:390,height:844});
       await page.getByLabel('Protection service issue', {exact:true}).fill('AC airflow is weak');
-      await page.getByRole('button', {name:'Schedule warranty service',exact:true}).click();
+      await page.setViewportSize({width:390,height:844});
+      await page.getByRole('button', {name:'Raise a claim',exact:true}).click();
       await page.getByText('Split AC', {exact:true}).click();
       await page.getByRole('button', {name:/^1\.5 Ton/}).click();
       await page.getByRole('button', {name:/Continue — Select Service/i}).click();

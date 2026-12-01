@@ -32,8 +32,8 @@ export function addApplianceDocumentRoutes(router) {
     const { file, appliance } = req;
     if (!file || !supported.has(file.mimetype)) throw new ApiError(400, 'Choose a PDF, JPG, PNG or WebP file up to 10 MB');
     const kind = req.body.kind;
-    if (!['invoice', 'warranty', 'photo', 'other'].includes(kind)) throw new ApiError(400, 'Choose a document type');
-    if (kind === 'photo' && file.mimetype === 'application/pdf') throw new ApiError(400, 'Product photos must be images');
+    if (!['invoice', 'warranty', 'photo', 'serial', 'other'].includes(kind)) throw new ApiError(400, 'Choose a document type');
+    if ((kind === 'photo' || kind === 'serial') && file.mimetype === 'application/pdf') throw new ApiError(400, 'Product and serial number photos must be images');
     if (file.mimetype === 'application/pdf') {
       if (!file.buffer.subarray(0, 5).equals(Buffer.from('%PDF-'))) throw new ApiError(400, 'Invalid PDF file');
     } else {

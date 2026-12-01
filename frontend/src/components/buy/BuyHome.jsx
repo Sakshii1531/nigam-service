@@ -50,12 +50,12 @@ const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const TABS = [
   {
     id: 'ew',
-    label: 'Extended Warranty',
-    short: 'Warranty',
+    label: 'NCC Shield',
+    short: 'Shield',
     icon: ShieldCheck,
     hero: 'from-[#0B4EA2] via-[#1565C0] to-[#1E88E5]',
     solid: '#0B4EA2',
-    title: 'Extend your appliance warranty',
+    title: 'NCC Shield extended warranty',
     accent: 'text-amber-300',
   },
   {
@@ -70,7 +70,7 @@ const TABS = [
   },
   {
     id: 'new',
-    label: 'Buy New',
+    label: 'Buy New Products',
     short: 'Buy New',
     icon: LayoutGrid,
     hero: 'from-[#1E1B4B] via-[#312E81] to-[#4338CA]',
@@ -183,7 +183,7 @@ export default function BuyHome({ user, currentLocation, openLocationModal, stor
   const shown = filtered ? filtered.slice(0, q.trim() ? 24 : more ? 7 : 8) : null;
 
   const offers = [
-    { eyebrow: 'Extended warranty', big: 'Up to 3 years', rest: 'of extra cover', button: 'See plans', img: iconHome, card: 'bg-linear-to-br from-blue-50 to-indigo-100 border-blue-100', highlight: 'text-[#0B4EA2]', cta: 'border-[#0B4EA2] text-[#0B4EA2]', onClick: () => pickTab('ew') },
+    { eyebrow: 'NCC Shield', big: 'Up to 3 years', rest: 'of extra cover', button: 'See plans', img: iconHome, card: 'bg-linear-to-br from-blue-50 to-indigo-100 border-blue-100', highlight: 'text-[#0B4EA2]', cta: 'border-[#0B4EA2] text-[#0B4EA2]', onClick: () => pickTab('ew') },
     { eyebrow: 'AMC care plans', big: 'Planned visits', rest: 'all year round', button: 'Explore AMC', img: iconCalendar, card: 'bg-linear-to-br from-emerald-50 to-teal-100 border-emerald-100', highlight: 'text-teal-700', cta: 'border-teal-700 text-teal-700', onClick: () => pickTab('amc') },
     { eyebrow: 'New appliances', big: 'Free installation', rest: 'at your doorstep', button: 'Shop now', img: iconCart, card: 'bg-linear-to-br from-amber-50 to-orange-100 border-amber-100', highlight: 'text-orange-600', cta: 'border-orange-600 text-orange-600', onClick: () => navigate('/buy-new') },
   ];

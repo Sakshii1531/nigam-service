@@ -9,7 +9,11 @@ import { OwnedAppliance } from '../service-requests/ownedAppliance.model.js';
 import { Payment } from '../payments-wallet/payment.model.js';
 import { createRazorpayOrder, verifyRazorpaySignature, verifyCapturedPayment } from '../payments-wallet/paymentGateway.js';
 import { env } from '../../config/env.js';
-import { confirmCheckout } from './protectionCheckout.service.js';
+import { afterPaid, confirmCheckout } from './protectionCheckout.service.js';
+
+// Payment alone never activates a plan (client Buy Section brief): purchases
+// made through these older routes also wait for NCC product verification.
+const pendingActivation = (userId) => ({ status: 'Pending Activation', activation: { required: true, status: 'Awaiting Documents', history: [{ by: userId, byRole: 'customer', action: 'Plan purchase started' }] } });
 import { extendedWarrantyWindow } from '../shared/brandWarranty.js';
 
 /**
@@ -108,7 +112,9 @@ router.get('/amc/plans', async (req, res) => {
  */
 router.get('/amc/appliances', async (req, res) => {
   try {
-    const plans = await AMCPlan.find({ isActive: true }).select('applianceCategory price').lean();
+    const plans = (await AMCPlan.find({ isActive: true }).select('applianceCategory price agePrices').lean())
+      // "From" shows the cheapest age price when the plan is priced by appliance age.
+      .map((p) => ({ ...p, price: Math.min(p.price, ...Object.values(p.agePrices || {}).filter((v) => v != null)) }));
     const generic = plans.filter((p) => !p.applianceCategory);
     const keys = [...new Set(plans.map((p) => p.applianceCategory).filter(Boolean))];
     const applianceCategories = generic.length ? await ProductType.find({ isActive: true }).distinct('category') : [];
@@ -198,7 +204,8 @@ router.post('/extended-warranty/check-eligibility', async (req,res,next)=>{
     const purchaseDate=new Date(req.body.purchaseDate);
     if(!req.body.purchaseDate||Number.isNaN(purchaseDate.getTime())||purchaseDate>new Date())return res.status(400).json({error:{message:'Enter a valid purchase date'}});
     const end=new Date(purchaseDate);if(plan.maxApplianceAgeMonths!=null)end.setMonth(end.getMonth()+plan.maxApplianceAgeMonths);
-    return res.json({data:{eligible:plan.maxApplianceAgeMonths==null||end>=new Date(),maxEligibleAgeMonths:plan.maxApplianceAgeMonths}});
+    const eligible=plan.maxApplianceAgeMonths==null||end>=new Date();
+    return res.json({data:{eligible,maxEligibleAgeMonths:plan.maxApplianceAgeMonths,...(eligible?{}:{message:'Your device is not eligible for NCC Shield. You can explore our AMC plans for continued product support.'})}});
   }catch(e){next(e);}
 });
 
@@ -253,7 +260,8 @@ router.post('/extended-warranty/orders', async (req, res) => {
       tierId: ewPlan.id,
       planName: ewPlan.name,
       price: ewPlan.price,
-      status: 'Active',
+      ...pendingActivation(req.user.id),
+      planSnapshot: { name: ewPlan.name, description: ewPlan.description, features: ewPlan.features, durationYears: ewPlan.durationYears, claimsTotal: ewPlan.claimsTotal, price: ewPlan.price, cashlessRepair: ewPlan.cashlessRepair, genuineParts: ewPlan.genuineParts, pickupDrop: ewPlan.pickupDrop, covered: ewPlan.covered, notCovered: ewPlan.notCovered, terms: ewPlan.terms },
       paid: ewPlan.price === 0,
       coverage: ewPlan.features,
       claimsTotal: ewPlan.claimsTotal,
@@ -330,7 +338,8 @@ router.post('/amc/subscriptions', async (req, res) => {
       pincode,
       invoiceFileUrl,
       expiryDate,
-      status: 'Active',
+      ...pendingActivation(req.user.id),
+      planSnapshot: { name: amcPlan.name, tier: amcPlan.tier, description: amcPlan.description, durationMonths: amcPlan.durationMonths || 12, visitsTotal: amcPlan.visitsTotal, price: amcPlan.price, benefits: amcPlan.benefits, requiresSerialPhoto: amcPlan.requiresSerialPhoto, preventiveServices: amcPlan.preventiveServices, gasServices: amcPlan.gasServices, filterChanges: amcPlan.filterChanges, breakdownVisits: amcPlan.breakdownVisits, labourCovered: amcPlan.labourCovered, partsCovered: amcPlan.partsCovered, covered: amcPlan.covered, notCovered: amcPlan.notCovered, terms: amcPlan.terms },
       // Visit allowance comes from the plan, not from a hardcoded constant.
       visitsTotal: amcPlan.visitsTotal,
       visitsRemaining: amcPlan.visitsTotal,
@@ -398,6 +407,7 @@ router.post('/extended-warranty/orders/:id/verify-payment', async (req, res) => 
 
     order.paid = true;
     await order.save();
+    await afterPaid('extended-warranty', order._id);
     return res.json({ data: order });
   } catch (err) {
     return res.status(err.statusCode || 500).json({ error: { message: err.message } });
@@ -424,6 +434,7 @@ router.post('/amc/subscriptions/:id/verify-payment', async (req, res) => {
 
     subscription.paid = true;
     await subscription.save();
+    await afterPaid('amc', subscription._id);
     return res.json({ data: await subscription.populate('plan') });
   } catch (err) {
     return res.status(err.statusCode || 500).json({ error: { message: err.message } });

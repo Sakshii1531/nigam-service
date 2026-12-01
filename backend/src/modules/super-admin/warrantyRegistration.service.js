@@ -45,6 +45,7 @@ export async function getRegistration(id) {
 export async function updateVerification(id, { verificationStatus, verificationNote }, actingUserId) {
   const order = await ExtendedWarrantyOrder.findById(id);
   if (!order) throw new ApiError(404, 'Warranty registration not found');
+  if (order.activation?.required) throw new ApiError(409, 'Decide this NCC Shield in Plan Verification, where its photos and serial number are checked');
 
   order.verificationStatus = verificationStatus;
   order.verifiedAt = new Date();

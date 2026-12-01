@@ -41,17 +41,25 @@ export const createStorySchema = z.object({
 });
 export const updateStorySchema = createStorySchema.partial();
 
+// An uploaded file, or a web link (YouTube or a direct video file).
+const videoLink = (v) => /^https?:\/\//i.test(v) || v.startsWith('/uploads/');
+
 export const createVideoSchema = z.object({
-  title: z.string().min(1),
-  category: z.string().optional(),
+  title: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(5000).optional(),
+  thumbnailUrl: mediaUrl().optional(),
+  language: z.enum(['Hindi', 'English']).optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+  isActive: z.boolean().optional(),
+  category: z.string().trim().max(80).optional(),
   // A published lesson without playable media produces a dead card in the
   // partner app. New rows therefore require a URL; legacy rows can still be
   // edited/deactivated through the partial update schema below.
-  url: mediaUrl().pipe(z.string().min(1)),
+  url: mediaUrl().pipe(z.string().min(1).refine(videoLink, 'Enter a full web link starting with https://')),
   duration: z.string().optional(),
   sizeBytes: z.number().optional(),
 });
-export const updateVideoSchema = createVideoSchema.partial().extend({ isActive: z.boolean().optional() });
+export const updateVideoSchema = createVideoSchema.partial().extend({ isArchived: z.boolean().optional() });
 
 const advertisementFieldsSchema = z.object({
   name: z.string().min(1),

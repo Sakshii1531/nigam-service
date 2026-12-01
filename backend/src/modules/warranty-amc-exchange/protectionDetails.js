@@ -6,6 +6,7 @@ import { ServiceRequest } from '../service-requests/serviceRequest.model.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { Job } from '../service-provider/job.model.js';
 import { ProtectionCheckout } from './protectionCheckout.model.js';
+import { missingForReview, protectionState } from './protectionActivation.js';
 
 export async function protectionDetails(userId, kind, id, query = {}) {
   if (!mongoose.isValidObjectId(id)) throw new ApiError(400, 'Invalid protection plan id');
@@ -38,16 +39,13 @@ export async function protectionDetails(userId, kind, id, query = {}) {
     createdAt:row.createdAt, scheduledDate:row.booking?.scheduledDate, timeSlot:row.booking?.timeSlot,
     completedAt:row.booking?.completedAt, bookingId:row.booking?.id, description:row.description,
   }));
-  const expiry = isAmc ? purchase.expiryDate : purchase.validTill;
-  const remaining = isAmc ? purchase.visitsRemaining : purchase.claimsRemaining;
-  const state = !purchase.paid ? 'Payment pending' : isAmc && !purchase.plan ? 'Plan unavailable' : !isAmc && purchase.verificationStatus === 'Rejected' ? 'Verification rejected'
-    : !expiry || new Date(expiry) <= new Date() || purchase.status === 'Expired' ? 'Expired' : remaining <= 0 ? 'Allowance used'
-    : !isAmc && purchase.validFrom && new Date(purchase.validFrom) > new Date() ? 'Starts after brand warranty' : 'Active';
+  const state = protectionState(kind, purchase);
   const recordedVisits = isAmc ? await AMCVisit.find({ subscription:id }).sort({ visitNumber:-1 }).select('visitNumber scheduledDate status tasks.label tasks.done notes createdAt').limit(100) : [];
   const json=purchase.toJSON();
   const purchaseView=isAmc&&purchase.planSnapshot?{...json,plan:{...json.plan,...json.planSnapshot}}:json;
   const invoice = purchase.checkoutKey ? await ProtectionCheckout.findOne({ key:purchase.checkoutKey, user:userId }).select('invoiceName').lean() : null;
-  return { kind, purchase:purchaseView, invoiceName:invoice?.invoiceName || null, state, eligible:state === 'Active', history, recordedVisits,
+  const missing = purchase.activation?.required ? missingForReview(kind, purchase, { hasCheckoutInvoice:Boolean(invoice?.invoiceName) }) : [];
+  return { kind, purchase:purchaseView, invoiceName:invoice?.invoiceName || null, state, eligible:state === 'Active', history, recordedVisits, missing,
     nextCursor:rows.length > 100 ? { before:last.createdAt, beforeId:last.id } : null,
   };
 }

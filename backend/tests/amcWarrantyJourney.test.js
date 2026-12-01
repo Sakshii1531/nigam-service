@@ -15,6 +15,7 @@ import { seedSimpleOffering } from './helpers/catalogue.js';
 import { jobFlow } from './helpers/jobFlow.js';
 import { testDbUri } from './helpers/testDb.js';
 import { awaitPendingDeliveries } from '../src/modules/notifications/notification.service.js';
+import { verifyAndApprove } from './helpers/protection.js';
 
 let app;
 const flow = jobFlow(() => app, { phoneStart: 9381700000 });
@@ -64,6 +65,9 @@ describe('paid AMC and extended-warranty lifecycle', () => {
     await call('post', `${basePath}/${policy.id}/verify-payment`, customer.token, verifyBody).expect(200);
     // A retried gateway callback must acknowledge the same verified purchase.
     await call('post', `${basePath}/${policy.id}/verify-payment`, customer.token, verifyBody).expect(200);
+    // Paid but not yet verified by NCC: still a normal paid visit.
+    expect((await quote()).totals.final).toBe(500);
+    await verifyAndApprove(app, { kind, id: policy.id, auth: { Authorization: `Bearer ${customer.token}` } });
     expect((await quote()).totals.final).toBe(0);
     const listed = (await call('get', basePath, customer.token).expect(200)).body.data;
     expect(listed.find(item => item.id === policy.id).paid).toBe(true);

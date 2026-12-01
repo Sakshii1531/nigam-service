@@ -8,7 +8,8 @@ const skillSchema = new mongoose.Schema(
 );
 
 const certificationSchema = new mongoose.Schema(
-  { name: String, issuer: String, date: Date, status: { type: String, enum: ['Verified', 'Pending'], default: 'Pending' } },
+  // certificateId is set on certificates earned through an NCC assessment.
+  { name: String, issuer: String, date: Date, status: { type: String, enum: ['Verified', 'Pending'], default: 'Pending' }, certificateId: String },
   { _id: false },
 );
 

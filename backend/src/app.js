@@ -34,6 +34,8 @@ import { exchangeRouter } from './modules/warranty-amc-exchange/exchange.routes.
 import { walletRouter } from './modules/payments-wallet/wallet.routes.js';
 import warrantyAmcRouter from './modules/warranty-amc-exchange/warrantyAmc.routes.js';
 import { protectionCheckoutRouter } from './modules/warranty-amc-exchange/protectionCheckout.routes.js';
+import { protectionActivationRouter } from './modules/warranty-amc-exchange/protectionActivation.routes.js';
+import { protectionVerificationRouter } from './modules/super-admin/protectionVerification.routes.js';
 import { City } from './modules/super-admin/city.model.js';
 import { serviceProviderRouter } from './modules/service-provider/serviceProvider.routes.js';
 import { serviceProviderRegistrationRouter } from './modules/service-provider/serviceProviderRegistration.routes.js';
@@ -43,6 +45,7 @@ import { claimRouter as serviceProviderClaimRouter } from './modules/service-pro
 import { inventoryRouter } from './modules/service-provider/inventory.routes.js';
 import { earningsRouter } from './modules/service-provider/earnings.routes.js';
 import { academyRouter } from './modules/service-provider/academy.routes.js';
+import { skillCertificationRouter, adminSkillCertificationRouter } from './modules/service-provider/skillCertification.routes.js';
 import { brandBillingRouter, adminBrandBillingRouter } from './modules/brand-crm/billing.routes.js';
 import { brandRateRouter, adminBrandRateRouter, adminBillingLineRouter } from './modules/brand-crm/brandRate.routes.js';
 import { replacementApprovalRouter } from './modules/brand-admin/replacementApproval.routes.js';
@@ -228,6 +231,7 @@ export function createApp() {
   app.use('/api/v1/service-provider/inventory', inventoryRouter);
   app.use('/api/v1/service-provider/earnings', earningsRouter);
   app.use('/api/v1/service-provider/academy', academyRouter);
+  app.use('/api/v1/service-provider/certifications', skillCertificationRouter);
   app.use('/api/v1/service-provider/growth', partnerGrowthRouter);
   // Brand Panel access control (docs/brand-crm Phase 2): authenticates, checks
   // brand scope and the route's permission — deny by default — before any
@@ -279,12 +283,14 @@ export function createApp() {
   app.use('/api/v1/super-admin/tracking', liveTrackingRouter);
   app.use('/api/v1/super-admin/loyalty', loyaltyConfigRouter);
   app.use('/api/v1/super-admin/partner-growth', adminPartnerGrowthRouter);
+  app.use('/api/v1/super-admin/certifications', adminSkillCertificationRouter);
   app.use('/api/v1/super-admin/roles', platformRoleRouter);
   app.use('/api/v1/super-admin/users', platformUserRouter);
   app.use('/api/v1/super-admin/service-providers', adminServiceProviderRouter);
   app.use('/api/v1/super-admin/city-change-requests', cityChangeRequestRouter);
   app.use('/api/v1/super-admin/part-orders', adminPartOrderRouter);
   app.use('/api/v1/super-admin/warranty-registrations', warrantyRegistrationRouter);
+  app.use('/api/v1/super-admin/protection-verification', protectionVerificationRouter);
   app.use('/api/v1/super-admin/analytics', analyticsRouter);
   app.use('/api/v1/super-admin/amc', adminAmcRouter);
   app.use('/api/v1/super-admin/revenue', revenueRouter);
@@ -298,6 +304,7 @@ export function createApp() {
   app.use('/api/v1/uploads', uploadRouter);
   app.use('/api/v1/super-admin/exchange-requests', superAdminExchangeRequestRouter);
   app.use('/api/v1/warranty-amc/checkouts', protectionCheckoutRouter);
+  app.use('/api/v1/warranty-amc/activation', protectionActivationRouter);
   app.use('/api/v1/warranty-amc', warrantyAmcRouter);
   app.use('/api/v1/partner-warranty/claims', warrantyClaimCustomerRouter);
   app.use('/api/v1/partner-warranty', warrantyCatalogPublicRouter);

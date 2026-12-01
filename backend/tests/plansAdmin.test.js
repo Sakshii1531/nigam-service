@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
+import { verifyAndApprove } from './helpers/protection.js';
 import request from 'supertest';
 import mongoose from 'mongoose';
 import { createApp } from '../src/app.js';
@@ -221,6 +222,9 @@ describe('customer purchase to covered service regression', () => {
     const signature = signForTesting({ orderId: purchased.body.data.razorpay.orderId, paymentId: 'pay_covered' });
     await request(app).post(`/api/v1/warranty-amc/${path}/${purchase.id}/verify-payment`).set(auth)
       .send({ razorpayPaymentId: 'pay_covered', razorpaySignature: signature }).expect(200);
+    // Payment alone does not activate the plan: NCC verifies the product first.
+    expect((await buildQuote(input, { userId: cust.user.id })).totals.final).toBe(50000);
+    await verifyAndApprove(app, { kind, id: purchase.id, auth });
 
     const quote = await buildQuote(input, { userId: cust.user.id });
     expect(quote.totals.final).toBe(0);
