@@ -1,0 +1,243 @@
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from '@jest/globals';
+import request from 'supertest';
+import mongoose from 'mongoose';
+import ExcelJS from 'exceljs';
+import { createApp } from '../src/app.js';
+import { registerAllModels } from '../src/config/registerModels.js';
+import { ensureIndexes } from '../src/config/db.js';
+import { User } from '../src/modules/auth/user.model.js';
+import { hashPassword } from '../src/modules/auth/password.js';
+import { Permission } from '../src/modules/auth/permission.model.js';
+import { City } from '../src/modules/super-admin/city.model.js';
+import { Category } from '../src/modules/catalog/category.model.js';
+import { ServiceProvider } from '../src/modules/service-provider/serviceProvider.model.js';
+import { ProviderOnboarding } from '../src/modules/provider-onboarding/onboarding.model.js';
+import { AuditLog } from '../src/modules/super-admin/auditLog.model.js';
+import { awaitPendingDeliveries } from '../src/modules/notifications/notification.service.js';
+import { eligibilityFor } from '../src/modules/provider-onboarding/eligibility.service.js';
+import { sweepExpiredLicences, migrateApplications } from '../src/modules/provider-onboarding/partnerApplication.service.js';
+import { removePrivateKyc } from '../src/modules/provider-onboarding/kycStorage.js';
+import { readOtpCode } from './helpers/otp.js';
+import { testDbUri } from './helpers/testDb.js';
+import { listenOnLoopback, closeServer } from './helpers/loopbackServer.js';
+import { startApplicant, completeApplicant, partnerApi, adminApi, verifyAll, upload, PNG } from './helpers/partnerApplication.js';
+
+let server, seq = 0;
+async function login(role, identifier) {
+  const res = await request(server).post('/api/v1/auth/login').send({ role, identifier, password: 'password123' }).expect(200);
+  if (role === 'service_provider') return res.body.data;
+  return (await request(server).post('/api/v1/auth/otp/verify').send({ role, identifier, code: readOtpCode(identifier) }).expect(200)).body.data;
+}
+async function clearDocs() {
+  for (const app of await ProviderOnboarding.find()) for (const doc of Object.values(app.toObject().documents || {})) for (const f of doc?.files || []) if (f.ref?.startsWith('kyc-')) await removePrivateKyc(f.ref);
+}
+beforeAll(async () => { await registerAllModels(); await mongoose.connect(testDbUri('servicePartners')); await ensureIndexes(); server = await listenOnLoopback(createApp()); }, 60000);
+beforeEach(async () => { await awaitPendingDeliveries(); await clearDocs(); await Promise.all(Object.values(mongoose.models).map(m => m.deleteMany({}))); });
+afterAll(async () => { await awaitPendingDeliveries(); await clearDocs(); await closeServer(server); await mongoose.connection.dropDatabase(); await mongoose.disconnect(); });
+
+async function world({ withAsm = true } = {}) {
+  const categories = await Category.create(['AC', 'Washing Machine'].map(key => ({ key, name: key })));
+  const city = await City.create({ name: 'Indore', state: 'Madhya Pradesh', status: 'Active' });
+  const quietCity = await City.create({ name: 'Bhopal', state: 'Madhya Pradesh', status: 'Active' });
+  const otherCity = await City.create({ name: 'Ujjain', state: 'Madhya Pradesh', status: 'Active' });
+  const adminEmail = `sp-admin-${seq++}@test.local`;
+  await User.create({ role: 'super_admin', name: 'NCC Admin', email: adminEmail, passwordHash: await hashPassword('password123'), status: 'Active' });
+  const admin = await login('super_admin', adminEmail);
+  await Permission.create([{ key: 'techs:view' }, { key: 'techs:manage' }]);
+  const asms = {};
+  if (withAsm) for (const [key, area] of [['asm', city], ['otherAsm', otherCity]]) {
+    const email = `sp-asm-${seq++}@test.local`;
+    await request(server).post('/api/v1/super-admin/asms').set('Authorization', `Bearer ${admin.accessToken}`).send({ name: `${area.name} Manager`, email, password: 'password123', city: String(area._id), permissions: ['techs:view', 'techs:manage'] }).expect(201);
+    asms[key] = await login('asm', email);
+  }
+  return { categories, city, quietCity, otherCity, admin, ...asms };
+}
+async function applicant(w, opts = {}) {
+  const session = await startApplicant(server, opts);
+  const data = await completeApplicant(server, session, { city: opts.city || w.city, categories: w.categories, ...opts });
+  return { session, id: data.provider.id, data };
+}
+
+describe('5-step registration', () => {
+  it('needs both OTPs, an adult applicant and a selfie, and saves progress as a draft that is not a pending application', async () => {
+    const w = await world();
+    const phone = '9712345601', email = 'draft@test.local';
+    await request(server).post('/api/v1/service-provider/register/otp').send({ channel: 'mobile', value: phone }).expect(200);
+    await request(server).post('/api/v1/service-provider/register/otp/verify').send({ channel: 'mobile', value: phone, code: '000000' }).expect(400);
+    const base = r => r.field('name', 'Ravi Kumar').field('fatherName', 'Mohan').field('gender', 'Male').field('phone', phone).field('email', email).field('password', 'password123');
+    await base(request(server).post('/api/v1/service-provider/register/start')).field('dob', '1990-01-01').field('phoneProof', '123.abc0000000').field('emailProof', '123.abc0000000').attach('selfie', PNG, { filename: 's.png', contentType: 'image/png' }).expect(400);
+    await request(server).post('/api/v1/service-provider/register').send({}).expect(410);
+
+    const session = await startApplicant(server, {});
+    const call = partnerApi(server, session.accessToken);
+    let mine = (await call('get', '').expect(200)).body.data;
+    expect(mine.application.state).toBe('DRAFT');
+    expect(mine.application.applicationId).toMatch(/^NCC-APP-\d{4}-\d{6}$/);
+    expect(mine.application.documents.selfie.status).toBe('Submitted');
+    expect(mine.missing.map(m => m.step)).toEqual(expect.arrayContaining([2, 3, 4, 5]));
+    await call('post', '/submit').expect(400);
+    // Signing in again picks up where the applicant stopped.
+    const again = await login('service_provider', session.phone);
+    expect(again.user.providerAccess.eligible).toBe(false);
+    expect((await partnerApi(server, again.accessToken)('get', '').expect(200)).body.data.application.step).toBe(2);
+
+    const summary = (await adminApi(server, w.admin.accessToken)('get', '/summary').expect(200)).body.data;
+    expect(summary).toMatchObject({ pending: 0, incomplete: 1, active: 0 });
+    await request(server).post('/api/v1/service-provider/register/otp').send({ channel: 'mobile', value: session.phone }).expect(409);
+  });
+
+  it('rejects an applicant under 18 and a duplicate PAN', async () => {
+    const w = await world();
+    await expect(startApplicant(server, { dob: '2012-01-01' })).rejects.toThrow();
+    const first = await applicant(w, { pan: 'AAAAA1111A' });
+    expect(first.data.application.state).toBe('ASM_REVIEW');
+    const second = await startApplicant(server, {});
+    await partnerApi(server, second.accessToken)('patch', '/steps/3', { aadhaarLast4: '1111', panNumber: 'AAAAA1111A', fieldRole: false }).expect(409);
+  });
+
+  it('locks the application once submitted and puts it in the area manager pending list', async () => {
+    const w = await world();
+    const a = await applicant(w);
+    await partnerApi(server, a.session.accessToken)('patch', '/steps/5', { consents: { agreement: true, terms: true, privacy: true, declaration: true } }).expect(409);
+    const list = (await adminApi(server, w.asm.accessToken)('get', '?status=pending').expect(200)).body;
+    expect(list.data.map(r => r.id)).toEqual([a.id]);
+    expect(list.data[0]).toMatchObject({ partnerStatus: 'Pending', partnerId: null, asm: { name: 'Indore Manager' }, kycStatus: 'Pending' });
+    expect((await adminApi(server, w.otherAsm.accessToken)('get', '').expect(200)).body.data).toHaveLength(0);
+    await adminApi(server, w.otherAsm.accessToken)('get', `/${a.id}`).expect(404);
+    // No area manager in Bhopal: the application waits in the Super Admin queue.
+    const b = await applicant(w, { city: w.quietCity });
+    const row = (await adminApi(server, w.admin.accessToken)('get', `?search=${b.data.application.applicationId}`).expect(200)).body.data[0];
+    expect(row.asm).toBeNull();
+    expect((await adminApi(server, w.admin.accessToken)('get', `/${b.id}`).expect(200)).body.data.asm).toBeNull();
+  });
+});
+
+describe('verification and approval', () => {
+  it('never treats an Aadhaar photo as verified and blocks approval until every check is done', async () => {
+    const w = await world();
+    const a = await applicant(w);
+    const officer = adminApi(server, w.asm.accessToken), admin = adminApi(server, w.admin.accessToken);
+    await officer('post', `/${a.id}/documents/aadhaar`, { action: 'verify', source: 'Photo of the card looks fine', authenticity: 'Genuine', details: { holderName: 'Ravi Kumar' } }).expect(400);
+    await officer('post', `/${a.id}/documents/aadhaar`, { action: 'verify', source: 'UIDAI Secure QR (scanned with the official Aadhaar QR Scanner app)', authenticity: 'Not checked', details: { holderName: 'Ravi Kumar' } }).expect(400);
+    const mismatch = await officer('post', `/${a.id}/documents/pan`, { action: 'verify', source: 'Income Tax e-filing PAN verification', authenticity: 'Genuine', details: { holderName: 'Someone Else' } }).expect(400);
+    expect(mismatch.body.error.message).toMatch(/does not match/);
+    const blocked = await admin('post', `/${a.id}/decision`, { action: 'approve', reason: 'Looks good' }).expect(409);
+    expect(blocked.body.error.message).toMatch(/Aadhaar/);
+    await officer('post', `/${a.id}/decision`, { action: 'recommend', reason: 'All good' }).expect(409);
+
+    const profile = await verifyAll(server, w.asm.accessToken, a.id, { approveCategories: [String(w.categories[0]._id)] });
+    expect(profile.checks.every(c => c.done)).toBe(true);
+    expect(profile.application.documents.pan).toMatchObject({ status: 'Verified', nameMatch: 'Match', dobMatch: 'Match', verifiedByName: 'Indore Manager' });
+    expect(profile.application.profile.bank.accountMasked).toBe('XXXXXX9012');
+    expect(JSON.stringify(profile)).not.toMatch(/123456789012|accountEncrypted|accountHash|kyc-local/);
+
+    await officer('post', `/${a.id}/decision`, { action: 'approve', reason: 'ASM cannot approve' }).expect(403);
+    await officer('post', `/${a.id}/decision`, { action: 'recommend', reason: 'Verified in person' }).expect(200);
+    await admin('post', `/${a.id}/decision`, { action: 'approve', reason: 'Approved', approvedCategories: [String(w.categories[1]._id)] }).expect(400);
+    const approved = (await admin('post', `/${a.id}/decision`, { action: 'approve', reason: 'Welcome aboard' }).expect(200)).body.data;
+    expect(approved.account).toMatchObject({ partnerStatus: 'Active', status: 'Active', availability: 'Offline' });
+    expect(approved.account.partnerId).toMatch(/^PROV-/);
+    const provider = await ServiceProvider.findById(a.id).select('+payoutMethods.accountNo');
+    expect(provider.specs).toEqual(['AC']);
+    expect(provider.payoutMethods[0]).toMatchObject({ type: 'bank', accountNo: '123456789012', detail: 'XXXXXX9012', isPrimary: true });
+    // KYC approval does not include the kit: job access still waits for it.
+    expect((await eligibilityFor(a.id)).reasons).toEqual(['PAID_KIT_RECEIPT_REQUIRED']);
+    const audit = await AuditLog.find({ entityType: 'ProviderOnboarding' }).lean();
+    expect(audit.some(e => e.toStatus === 'APPROVED')).toBe(true);
+    expect(audit.filter(e => /document verify/.test(e.action)).length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('asks for a new copy, lets the applicant correct and resubmit, and keeps rejected applications on record', async () => {
+    const w = await world();
+    const a = await applicant(w), officer = adminApi(server, w.asm.accessToken), partner = partnerApi(server, a.session.accessToken);
+    await officer('post', `/${a.id}/documents/bankProof`, { action: 'reupload', partnerMessage: 'The cheque is blurred. Upload a clearer photo.' }).expect(200);
+    let profile = (await officer('get', `/${a.id}`).expect(200)).body.data;
+    await officer('post', `/${a.id}/decision`, { revision: profile.application.revision, action: 'request_correction', reason: 'Please upload a clear bank proof' }).expect(200);
+    await officer('post', `/${a.id}/decision`, { revision: profile.application.revision, action: 'reject', reason: 'stale' }).expect(409);
+    let mine = (await partner('get', '').expect(200)).body.data;
+    expect(mine.application).toMatchObject({ state: 'CHANGES_REQUESTED', stateLabel: 'Correction required' });
+    expect(mine.application.documents.bankProof).toMatchObject({ status: 'Re-upload Required', partnerMessage: 'The cheque is blurred. Upload a clearer photo.' });
+    expect(mine.application.documents.bankProof.remarks).toBeUndefined();
+    await partner('post', '/submit').expect(400);
+    await upload(server, a.session.accessToken, 'bankProof', ['front']).expect(200);
+    await partner('post', '/submit').expect(200);
+    mine = (await partner('get', '').expect(200)).body.data;
+    expect(mine.application.state).toBe('ASM_REVIEW');
+    expect(mine.application.events.map(e => e.action)).toContain('application.resubmitted');
+
+    await adminApi(server, w.admin.accessToken)('post', `/${a.id}/decision`, { action: 'reject', reason: 'References could not be confirmed' }).expect(200);
+    const rejected = (await adminApi(server, w.admin.accessToken)('get', '?status=rejected').expect(200)).body.data;
+    expect(rejected.map(r => r.id)).toEqual([a.id]);
+    expect(rejected[0].remarks).toBe('References could not be confirmed');
+    expect((await eligibilityFor(a.id)).eligible).toBe(false);
+  });
+
+  it('marks a licence as not needed only with a reason, and asks for a renewed licence when it expires', async () => {
+    const w = await world();
+    const bench = await applicant(w, { fieldRole: false });
+    expect(bench.data.application.documents.drivingLicence.required).toBe(false);
+    await adminApi(server, w.asm.accessToken)('post', `/${bench.id}/documents/drivingLicence`, { action: 'not_applicable' }).expect(400);
+    await adminApi(server, w.asm.accessToken)('post', `/${bench.id}/documents/selfie`, { action: 'not_applicable', remarks: 'x' }).expect(400);
+
+    const rider = await applicant(w);
+    await verifyAll(server, w.admin.accessToken, rider.id);
+    await adminApi(server, w.admin.accessToken)('post', `/${rider.id}/decision`, { action: 'approve', reason: 'Approved' }).expect(200);
+    await ProviderOnboarding.updateOne({ serviceProvider: rider.id }, { 'documents.drivingLicence.details.expiryDate': new Date(Date.now() - 86400000) });
+    expect((await sweepExpiredLicences()).expired).toBe(1);
+    const mine = (await partnerApi(server, rider.session.accessToken)('get', '').expect(200)).body.data;
+    expect(mine.application.documents.drivingLicence.status).toBe('Re-upload Required');
+    await upload(server, rider.session.accessToken, 'drivingLicence', ['front', 'back']).expect(200);
+    await upload(server, rider.session.accessToken, 'pan', ['front']).expect(409);
+  });
+});
+
+describe('list and export', () => {
+  it('filters, exports only matching records with the 21 columns, hides sensitive data and logs the export', async () => {
+    const w = await world();
+    const a = await applicant(w, { name: 'Ravi Kumar' });
+    await applicant(w, { city: w.quietCity, name: 'Suresh Patel' });
+    const admin = adminApi(server, w.admin.accessToken);
+    const filtered = (await admin('get', `?city=Indore&status=pending&category=${w.categories[0]._id}`).expect(200)).body;
+    expect(filtered.data.map(r => r.name)).toEqual(['Ravi Kumar']);
+    expect(filtered.meta.total).toBe(1);
+    expect((await admin('get', '?pincode=452001&district=Bhopal').expect(200)).body.data.map(r => r.name)).toEqual(['Suresh Patel']);
+
+    const csv = await request(server).get('/api/v1/super-admin/service-partners/export?format=csv&city=Indore&status=pending').set('Authorization', `Bearer ${w.admin.accessToken}`).expect(200);
+    expect(csv.headers['content-type']).toMatch(/text\/csv/);
+    const lines = csv.text.replace(/^﻿/, '').trim().split('\r\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[0].split(',')).toHaveLength(21);
+    expect(lines[0]).toBe('Partner ID,Application ID,Full Name,Mobile Number,Email Address,City,District,State,PIN Code,Service Categories,Assigned ASM,Registration Date,KYC Status,Aadhaar Verification Status,PAN Verification Status,Driving Licence Status,Skill Verification Status,Bank Verification Status,Partner Status,Approval Date,Remarks');
+    expect(lines[1]).toContain('Ravi Kumar');
+    expect(csv.text).not.toMatch(/4321|123456789012|password|kyc-/);
+
+    const xlsx = await request(server).get('/api/v1/super-admin/service-partners/export?format=xlsx').set('Authorization', `Bearer ${w.admin.accessToken}`).buffer(true).parse((res, cb) => { const chunks = []; res.on('data', c => chunks.push(c)); res.on('end', () => cb(null, Buffer.concat(chunks))); }).expect(200);
+    const book = new ExcelJS.Workbook(); await book.xlsx.load(xlsx.body);
+    expect(book.getWorksheet('Service Partners').rowCount).toBe(3);
+    const logs = await AuditLog.find({ entityType: 'ServicePartnerExport' }).lean();
+    expect(logs.map(l => l.meta.format).sort()).toEqual(['csv', 'xlsx']);
+    expect(logs.find(l => l.meta.format === 'csv').meta).toMatchObject({ count: 1, filters: { city: 'Indore', status: 'pending' } });
+
+    // An area manager exports only their own area.
+    const asmCsv = await request(server).get('/api/v1/super-admin/service-partners/export?format=csv').set('Authorization', `Bearer ${w.asm.accessToken}`).expect(200);
+    expect(asmCsv.text).toContain('Ravi Kumar');
+    expect(asmCsv.text).not.toContain('Suresh Patel');
+    await request(server).get('/api/v1/super-admin/service-partners/export').expect(401);
+    expect(a.id).toBeTruthy();
+  });
+
+  it('gives older applications an Application ID and carries their Aadhaar copies over without calling them verified', async () => {
+    const w = await world({ withAsm: false });
+    const user = await User.create({ role: 'service_provider', name: 'Old Applicant', phone: '9800000001', passwordHash: await hashPassword('password123'), status: 'Active' });
+    const provider = await ServiceProvider.create({ user: user._id, name: 'Old Applicant', phone: '9800000001', city: w.city._id, serviceCityName: 'Indore', onboardingPolicyVersion: 1, status: 'Pending', verification: { aadharFrontUrl: '/uploads/front.png', aadharBackUrl: '/uploads/back.png' } });
+    await ProviderOnboarding.create({ serviceProvider: provider._id, state: 'ASM_REVIEW', requestedCategories: [w.categories[0]._id] });
+    expect((await migrateApplications()).updated).toBe(1);
+    expect((await migrateApplications()).updated).toBe(0);
+    const app = await ProviderOnboarding.findOne({ serviceProvider: provider._id });
+    expect(app.applicationId).toMatch(/^NCC-APP-/);
+    expect(app.documents.aadhaar.status).toBe('Submitted');
+    const profile = (await adminApi(server, w.admin.accessToken)('get', `/${provider.id}`).expect(200)).body.data;
+    expect(profile.missing.length).toBeGreaterThan(5);
+    expect(profile.checks.find(c => c.key === 'mobile').done).toBe(false);
+  });
+});

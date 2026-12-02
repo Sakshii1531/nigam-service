@@ -43,8 +43,7 @@ test('desktop provider duty switch persists GPS and NCC sees online/offline with
     await partner.goto('/service-provider/dashboard');
     const toggle = partner.getByRole('switch', { name: 'Online availability' });
     await expect(toggle).toBeVisible(); await expect(toggle).toHaveAttribute('aria-checked', 'true');
-    await ncc.goto('/super-admin/service-providers');
-    await ncc.getByPlaceholder('Search Name, ID or Skill...').fill(number);
+    await ncc.goto(`/super-admin/service-partners?search=${number}`);
     const row = ncc.locator('tbody tr').first();
     await expect(row).toContainText('Available');
     await toggle.click();

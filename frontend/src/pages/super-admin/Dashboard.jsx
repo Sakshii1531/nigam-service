@@ -197,7 +197,7 @@ const Dashboard = () => {
       value: number.format(pendingServiceProviders),
       icon: <AlertTriangle size={16} />,
       iconColor: pendingServiceProviders > 0 ? 'text-amber-600 bg-amber-50' : 'text-slate-400 bg-slate-50',
-      path: '/super-admin/service-providers?status=Pending',
+      path: '/super-admin/service-partners?tab=pending',
       flagged: pendingServiceProviders > 0,
     },
     { title: 'Open Escalations', value: number.format(metrics?.openEscalations || 0), icon: <AlertTriangle size={16} />, iconColor: metrics?.openEscalations > 0 ? 'text-red-600 bg-red-50' : 'text-slate-400 bg-slate-50', path: '/super-admin/escalation-desk', flagged: metrics?.openEscalations > 0 },
@@ -212,7 +212,7 @@ const Dashboard = () => {
   // that no longer exists.
   const quickActions = [
     { label: 'Add ASM', icon: <Users size={18} />, color: 'text-green-600 bg-green-50 hover:bg-green-100 border border-green-100', path: '/super-admin/asm' },
-    { label: 'Add Service Provider', icon: <UserCheck size={18} />, color: 'text-purple-600 bg-purple-50 hover:bg-purple-100 border border-purple-100', path: '/super-admin/service-providers?add=true' },
+    { label: 'Add Service Provider', icon: <UserCheck size={18} />, color: 'text-purple-600 bg-purple-50 hover:bg-purple-100 border border-purple-100', path: '/super-admin/service-partners?add=1' },
     { label: 'Create AMC Plan', icon: <FileText size={18} />, color: 'text-orange-600 bg-orange-50 hover:bg-orange-100 border border-orange-100', path: '/super-admin/amc' },
     { label: 'Add Product', icon: <Package size={18} />, color: 'text-teal-600 bg-teal-50 hover:bg-teal-100 border border-teal-100', path: '/super-admin/products' },
     { label: 'Add Brand', icon: <Shield size={18} />, color: 'text-pink-600 bg-pink-50 hover:bg-pink-100 border border-pink-100', path: '/super-admin/brands?add=true' },
@@ -601,7 +601,7 @@ const Dashboard = () => {
                         onMouseLeave={() => setActiveTechSegment(null)}
                         onClick={() => {
                           showToast(`Viewing all ${segment.label} serviceProviders`);
-                          navigate(`/super-admin/service-providers?status=${segment.statusKey}`);
+                          navigate('/super-admin/service-partners?tab=active');
                         }}
                       />
                     ))}
@@ -630,7 +630,7 @@ const Dashboard = () => {
                       onMouseLeave={() => setActiveTechSegment(null)}
                       onClick={() => {
                         showToast(`Viewing all ${segment.label} serviceProviders`);
-                        navigate(`/super-admin/service-providers?status=${segment.statusKey}`);
+                        navigate('/super-admin/service-partners?tab=active');
                       }}
                     >
                       <span className="flex items-center gap-1.5">

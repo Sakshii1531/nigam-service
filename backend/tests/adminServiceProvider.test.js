@@ -434,79 +434,15 @@ describe('POST /notifications/sms — ad-hoc admin dispatch', () => {
 });
 
 describe('public serviceProvider application (/service-provider/register)', () => {
-  it('creates a Pending, Offline serviceProvider the console then sees', async () => {
-    const token = await seedSuperAdmin();
-    const city = await City.create({ name: 'Lucknow' });
-
-    const res = await request(app)
-      .post('/api/v1/service-provider/register')
-      .field('name', 'Applicant One')
-      .field('phone', '9811100011')
-      .field('email', 'applicant1@test.com')
-      .field('password', 'password123')
-      .field('city', 'Lucknow')
-      .field('specs', JSON.stringify(['AC', 'Refrigerator']))
-      .attach('aadharFront', Buffer.from('%PDF-front'), { filename: 'front.pdf', contentType: 'application/pdf' })
-      .attach('aadharBack', Buffer.from('%PDF-back'), { filename: 'back.pdf', contentType: 'application/pdf' })
-      .expect(201);
-
-    expect(res.body.data.status).toBe('Pending');
-
-    const serviceProvider = await ServiceProvider.findById(res.body.data.id);
-    // Must not be assignable until a human approves it.
-    expect(serviceProvider.status).toBe('Pending');
-    expect(serviceProvider.availability).toBe('Offline');
-    expect(serviceProvider.specs).toEqual([]);
-    expect((await ProviderOnboarding.findOne({ serviceProvider: serviceProvider._id })).requestedCategories).toHaveLength(2);
-    expect(String(serviceProvider.city)).toBe(String(city._id));
-
-    const listed = await request(app)
-      .get('/api/v1/super-admin/service-providers?status=Pending')
-      .set('Authorization', `Bearer ${token}`)
-      .expect(200);
-    expect(listed.body.data.some((t) => t.id === res.body.data.id)).toBe(true);
-  });
-
-  it('rejects a second application for the same phone with 409', async () => {
+  // The one-page form is retired; servicePartnerManagement.test.js covers the 5-step registration.
+  it('refuses the old one-page form so nobody skips OTP and document checks', async () => {
     await City.create({ name: 'Lucknow', status: 'Active' });
-    await request(app)
-      .post('/api/v1/service-provider/register')
-      .field('name', 'Applicant Two')
-      .field('phone', '9811100022')
-      .field('password', 'password123')
-      .field('city', 'Lucknow').field('specs', JSON.stringify(['AC']))
+    const res = await request(app).post('/api/v1/service-provider/register')
+      .field('name', 'Applicant One').field('phone', '9811100011').field('password', 'password123').field('city', 'Lucknow').field('specs', JSON.stringify(['AC']))
       .attach('aadharFront', Buffer.from('%PDF-front'), { filename: 'front.pdf', contentType: 'application/pdf' })
       .attach('aadharBack', Buffer.from('%PDF-back'), { filename: 'back.pdf', contentType: 'application/pdf' })
-      .expect(201);
-
-    const dup = await request(app)
-      .post('/api/v1/service-provider/register')
-      .field('name', 'Impostor')
-      .field('phone', '9811100022')
-      .field('password', 'password123')
-      .expect(409);
-    expect(dup.body.error.message).toMatch(/already exists/);
-  });
-
-  it('400s a short password and a missing name, and needs no auth to apply', async () => {
-    await request(app)
-      .post('/api/v1/service-provider/register')
-      .field('name', 'Applicant Three')
-      .field('phone', '9811100033')
-      .field('password', 'short')
-      .expect(400);
-
-    await request(app)
-      .post('/api/v1/service-provider/register')
-      .field('phone', '9811100044')
-      .field('password', 'password123')
-      .expect(400);
-  });
-
-  it('rejects an unknown service city so the application can be routed to an area manager', async () => {
-    const response = await request(app).post('/api/v1/service-provider/register')
-      .field('name', 'Applicant Four').field('phone', '9811100055').field('password', 'password123').field('city', 'Nowhere-Ville').expect(400);
-    expect(response.body.error.message).toMatch(/active service city/);
-    expect(await User.countDocuments({ phone: '9811100055' })).toBe(0);
+      .expect(410);
+    expect(res.body.error.message).toMatch(/5-step/);
+    expect(await User.countDocuments({ phone: '9811100011' })).toBe(0);
   });
 });

@@ -88,6 +88,16 @@ import { ServiceProviderProvider } from "./context/ServiceProviderContext";
 import BrandAccessGate from "./components/brand-admin/BrandAccessGate";
 const BrandLogin = lazy(() => import("./pages/brand-admin/Login"));
 const BrandDashboard = lazy(() => import("./pages/brand-admin/Dashboard"));
+// The three old partner pages now live in one Service Partner Management module.
+function LegacyPartnerRedirect({ tab }) {
+  const location = useLocation();
+  const query = new URLSearchParams(location.search);
+  const provider = query.get("provider");
+  if (provider) return <Navigate to={`/super-admin/service-partners/${provider}`} replace />;
+  const status = (query.get("status") || "").toLowerCase();
+  const next = tab || (["pending", "active", "inactive"].includes(status) ? status : "");
+  return <Navigate to={`/super-admin/service-partners${next ? `?tab=${next}` : ""}`} replace />;
+}
 function LegacyBrandTicketRedirect(){const {id}=useParams();return <Navigate to={`/brand-admin/tickets/${id}`} replace/>;}
 const BrandMyWork = lazy(() => import("./pages/brand-admin/MyWork"));
 const BrandTickets = lazy(() => import("./pages/brand-admin/Tickets"));
@@ -137,7 +147,8 @@ const ServiceProviderApply = lazy(() => import("./pages/service-provider/Apply")
 const SuperAdminLogin = lazy(() => import("./pages/super-admin/Login"));
 const SuperAdminDashboard = lazy(() => import("./pages/super-admin/Dashboard"));
 const SuperAdminUsers = lazy(() => import("./pages/super-admin/Users"));
-const SuperAdminServiceProviders = lazy(() => import("./pages/super-admin/ServiceProviders"));
+const SuperAdminServicePartners = lazy(() => import("./pages/super-admin/ServicePartners"));
+const SuperAdminPartnerProfile = lazy(() => import("./pages/super-admin/PartnerProfile"));
 const SuperAdminCityChangeRequests = lazy(() => import("./pages/super-admin/CityChangeRequests"));
 const SuperAdminBrands = lazy(() => import("./pages/super-admin/Brands"));
 const SuperAdminBrandAdministrators = lazy(() => import("./pages/super-admin/BrandAdministrators"));
@@ -186,7 +197,6 @@ const SuperAdminServiceProviderAppCustomization = lazy(() => import("./pages/sup
 const SuperAdminReviewsCustomization = lazy(() => import("./pages/super-admin/ReviewsCustomization"));
 const ProviderOnboardingPage = lazy(() => import("./pages/service-provider/OnboardingJourney"));
 const ProviderKitShop = lazy(() => import("./pages/service-provider/KitShop"));
-const AdminProviderOnboarding = lazy(() => import("./pages/super-admin/ProviderOnboarding"));
 const AdminProviderKits = lazy(() => import("./pages/super-admin/ProviderKits"));
 const AdminProviderKitOrders = lazy(() => import("./pages/super-admin/ProviderKitOrders"));
 const ServiceProviderDashboard = lazy(() => import("./pages/service-provider/Dashboard"));
@@ -328,6 +338,7 @@ const ScrollToTop = () => {
     // Pending is covered by the same entry as the bare path.)
     const asmAllowedPaths = [
       "/super-admin/zone-dashboard",
+      "/super-admin/service-partners",
       "/super-admin/service-providers",
       "/super-admin/pending-service-providers",
       "/super-admin/provider-onboarding",
@@ -1128,7 +1139,9 @@ function App() {
                           />
                           <Route path="/service-provider/onboarding" element={<ProviderOnboardingPage />} />
                           <Route path="/service-provider/kits" element={<ProviderKitShop />} />
-                          <Route path="/super-admin/provider-onboarding" element={<AdminProviderOnboarding />} />
+                          <Route path="/super-admin/provider-onboarding" element={<LegacyPartnerRedirect />} />
+                          <Route path="/super-admin/service-partners" element={<SuperAdminServicePartners />} />
+                          <Route path="/super-admin/service-partners/:id" element={<SuperAdminPartnerProfile />} />
                           <Route path="/super-admin/provider-kits" element={<AdminProviderKits />} />
                           <Route path="/super-admin/provider-kit-orders" element={<AdminProviderKitOrders />} />
                           <Route
@@ -1274,11 +1287,8 @@ function App() {
                             path="/super-admin/users"
                             element={<SuperAdminUsers />}
                           />
-                          <Route path="/super-admin/pending-service-providers" element={<SuperAdminServiceProviders key="pending" pendingOnly />} />
-                          <Route
-                            path="/super-admin/service-providers"
-                            element={<SuperAdminServiceProviders />}
-                          />
+                          <Route path="/super-admin/pending-service-providers" element={<LegacyPartnerRedirect tab="pending" />} />
+                          <Route path="/super-admin/service-providers" element={<LegacyPartnerRedirect />} />
                           <Route
                             path="/super-admin/city-change-requests"
                             element={<SuperAdminCityChangeRequests />}

@@ -154,12 +154,13 @@ test('a super-admin changes the service city directly from the provider profile'
   const { admin, from, to, provider } = await setup(request);
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page, admin, 'super_admin');
-  await page.goto('/super-admin/service-providers');
+  await page.goto(`/super-admin/service-partners?city=${encodeURIComponent(from.name)}`);
 
   // Fixture providers share a name; the city name is unique to this test.
-  const row = page.locator('tr', { hasText: from.name });
+  const row = page.locator('tbody tr', { hasText: from.name });
   await expect(row).toBeVisible({ timeout: 15_000 });
-  await row.getByTitle('View Profile').click();
+  await row.getByRole('link').click();
+  await page.getByRole('tab', { name: 'Account & activity' }).click();
 
   await page.getByRole('button', { name: 'Change', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Change service city' });

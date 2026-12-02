@@ -1,7 +1,4 @@
-import { upload } from '../shared/fileUpload.js';
-import { storePrivateKyc, privateKycLink } from './kycStorage.js';
-import { ProviderOnboarding } from './onboarding.model.js';
-import { runInTransaction } from '../../utils/transaction.js';
+import { privateKycLink } from './kycStorage.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -20,7 +17,6 @@ const wrap = fn => async (req, res, next) => { try { await fn(req, res); } catch
 const actor = req => req.user;
 const kitSchema = z.object({ expectedStockRevision: z.number().int().min(0).optional(), sku: z.string().trim().min(1).max(80), name: z.string().trim().min(1).max(150), description: z.string().max(4000).default(''), contents: z.array(z.string().trim().min(1).max(200)).max(50).default([]), imageUrl: z.string().max(2000).default(''), price: z.number().finite().positive().max(1000000).multipleOf(0.01), shippingCharge: z.number().finite().min(0).max(100000).multipleOf(0.01).default(0), stock: z.number().int().min(0).max(100000), qualifiesForOnboarding: z.boolean(), isActive: z.boolean().default(true) }).strict();
 const checkoutSchema = z.object({ checkoutKey: z.string().min(10).max(100), items: z.array(z.object({ kit: oid, quantity: z.number().int().min(1).max(20) }).strict()).min(1).max(30), recipient: z.object({ name: z.string().trim().min(2).max(120), phone: z.string().regex(/^\d{10}$/, 'Enter a 10-digit shipping phone'), house: z.string().trim().min(3).max(300), landmark: z.string().trim().max(200).default(''), city: z.string().trim().min(2).max(100), state: z.string().trim().min(2).max(100), pincode: z.string().regex(/^\d{6}$/, 'Enter a six-digit pincode') }).strict() }).strict();
-const reviewSchema = z.object({ revision: z.number().int().min(0), action: z.enum(['schedule', 'request_changes', 'interview_pass', 'interview_reject', 'final_approve', 'final_reject']), reason, notes: z.string().max(4000).optional(), exceptionReason: reason.optional(), interviewAt: z.string().datetime().optional(), documentsVerified: z.boolean().optional(), backgroundVerified: z.boolean().optional(), categoryDecisions: z.array(z.object({ category: oid, approved: z.boolean(), reason: z.string().trim().min(1).max(500) })).optional(), approvedCategories: z.array(oid).optional() }).strict().refine(v => v.action !== 'schedule' || Boolean(v.interviewAt), { message: 'Set an interview date' });
 
 export const providerOnboardingRouter = Router();
 providerOnboardingRouter.use(requireAuth, requireRole('service_provider'), attachServiceProvider);
@@ -31,24 +27,6 @@ providerOnboardingRouter.get('/documents/:side', wrap(async (req, res) => {
   res.set('Cache-Control', 'no-store');
   ok(res, await privateKycLink(req.serviceProvider.verification[field]));
 }));
-providerOnboardingRouter.post('/documents', upload.fields([{ name: 'aadharFront', maxCount: 1 }, { name: 'aadharBack', maxCount: 1 }]), wrap(async (req, res) => {
-  const app = await ProviderOnboarding.findOne({ serviceProvider: req.serviceProvider.id });
-  if (!app || !['CHANGES_REQUESTED', 'ASM_REJECTED', 'SUPER_ADMIN_REJECTED'].includes(app.state)) throw new ApiError(409, 'Document uploads require an application open for changes');
-  if (!req.files?.aadharFront?.[0] || !req.files?.aadharBack?.[0]) throw new ApiError(400, 'Upload both Aadhaar documents');
-  const front = await storePrivateKyc(req.files.aadharFront[0]), back = await storePrivateKyc(req.files.aadharBack[0]);
-  await runInTransaction(async session => {
-    const current = await ProviderOnboarding.findOne({ serviceProvider: req.serviceProvider.id }).session(session);
-    if (current.revision !== app.revision || !['CHANGES_REQUESTED', 'ASM_REJECTED', 'SUPER_ADMIN_REJECTED'].includes(current.state)) throw new ApiError(409, 'Application changed; reload before uploading');
-    current.documentReview = { aadhar: 'Pending', background: 'Pending' }; current.revision++;
-    current.events.push({ action: 'documents.replaced', actor: req.user.id, actorRole: req.user.role, message: 'Aadhaar documents replaced for review' });
-    await current.save({ session });
-    const p = await onboarding.scopedProvider(req.serviceProvider.id, req.user, session);
-    p.verification.aadharFrontUrl = front; p.verification.aadharBackUrl = back; p.verification.aadharStatus = 'Pending'; p.verification.backgroundCheckStatus = 'Pending';
-    await p.save({ session });
-  }, { required: true });
-  ok(res, await onboarding.getJourney(req.serviceProvider.id, actor(req)));
-}));
-providerOnboardingRouter.post('/resubmit', validate(z.object({ revision: z.number().int().min(0), categories: z.array(z.string()).min(1), reason: reason.optional() }).strict()), wrap(async (req, res) => ok(res, await onboarding.resubmitApplication(req.serviceProvider.id, actor(req), req.body))));
 
 export const providerKitRouter = Router();
 providerKitRouter.use(requireAuth, requireRole('service_provider'), attachServiceProvider);
@@ -75,7 +53,6 @@ adminOnboardingRouter.get('/:id/documents/:side', wrap(async (req, res) => {
   ok(res, await privateKycLink(provider.verification[field]));
 }));
 adminOnboardingRouter.get('/:id/kit-orders', wrap(async (req, res) => ok(res, (await kits.listKitOrders(actor(req), req.params.id)).map(kits.orderView))));
-adminOnboardingRouter.post('/:id/review', requireAsmPermission('techs:manage'), validate(reviewSchema), wrap(async (req, res) => ok(res, await onboarding.reviewOnboarding(req.params.id, actor(req), req.body))));
 
 export const adminKitRouter = Router();
 adminKitRouter.use(requireAuth, requireRole('super_admin'));

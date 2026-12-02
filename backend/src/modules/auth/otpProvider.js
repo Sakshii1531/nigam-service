@@ -1,4 +1,4 @@
-import { env, isSmsIndiaHubConfigured, isProd } from '../../config/env.js';
+import { env, isSmsIndiaHubConfigured, isProd, isMockOtpEnabled } from '../../config/env.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 
 // Behind an interface so a real SMS/email vendor drops in without touching
@@ -86,7 +86,29 @@ export function generateOtpCode() {
   return String(Math.floor(100000 + Math.random() * 900000)); // 6 digits, never starts with 0
 }
 
+// Email codes (partner registration verifies an email address). Sent through an
+// HTTPS email API so no mail library is needed: EMAIL_PROVIDER=resend or brevo,
+// with EMAIL_API_KEY and EMAIL_FROM (e.g. "NCC <no-reply@nigamcarecompany.com>").
+async function sendEmailOtp({ identifier, code, purpose }) {
+  const provider = (process.env.EMAIL_PROVIDER || '').toLowerCase(), key = process.env.EMAIL_API_KEY, from = process.env.EMAIL_FROM;
+  const subject = 'Your Nigam Care verification code';
+  const text = `Your Nigam Care verification code is ${code}. It expires in 10 minutes. Do not share it with anyone.`;
+  if (!provider || !key || !from) {
+    // The fixed test code still works, so a demo server can carry on without email.
+    if (isProd && !isMockOtpEnabled) throw new ApiError(503, 'Email verification is not set up yet. Please contact NCC support.');
+    console.log(`[otp:email:unconfigured] ${purpose} code for ${identifier}: ${isProd ? '(hidden)' : code}`);
+    return;
+  }
+  const name = from.match(/^(.*)<(.+)>$/);
+  const request = provider === 'brevo'
+    ? { url: 'https://api.brevo.com/v3/smtp/email', headers: { 'api-key': key }, body: { sender: name ? { name: name[1].trim(), email: name[2].trim() } : { email: from }, to: [{ email: identifier }], subject, textContent: text } }
+    : { url: 'https://api.resend.com/emails', headers: { Authorization: `Bearer ${key}` }, body: { from, to: [identifier], subject, text } };
+  const res = await fetch(request.url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...request.headers }, body: JSON.stringify(request.body) });
+  if (!res.ok) throw new ApiError(502, `Could not send the email code (HTTP ${res.status}). Please try again.`);
+}
+
 export async function sendOtp({ identifier, lookupIdentifier, code, purpose }) {
+  if (env.otpProvider !== 'test' && identifier.includes('@')) return sendEmailOtp({ identifier, code, purpose });
   const provider = providers[env.otpProvider] || providers.stub;
   await provider.send({ identifier, lookupIdentifier, code, purpose });
 }

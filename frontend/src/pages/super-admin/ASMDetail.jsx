@@ -244,7 +244,7 @@ const ASMDetail = () => {
                   </div>
 
                   <button
-                    onClick={() => navigate(`/super-admin/service-providers?asm=${asm.id}`)}
+                    onClick={() => navigate(`/super-admin/service-partners?asm=${asm.id}`)}
                     className="w-full bg-white p-5 rounded-xl border border-[#E2E8F0] shadow-sm text-left hover:border-[#0D47A1]/40 transition-colors flex items-center justify-between"
                   >
                     <div>

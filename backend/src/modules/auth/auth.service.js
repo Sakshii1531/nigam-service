@@ -68,7 +68,7 @@ async function resolvePermissions(user) {
   return [...new Set(keys)];
 }
 
-async function initiateOtp({ role, identifier, purpose, deliveryIdentifier = identifier }) {
+export async function initiateOtp({ role, identifier, purpose, deliveryIdentifier = identifier }) {
   await Otp.deleteMany({ identifier, role, purpose, verified: false });
 
   const code = generateOtpCode();
@@ -81,7 +81,7 @@ async function initiateOtp({ role, identifier, purpose, deliveryIdentifier = ide
   return { destination: maskIdentifier(deliveryIdentifier) };
 }
 
-async function consumeOtp({ role, identifier, code, purpose }) {
+export async function consumeOtp({ role, identifier, code, purpose }) {
   const otp = await Otp.findOne({ identifier, role, purpose, verified: false }).sort({ createdAt: -1 });
   if (!otp) throw new ApiError(400, 'No pending OTP request found — request a new code');
   if (otp.expiresAt.getTime() < Date.now()) throw new ApiError(400, 'OTP has expired — request a new code');
@@ -101,7 +101,7 @@ async function consumeOtp({ role, identifier, code, purpose }) {
   await otp.save();
 }
 
-async function issueSession(user) {
+export async function issueSession(user) {
   const permissions = await resolvePermissions(user);
   const accessToken = signAccessToken({
     sub: user.id.toString(),

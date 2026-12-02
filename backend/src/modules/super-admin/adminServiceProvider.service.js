@@ -11,7 +11,8 @@ import { ApiError } from '../../middleware/errorHandler.js';
 import { parsePagination, paginationMeta } from '../../utils/pagination.js';
 import { logAudit } from '../shared/auditLog.js';
 import { hashPassword } from '../auth/password.js';
-import { ROLES } from '../../config/constants.js';
+import { ROLES, ID_PREFIXES } from '../../config/constants.js';
+import { generateHumanId } from '../shared/idGenerator.js';
 
 // Platform-wide service provider directory for the super-admin console. Distinct from
 // modules/service provider/service provider.service.js, which is the service provider's own
@@ -143,12 +144,14 @@ export async function createServiceProvider({ name, phone, email, password, city
   const duplicate = await User.findOne({ role: ROLES.SERVICE_PROVIDER, $or: [{ phone }, ...(email ? [{ email: email.toLowerCase() }] : [])] });
   if (duplicate) throw new ApiError(409, 'A provider already exists with this phone number or email');
   const passwordHash = await hashPassword(password);
+  const applicationId = await generateHumanId(ID_PREFIXES.APPLICATION);
   let provider;
   try {
     provider = await runInTransaction(async session => {
       const [user] = await User.create([{ role: ROLES.SERVICE_PROVIDER, name, phone, email: email || undefined, passwordHash, status: 'Active' }], { session });
       const [created] = await ServiceProvider.create([{ user: user._id, name, phone, email: email || undefined, city: city._id, serviceCityName: city.name, serviceStateName: city.state || '', specs: [], approvedCategoryIds: [], onboardingPolicyVersion: 1, status: 'Pending', availability: 'Offline' }], { session });
-      await ProviderOnboarding.create([{ serviceProvider: created._id, requestedCategories: requested.map(c => c._id), state: 'CHANGES_REQUESTED', decisionReason: 'Sign in and upload both Aadhaar documents before interview', events: [{ action: 'application.admin_created', actor: actingUserId, actorRole: 'super_admin', message: 'Documents required from applicant' }] }], { session });
+      // The applicant signs in and completes the same 5-step application as everyone else.
+      await ProviderOnboarding.create([{ serviceProvider: created._id, applicationId, requestedCategories: requested.map(c => c._id), state: 'DRAFT', step: 1, decisionReason: 'Sign in and complete your partner application', events: [{ action: 'application.admin_created', actor: actingUserId, actorRole: 'super_admin', message: 'Account created by NCC. The applicant must complete the application.' }] }], { session });
       await logAudit({ user: actingUserId, action: `Created provider application for ${name}`, type: 'System', entityType: 'ServiceProvider', entityId: created._id }, { session });
       return created;
     }, { required: true });

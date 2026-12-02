@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { startApplicant } from '../helpers/partnerApplicant.js';
 
 /**
  * Browser-level tests for admin-configured operational cities.
@@ -73,41 +74,39 @@ test('a city added by the admin is listed in the Cities table', async ({ page, r
   await expect(page.getByText(name).first()).toBeVisible({ timeout: 15_000 });
 });
 
+// The operating city is chosen in step 2 of the partner application, once the
+// applicant has an account (step 1 creates it).
+async function applicantAtStep2(page, request) {
+  const applicant = await startApplicant(request, {});
+  await page.addInitScript(value => { localStorage.setItem('ncc_access_token_service_provider', value.accessToken); localStorage.setItem('ncc_refresh_token_service_provider', value.refreshToken); localStorage.setItem('ncc_user_service_provider', JSON.stringify(value.user)); }, applicant);
+  await page.goto('/service-provider/onboarding');
+  const select = page.getByLabel(/^Operating city/);
+  await expect(select).toBeVisible({ timeout: 15_000 });
+  return select;
+}
+
 test('the serviceProvider application offers admin-configured cities, not hardcoded ones', async ({ page, request }) => {
   const session = await superAdminSession(request);
   const name = `Techville ${randomUUID().slice(0, 8)}`;
   await createCity(request, session.accessToken, { name, state: 'Testrajya', district: name });
-
-  await page.goto('/service-provider/apply');
-
-  const select = page.locator('select[name="city"]');
-  await expect(select).toBeEnabled({ timeout: 15_000 });
-
+  const select = await applicantAtStep2(page, request);
   // The configured city is offered, labelled with its state...
   await expect(select.locator('option', { hasText: name })).toHaveCount(1);
-  await expect(select.locator(`option[value="${name}"]`)).toHaveText(`${name}, Testrajya`);
-
+  await expect(select.locator('option', { hasText: name })).toHaveText(`${name}, Testrajya`);
   // ...and the fabricated fallbacks are gone. 'Delhi NCR' was never a City
   // document, so it could only ever have come from the hardcoded seed list.
   await expect(select.locator('option', { hasText: 'Delhi NCR' })).toHaveCount(0);
-
-  // The value posted to /service-provider/register must be the bare name it matches on.
-  await expect(select).toHaveValue(/.+/);
 });
 
-test('with no operational cities configured, the application offers none rather than fabricated ones', async ({ page }) => {
+test('with no operational cities configured, the application offers none rather than fabricated ones', async ({ page, request }) => {
   // Forced at the network edge rather than by emptying the table: this is the
   // state a fresh deployment is in before the admin adds a city, and it is
   // exactly when the old hardcoded seed list used to surface.
   await page.route('**/api/v1/super-admin/cities/public', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [], error: null, meta: {} }) }),
   );
-
-  await page.goto('/service-provider/apply');
-
-  const select = page.locator('select[name="city"]');
-  await expect(select).toBeDisabled();
-  await expect(select).toHaveValue('');
+  const select = await applicantAtStep2(page, request);
+  await expect(select.locator('option')).toHaveCount(1);
   for (const fake of ['Delhi NCR', 'Mumbai', 'Bangalore', 'Chennai', 'Kolkata']) {
     await expect(select.locator('option', { hasText: fake })).toHaveCount(0);
   }

@@ -1,819 +1,108 @@
-import { useState, useEffect, useRef } from "react";
-import { useNavigate } from "react-router-dom";
-import {
-  ArrowLeft,
-  User,
-  Phone,
-  Mail,
-  Lock,
-  Eye,
-  EyeOff,
-  Briefcase,
-  MapPin,
-  Check,
-  ShieldCheck,
-  ChevronDown,
-  X,
-} from "lucide-react";
-import { apiRequest } from "../../lib/apiClient";
-import { goBack } from "../../lib/navigation";
+// Partner registration, step 1 of 5. This step creates the account (after
+// both OTPs), then the applicant continues steps 2–5 signed in, and can stop
+// and come back at any time.
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, LoaderCircle, ShieldCheck } from 'lucide-react';
+import { apiRequest } from '../../lib/apiClient';
+import { goBack } from '../../lib/navigation';
+import { useAuth } from '../../context/AuthContext';
+import logo from '../../assets/nigam-care.png';
+import { Field, Section, Stepper, SelfieCapture, input, primary, ghost, yellow, GENDERS } from '../../components/partner-application/parts';
 
-const ServiceProviderApply = () => {
-  const navigate = useNavigate();
-  const [form, setForm] = useState({
-    name: "",
-    email: "",
-    phone: "",
-    password: "",
-    confirmPassword: "",
-    state: "",
-    city: "",
-  });
-
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-
-  const [selectedServices, setSelectedServices] = useState([]);
-  const [isServicesDropdownOpen, setIsServicesDropdownOpen] = useState(false);
-  const [serviceSearch, setServiceSearch] = useState("");
-  const servicesDropdownRef = useRef(null);
-
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (
-        servicesDropdownRef.current &&
-        !servicesDropdownRef.current.contains(event.target)
-      ) {
-        setIsServicesDropdownOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  // Seeded empty on purpose.
-  const [availableCities, setAvailableCities] = useState([]);
-  const [citiesLoading, setCitiesLoading] = useState(true);
-
-  const [availableServices, setAvailableServices] = useState([]);
-
-  const [submitted, setSubmitted] = useState(false);
-  const [error, setError] = useState("");
-  const [fieldErrors, setFieldErrors] = useState({});
-
-  useEffect(() => {
-    // Strictly load cities & service categories configured in the Admin Panel
-    async function loadFormMetadata() {
-      try {
-        // Use the public endpoint — no auth token required for service provider registration
-        const cityData = await apiRequest("/super-admin/cities/public");
-        // The name is what /service-provider/register matches on; the state is shown beside
-        // it so an applicant can tell two same-named cities apart.
-        const cityList = (Array.isArray(cityData) ? cityData : [])
-          .filter((c) => c?.name)
-          .map((c) => ({ name: c.name, state: c.state || "" }));
-        setAvailableCities(cityList);
-        if (cityList.length > 0) {
-          setForm((prev) => ({
-            ...prev,
-            city: cityList[0].name,
-            state: cityList[0].state || prev.state,
-          }));
-        } else {
-          setForm((prev) => ({ ...prev, city: "", state: "" }));
-        }
-      } catch (err) {
-        console.warn("Error reading admin operational cities:", err.message);
-      } finally {
-        setCitiesLoading(false);
-      }
-
-      try {
-        const categories = await apiRequest("/catalog/categories");
-        const serviceList = [...new Set((categories || []).map(category => category.name).filter(Boolean))];
-        if (serviceList.length > 0) {
-          setAvailableServices(serviceList);
-        }
-      } catch (err) {
-        console.warn("Error reading service categories:", err.message);
-      }
-    }
-
-    loadFormMetadata();
-  }, []);
-
-  const validateForm = () => {
-    const errors = {};
-
-    // Full Name validation
-    if (!form.name.trim()) {
-      errors.name = "Full name is required";
-    } else if (!/^[A-Za-z\s]+$/.test(form.name.trim())) {
-      errors.name = "Name must contain only letters and spaces";
-    } else if (form.name.trim().length < 2) {
-      errors.name = "Name must be at least 2 characters";
-    }
-
-    // Email validation
-    if (!form.email.trim()) {
-      errors.email = "Email address is required";
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
-      errors.email = "Please enter a valid email address";
-    }
-
-    // Phone validation
-    if (!form.phone.trim()) {
-      errors.phone = "Phone number is required";
-    } else if (!/^\d{10}$/.test(form.phone.trim())) {
-      errors.phone = "Phone number must be exactly 10 digits";
-    }
-
-    // Password validation
-    if (!form.password) {
-      errors.password = "Password is required";
-    } else if (form.password.length < 6) {
-      errors.password = "Password must be at least 6 characters";
-    }
-
-    // Confirm Password validation
-    if (!form.confirmPassword) {
-      errors.confirmPassword = "Confirm password is required";
-    } else if (form.password !== form.confirmPassword) {
-      errors.confirmPassword = "Passwords do not match";
-    }
-
-    // Services validation
-    if (!selectedServices || selectedServices.length === 0) {
-      errors.services = "Please select at least one service";
-    }
-
-    // Operating Territory validation (City)
-    if (!form.city) {
-      errors.city = "Please select a serviceable city";
-    }
-
-    // Aadhar Card Photos validation
-    if (!aadharFront) {
-      errors.aadharFront = "Aadhar front photo is required";
-    }
-    if (!aadharBack) {
-      errors.aadharBack = "Aadhar back photo is required";
-    }
-
-    setFieldErrors(errors);
-    return Object.keys(errors).length === 0;
-  };
-
-  const handleChange = (e) => {
-    setError("");
-    const { name, value } = e.target;
-    setForm((prev) => ({ ...prev, [name]: value }));
-    if (fieldErrors[name]) {
-      setFieldErrors((prev) => ({ ...prev, [name]: "" }));
-    }
-  };
-
-  const toggleService = (serviceName) => {
-    let nextServices;
-    if (selectedServices.includes(serviceName)) {
-      nextServices = selectedServices.filter((s) => s !== serviceName);
-    } else {
-      nextServices = [...selectedServices, serviceName];
-    }
-    setSelectedServices(nextServices);
-    if (fieldErrors.services && nextServices.length > 0) {
-      setFieldErrors((prev) => ({ ...prev, services: "" }));
-    }
-  };
-
-  const [aadharFront, setAadharFront] = useState(null);
-  const [aadharFrontPreview, setAadharFrontPreview] = useState("");
-  const [aadharBack, setAadharBack] = useState(null);
-  const [aadharBackPreview, setAadharBackPreview] = useState("");
-  const [uploading, setUploading] = useState(false);
-  // Guards the actual registration request — distinct from `uploading`
-  // (client-side image processing above). Without this, nothing stopped a
-  // double-click/impatient re-click while the request (which includes the
-  // Aadhar file upload to Cloudinary, so it can take a few seconds) was
-  // still in flight — the second request would race the first's duplicate-
-  // phone check and hit a raw E11000 from Mongo instead of a friendly error.
-  const [submitting, setSubmitting] = useState(false);
-
-  // Client-side WebP Image Converter helper
-  const convertImageToWebP = (file) => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const img = new Image();
-        img.onload = () => {
-          const canvas = document.createElement("canvas");
-          canvas.width = img.width;
-          canvas.height = img.height;
-          const ctx = canvas.getContext("2d");
-          ctx.drawImage(img, 0, 0);
-          canvas.toBlob(
-            (blob) => {
-              if (blob) {
-                const webpFileName =
-                  file.name.replace(/\.[^/.]+$/, "") + ".webp";
-                const webpFile = new File([blob], webpFileName, {
-                  type: "image/webp",
-                });
-                resolve({ webpFile, previewUrl: URL.createObjectURL(blob) });
-              } else {
-                reject(new Error("Canvas conversion to WebP failed"));
-              }
-            },
-            "image/webp",
-            0.85,
-          );
-        };
-        img.onerror = () =>
-          reject(new Error("Failed to load image for WebP conversion"));
-        img.src = e.target.result;
-      };
-      reader.onerror = () => reject(new Error("Failed to read image file"));
-      reader.readAsDataURL(file);
-    });
-  };
-
-  const handleAadharFrontChange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    if (fieldErrors.aadharFront) {
-      setFieldErrors((prev) => ({ ...prev, aadharFront: "" }));
-    }
-    try {
-      setUploading(true);
-      const { webpFile, previewUrl } = await convertImageToWebP(file);
-      setAadharFront(webpFile);
-      setAadharFrontPreview(previewUrl);
-    } catch (err) {
-      console.error("WebP conversion error:", err);
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const handleAadharBackChange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    if (fieldErrors.aadharBack) {
-      setFieldErrors((prev) => ({ ...prev, aadharBack: "" }));
-    }
-    try {
-      setUploading(true);
-      const { webpFile, previewUrl } = await convertImageToWebP(file);
-      setAadharBack(webpFile);
-      setAadharBackPreview(previewUrl);
-    } catch (err) {
-      console.error("WebP conversion error:", err);
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError("");
-
-    if (submitting) return; // Already in flight — ignore a repeat click.
-    if (!validateForm()) {
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const formData = new FormData();
-      formData.append("name", form.name.trim());
-      formData.append("email", form.email.trim());
-      formData.append("phone", form.phone.trim());
-      formData.append("password", form.password);
-      formData.append("state", form.state);
-      formData.append("city", form.city);
-      formData.append("specs", JSON.stringify(selectedServices));
-      formData.append("aadharFront", aadharFront);
-      formData.append("aadharBack", aadharBack);
-      await apiRequest("/service-provider/register", {
-        method: "POST",
-        body: formData,
-      });
-    } catch (err) {
-      setError(
-        err.message || "Could not submit your application. Please try again.",
-      );
-      setSubmitting(false);
-      return;
-    }
-
-    setSubmitted(true);
-    setTimeout(() => {
-      setSubmitted(false);
-      navigate("/service-provider/login");
-    }, 2000);
-    // Deliberately not resetting `submitting` on success — the button stays
-    // disabled through the "✓ Registration Request Sent!" state and the
-    // navigate() away, so there's no window to click Submit again.
-  };
-
-  return (
-    <div className="min-h-screen bg-[#F8FAFC] relative overflow-x-hidden">
-      {/* Background Decorative Blurs */}
-      <div className="absolute -top-25 -left-25 w-75 h-75 bg-brand-blue opacity-10 rounded-full blur-3xl"></div>
-      <div className="absolute -bottom-25 -right-25 w-75 h-75 bg-brand-yellow opacity-20 rounded-full blur-3xl"></div>
-
-      {/* This form (name/email/phone/password/city/services/Aadhar upload)
-          is taller than most mobile viewports — items-start (not centered)
-          plus overflow-x-hidden (not overflow-hidden) lets the page scroll
-          down to every field instead of clipping whatever doesn't fit,
-          matching the same fix on the customer signup page. */}
-      <div className="min-h-screen w-full flex items-start justify-center px-3 sm:px-4 md:px-6 py-6 sm:py-10">
-        <div className="w-full max-w-lg bg-white/90 backdrop-blur-xl rounded-2xl sm:rounded-[30px] shadow-[0_20px_50px_rgba(13,71,161,0.05)] border border-white/50 overflow-hidden flex flex-col p-5 sm:p-6 md:p-8 relative z-10">
-          {/* Header */}
-          <div className="flex items-center mb-2">
-            <button
-              onClick={() => goBack(navigate, "/service-provider/login")}
-              className="p-2 hover:bg-slate-50 rounded-full transition-all border border-transparent hover:border-slate-100">
-              <ArrowLeft className="h-5 w-5 text-brand-blue" />
-            </button>
-            <span className="text-xs font-bold text-brand-blue ml-2 uppercase tracking-wider">
-              Join as Partner
-            </span>
-          </div>
-
-          {/* Logo/Brand */}
-          <div className="flex flex-col items-center mb-4">
-            <div className="w-12 h-12 bg-[#E3ECF9] rounded-2xl flex items-center justify-center mb-1">
-              <Briefcase className="h-6 w-6 text-brand-blue" />
-            </div>
-            <h1 className="text-lg sm:text-xl font-bold text-slate-900">
-              Partner Registration
-            </h1>
-            <p className="text-slate-500 text-xs mt-1 text-center">
-              Fill credentials & upload Aadhar card photos for verification
-            </p>
-          </div>
-
-          {/* Error Message */}
-          {error && (
-            <div className="mb-3 p-3 bg-red-50 border border-red-200 rounded-2xl text-red-700 text-xs font-semibold text-center">
-              {error}
-            </div>
-          )}
-
-          {/* Form */}
-          <form
-            onSubmit={handleSubmit}
-            noValidate
-            className="flex flex-col gap-3.5">
-            {/* Full Name & Email Row */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* Full Name */}
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-slate-600 uppercase tracking-wide">
-                  Full Name
-                </label>
-                <div className="relative">
-                  <User
-                    className={`absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 ${fieldErrors.name ? "text-rose-400" : "text-slate-400"}`}
-                  />
-                  <input
-                    type="text"
-                    name="name"
-                    value={form.name}
-                    onChange={(e) => {
-                      const val = e.target.value
-                        .replace(/[^A-Za-z\s]/g, "")
-                        .replace(/\b\w/g, (char) => char.toUpperCase());
-                      setForm((prev) => ({ ...prev, name: val }));
-                      if (fieldErrors.name)
-                        setFieldErrors((prev) => ({ ...prev, name: "" }));
-                      if (error) setError("");
-                    }}
-                    autoCapitalize="words"
-                    placeholder="Enter your name"
-                    className={`w-full pl-11 pr-4 py-2.5 bg-slate-50 border ${fieldErrors.name ? "border-rose-400 focus:border-rose-400 focus:ring-rose-400" : "border-slate-200 focus:border-brand-blue focus:ring-brand-blue"} rounded-2xl focus:ring-1 outline-none transition-all text-xs capitalize`}
-                  />
-                </div>
-                {fieldErrors.name && (
-                  <span className="text-[10px] font-semibold text-rose-500 mt-0.5">
-                    {fieldErrors.name}
-                  </span>
-                )}
-              </div>
-
-              {/* Email Address */}
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-slate-600 uppercase tracking-wide">
-                  Email Address
-                </label>
-                <div className="relative">
-                  <Mail
-                    className={`absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 ${fieldErrors.email ? "text-rose-400" : "text-slate-400"}`}
-                  />
-                  <input
-                    type="email"
-                    name="email"
-                    value={form.email}
-                    onChange={handleChange}
-                    placeholder="name@example.com"
-                    className={`w-full pl-11 pr-4 py-2.5 bg-slate-50 border ${fieldErrors.email ? "border-rose-400 focus:border-rose-400 focus:ring-rose-400" : "border-slate-200 focus:border-brand-blue focus:ring-brand-blue"} rounded-2xl focus:ring-1 outline-none transition-all text-xs`}
-                  />
-                </div>
-                {fieldErrors.email && (
-                  <span className="text-[10px] font-semibold text-rose-500 mt-0.5">
-                    {fieldErrors.email}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Phone Number */}
-            <div className="flex flex-col gap-1">
-              <label className="text-xs font-semibold text-slate-600 uppercase tracking-wide">
-                Phone Number
-              </label>
-              <div className="relative">
-                <Phone
-                  className={`absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 ${fieldErrors.phone ? "text-rose-400" : "text-slate-400"}`}
-                />
-                <input
-                  type="tel"
-                  name="phone"
-                  value={form.phone}
-                  onChange={(e) => {
-                    const val = e.target.value.replace(/\D/g, "").slice(0, 10);
-                    setForm((prev) => ({ ...prev, phone: val }));
-                    if (fieldErrors.phone)
-                      setFieldErrors((prev) => ({ ...prev, phone: "" }));
-                    if (error) setError("");
-                  }}
-                  maxLength={10}
-                  placeholder="Enter 10-digit phone number"
-                  className={`w-full pl-11 pr-4 py-2.5 bg-slate-50 border ${fieldErrors.phone ? "border-rose-400 focus:border-rose-400 focus:ring-rose-400" : "border-slate-200 focus:border-brand-blue focus:ring-brand-blue"} rounded-2xl focus:ring-1 outline-none transition-all text-xs`}
-                />
-              </div>
-              {fieldErrors.phone && (
-                <span className="text-[10px] font-semibold text-rose-500 mt-0.5">
-                  {fieldErrors.phone}
-                </span>
-              )}
-            </div>
-
-            {/* Password & Confirm Password Row */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* Password */}
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-slate-600 uppercase tracking-wide">
-                  Password
-                </label>
-                <div className="relative">
-                  <Lock
-                    className={`absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 ${fieldErrors.password ? "text-rose-400" : "text-slate-400"}`}
-                  />
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    name="password"
-                    value={form.password}
-                    onChange={handleChange}
-                    placeholder="Create password (min 6 chars)"
-                    className={`w-full pl-11 pr-10 py-2.5 bg-slate-50 border ${fieldErrors.password ? "border-rose-400 focus:border-rose-400 focus:ring-rose-400" : "border-slate-200 focus:border-brand-blue focus:ring-brand-blue"} rounded-2xl focus:ring-1 outline-none transition-all text-xs`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1">
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-                {fieldErrors.password && (
-                  <span className="text-[10px] font-semibold text-rose-500 mt-0.5">
-                    {fieldErrors.password}
-                  </span>
-                )}
-              </div>
-
-              {/* Confirm Password */}
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-slate-600 uppercase tracking-wide">
-                  Confirm Password
-                </label>
-                <div className="relative">
-                  <Lock
-                    className={`absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 ${fieldErrors.confirmPassword ? "text-rose-400" : "text-slate-400"}`}
-                  />
-                  <input
-                    type={showConfirmPassword ? "text" : "password"}
-                    name="confirmPassword"
-                    value={form.confirmPassword}
-                    onChange={handleChange}
-                    placeholder="Re-enter password"
-                    className={`w-full pl-11 pr-10 py-2.5 bg-slate-50 border ${fieldErrors.confirmPassword ? "border-rose-400 focus:border-rose-400 focus:ring-rose-400" : "border-slate-200 focus:border-brand-blue focus:ring-brand-blue"} rounded-2xl focus:ring-1 outline-none transition-all text-xs`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1">
-                    {showConfirmPassword ? (
-                      <EyeOff size={16} />
-                    ) : (
-                      <Eye size={16} />
-                    )}
-                  </button>
-                </div>
-                {fieldErrors.confirmPassword && (
-                  <span className="text-[10px] font-semibold text-rose-500 mt-0.5">
-                    {fieldErrors.confirmPassword}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Service Categories Selection (Input Field with Dynamic Dropdown) */}
-            <div
-              className="flex flex-col gap-1 relative"
-              ref={servicesDropdownRef}>
-              <div className="flex justify-between items-center">
-                <label className="text-xs font-semibold text-slate-600 uppercase tracking-wide">
-                  Services You Provide
-                </label>
-                <span className="text-[10px] text-brand-blue font-bold">
-                  {selectedServices.length} Selected
-                </span>
-              </div>
-
-              {/* Input Trigger Field */}
-              <div
-                onClick={() =>
-                  setIsServicesDropdownOpen(!isServicesDropdownOpen)
-                }
-                className={`w-full min-h-10.5 pl-11 pr-10 py-2 bg-slate-50 border ${
-                  fieldErrors.services
-                    ? "border-rose-400 focus:ring-rose-400"
-                    : isServicesDropdownOpen
-                      ? "border-brand-blue ring-1 ring-brand-blue"
-                      : "border-slate-200 hover:border-slate-300"
-                } rounded-2xl cursor-pointer transition-all flex items-center flex-wrap gap-1 relative`}>
-                <Briefcase
-                  className={`absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 ${fieldErrors.services ? "text-rose-400" : "text-slate-400"} pointer-events-none`}
-                />
-
-                {selectedServices.length === 0 ? (
-                  <span className="text-xs text-slate-400">
-                    Select services from dropdown
-                  </span>
-                ) : (
-                  <div className="flex flex-wrap gap-1 pr-2">
-                    {selectedServices.map((s) => (
-                      <span
-                        key={s}
-                        className="inline-flex items-center gap-1 bg-brand-blue text-white text-[11px] font-semibold px-2.5 py-0.5 rounded-lg">
-                        {s}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleService(s);
-                          }}
-                          className="hover:text-red-200 transition-colors ml-0.5">
-                          <X size={12} />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                <ChevronDown
-                  className={`absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 transition-transform duration-200 pointer-events-none ${
-                    isServicesDropdownOpen ? "rotate-180 text-brand-blue" : ""
-                  }`}
-                />
-              </div>
-
-              {/* Dropdown Menu */}
-              {isServicesDropdownOpen && (
-                <div className="absolute top-full left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 p-2 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
-                  {availableServices.length > 5 && (
-                    <div className="p-1 mb-1 border-b border-slate-100">
-                      <input
-                        type="text"
-                        placeholder="Search services..."
-                        value={serviceSearch}
-                        onChange={(e) => setServiceSearch(e.target.value)}
-                        onClick={(e) => e.stopPropagation()}
-                        className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-brand-blue"
-                      />
-                    </div>
-                  )}
-
-                  <div className="max-h-48 overflow-y-auto flex flex-col gap-1">
-                    {availableServices
-                      .filter((s) =>
-                        s.toLowerCase().includes(serviceSearch.toLowerCase()),
-                      )
-                      .map((srv) => {
-                        const isSelected = selectedServices.includes(srv);
-                        return (
-                          <div
-                            key={srv}
-                            onClick={() => toggleService(srv)}
-                            className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-all ${
-                              isSelected
-                                ? "bg-blue-50 text-brand-blue"
-                                : "text-slate-700 hover:bg-slate-50"
-                            }`}>
-                            <span className="flex items-center gap-2">
-                              <span
-                                className={`w-4 h-4 rounded-md flex items-center justify-center border transition-all ${
-                                  isSelected
-                                    ? "bg-brand-blue border-brand-blue text-white"
-                                    : "border-slate-300 bg-white"
-                                }`}>
-                                {isSelected && (
-                                  <Check size={12} strokeWidth={3} />
-                                )}
-                              </span>
-                              {srv}
-                            </span>
-                            {isSelected && (
-                              <span className="text-[10px] font-bold text-brand-blue uppercase tracking-wider">
-                                Selected
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-
-                    {availableServices.filter((s) =>
-                      s.toLowerCase().includes(serviceSearch.toLowerCase()),
-                    ).length === 0 && (
-                      <div className="py-3 text-center text-xs text-slate-400">
-                        No services found matching "{serviceSearch}"
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {fieldErrors.services && (
-                <span className="text-[10px] font-semibold text-rose-500 mt-0.5">
-                  {fieldErrors.services}
-                </span>
-              )}
-            </div>
-
-            {/* Operational Territory Selection: State then City */}
-            {/* Operational City Selection (Dropdown) */}
-            <div className="flex flex-col gap-1">
-              <label className="text-xs font-semibold text-slate-600 uppercase tracking-wide">
-                Operating City / Territory
-              </label>
-              <div className="relative">
-                <MapPin
-                  className={`absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 ${fieldErrors.city ? "text-rose-400" : "text-slate-400"} pointer-events-none z-10`}
-                />
-                <select
-                  name="city"
-                  value={form.city}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    const matchedCity = availableCities.find(
-                      (c) => c.name === val,
-                    );
-                    setForm((prev) => ({
-                      ...prev,
-                      city: val,
-                      state: matchedCity?.state || prev.state,
-                    }));
-                    if (fieldErrors.city)
-                      setFieldErrors((prev) => ({ ...prev, city: "" }));
-                  }}
-                  className={`w-full pl-11 pr-8 py-2.5 bg-slate-50 border ${fieldErrors.city ? "border-rose-400 focus:border-rose-400 focus:ring-rose-400" : "border-slate-200 focus:border-brand-blue focus:ring-brand-blue"} rounded-2xl focus:ring-1 outline-none transition-all text-xs appearance-none font-medium text-slate-800`}
-                  disabled={citiesLoading || availableCities.length === 0}>
-                  {citiesLoading && <option value="">Loading cities…</option>}
-                  {!citiesLoading && availableCities.length === 0 && (
-                    <option value="">No operational cities available</option>
-                  )}
-                  {availableCities.map((city) => (
-                    <option key={city.name} value={city.name}>
-                      {city.state ? `${city.name}, ${city.state}` : city.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {fieldErrors.city && (
-                <span className="text-[10px] font-semibold text-rose-500 mt-0.5">
-                  {fieldErrors.city}
-                </span>
-              )}
-              {!citiesLoading && availableCities.length === 0 && (
-                <p className="text-[11px] text-amber-600 mt-0.5">
-                  No service cities have been configured yet. Please check back
-                  soon or contact support.
-                </p>
-              )}
-            </div>
-
-            {/* Aadhar Photo Upload */}
-            <div
-              className={`flex flex-col gap-2 p-3 bg-blue-50/60 border ${fieldErrors.aadharFront || fieldErrors.aadharBack ? "border-rose-300 bg-rose-50/30" : "border-blue-200"} rounded-2xl`}>
-              <label className="text-xs font-bold text-brand-blue uppercase tracking-wide flex items-center gap-1">
-                <ShieldCheck size={14} /> Aadhar Card Photos (Required)
-              </label>
-              <p className="text-[10px] text-slate-500">
-                Upload clear front and back photos of your Aadhar Card for
-                identity verification.
-              </p>
-
-              <div className="grid grid-cols-2 gap-2">
-                {/* Front Photo */}
-                <div className="flex flex-col gap-1">
-                  <span className="text-[10px] font-semibold text-slate-700">
-                    Aadhar Front
-                  </span>
-                  <label
-                    className={`border-2 border-dashed ${fieldErrors.aadharFront ? "border-rose-400 bg-rose-50/50" : "border-blue-300 hover:border-brand-blue bg-white"} rounded-xl p-2 flex flex-col items-center justify-center cursor-pointer transition-all min-h-16.25 relative overflow-hidden`}>
-                    {aadharFrontPreview ? (
-                      <img
-                        src={aadharFrontPreview}
-                        alt="Aadhar Front"
-                        className="w-full h-14 object-cover rounded-lg"
-                      />
-                    ) : (
-                      <span className="text-[10px] font-bold text-brand-blue text-center">
-                        Upload Front
-                      </span>
-                    )}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleAadharFrontChange}
-                      className="hidden"
-                    />
-                  </label>
-                  {fieldErrors.aadharFront && (
-                    <span className="text-[10px] font-semibold text-rose-500">
-                      {fieldErrors.aadharFront}
-                    </span>
-                  )}
-                </div>
-
-                {/* Back Photo */}
-                <div className="flex flex-col gap-1">
-                  <span className="text-[10px] font-semibold text-slate-700">
-                    Aadhar Back
-                  </span>
-                  <label
-                    className={`border-2 border-dashed ${fieldErrors.aadharBack ? "border-rose-400 bg-rose-50/50" : "border-blue-300 hover:border-brand-blue bg-white"} rounded-xl p-2 flex flex-col items-center justify-center cursor-pointer transition-all min-h-16.25 relative overflow-hidden`}>
-                    {aadharBackPreview ? (
-                      <img
-                        src={aadharBackPreview}
-                        alt="Aadhar Back"
-                        className="w-full h-14 object-cover rounded-lg"
-                      />
-                    ) : (
-                      <span className="text-[10px] font-bold text-brand-blue text-center">
-                        Upload Back
-                      </span>
-                    )}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleAadharBackChange}
-                      className="hidden"
-                    />
-                  </label>
-                  {fieldErrors.aadharBack && (
-                    <span className="text-[10px] font-semibold text-rose-500">
-                      {fieldErrors.aadharBack}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Submit Button */}
-            <button
-              type="submit"
-              disabled={uploading || submitting}
-              className={`w-full font-bold py-3.5 rounded-2xl flex items-center justify-center gap-2 transition-all transform hover:-translate-y-0.5 mt-2 active:scale-95 shadow-md disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:translate-y-0 ${
-                submitted
-                  ? "bg-green-500 text-white"
-                  : "bg-linear-to-r from-brand-yellow to-[#FFCA00] text-brand-blue hover:shadow-lg hover:shadow-yellow-400/20"
-              }`}>
-              {submitted
-                ? "✓ Registration Request Sent!"
-                : uploading
-                  ? "Processing Image..."
-                  : submitting
-                    ? "Submitting..."
-                    : "Submit Verification Request"}
-            </button>
-          </form>
-        </div>
-      </div>
+function OtpCheck({ channel, value, proof, onProof, disabled }) {
+  const [sent, setSent] = useState(false), [code, setCode] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const valid = channel === 'mobile' ? /^\d{10}$/.test(value) : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  if (proof) return <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700"><CheckCircle2 size={14} />Verified</p>;
+  async function send() { setBusy(true); setError(''); try { await apiRequest('/service-provider/register/otp', { method: 'POST', body: { channel, value } }); setSent(true); } catch (e) { setError(e.message); } finally { setBusy(false); } }
+  async function check() { setBusy(true); setError(''); try { const res = await apiRequest('/service-provider/register/otp/verify', { method: 'POST', body: { channel, value, code } }); onProof(res.proof); } catch (e) { setError(e.message); } finally { setBusy(false); } }
+  return <div className="space-y-2">
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className={ghost} disabled={!valid || busy || disabled} onClick={send}>{busy && !sent ? <LoaderCircle size={14} className="animate-spin" /> : null}{sent ? 'Resend OTP' : 'Send OTP'}</button>
+      {sent && <><input className={`${input} w-32`} inputMode="numeric" autoComplete="one-time-code" aria-label={`${channel === 'mobile' ? 'Mobile' : 'Email'} OTP`} placeholder="Enter OTP" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} /><button type="button" className={primary} disabled={busy || code.length < 4} onClick={check}>Verify</button></>}
     </div>
-  );
-};
+    {sent && !error && <p className="text-[11px] text-slate-500">Code sent to your {channel === 'mobile' ? 'mobile' : 'email'}.</p>}
+    {error && <p className="text-[11px] font-semibold text-red-600">{error}</p>}
+  </div>;
+}
 
-export default ServiceProviderApply;
+export default function ServiceProviderApply() {
+  const navigate = useNavigate();
+  const { startSession } = useAuth();
+  const [form, setForm] = useState({ name: '', fatherName: '', dob: '', gender: '', phone: '', email: '', password: '', confirm: '' });
+  const [proofs, setProofs] = useState({ mobile: '', email: '' });
+  const [selfie, setSelfie] = useState(null);
+  const [show, setShow] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [errors, setErrors] = useState({});
+  const set = (k, v) => { setForm(prev => ({ ...prev, [k]: v })); setErrors(prev => ({ ...prev, [k]: '' })); if (k === 'phone') setProofs(p => ({ ...p, mobile: '' })); if (k === 'email') setProofs(p => ({ ...p, email: '' })); };
+
+  function validate() {
+    const e = {};
+    if (!/^[A-Za-z .'-]{2,}$/.test(form.name.trim())) e.name = 'Enter your full name (letters only)';
+    if (form.fatherName.trim().length < 2) e.fatherName = "Enter your father's name";
+    if (!form.dob) e.dob = 'Enter your date of birth';
+    else { const age = (Date.now() - new Date(form.dob)) / (365.25 * 864e5); if (age < 18) e.dob = 'You must be 18 or older'; }
+    if (!form.gender) e.gender = 'Choose one';
+    if (!proofs.mobile) e.phone = 'Verify your mobile number with the OTP';
+    if (!proofs.email) e.email = 'Verify your email address with the OTP';
+    if (form.password.length < 8) e.password = 'Use at least 8 characters';
+    if (form.password !== form.confirm) e.confirm = 'Passwords do not match';
+    if (!selfie) e.selfie = 'Take a live selfie';
+    setErrors(e);
+    return !Object.keys(e).length;
+  }
+  async function submit(ev) {
+    ev.preventDefault(); setError('');
+    if (busy || !validate()) return;
+    setBusy(true);
+    try {
+      const body = new FormData();
+      for (const k of ['name', 'fatherName', 'dob', 'gender', 'phone', 'email', 'password']) body.append(k, form[k].trim ? form[k].trim() : form[k]);
+      body.append('phoneProof', proofs.mobile); body.append('emailProof', proofs.email); body.append('selfie', selfie);
+      const session = await apiRequest('/service-provider/register/start', { method: 'POST', body });
+      startSession(session);
+      navigate('/service-provider/onboarding', { replace: true });
+    } catch (e) { setError(e.message || 'Could not create your account. Please try again.'); setBusy(false); }
+  }
+
+  return <div className="relative min-h-screen overflow-x-hidden bg-[#F5F7FB]">
+    <div className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-[#0D47A1] opacity-10 blur-3xl" />
+    <div className="pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-[#FFD100] opacity-20 blur-3xl" />
+    <main className="relative mx-auto max-w-2xl space-y-5 px-4 py-6 sm:py-10">
+      <header className="flex items-center gap-3">
+        <button type="button" onClick={() => goBack(navigate, '/service-provider/login')} className="rounded-full p-2 text-[#0D47A1] hover:bg-white" aria-label="Back"><ArrowLeft size={20} /></button>
+        <img src={logo} alt="Nigam Care Company" className="h-11 w-11 object-contain" />
+        <div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#0D47A1]">Join NCC as a service partner</p><h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">Partner registration</h1></div>
+      </header>
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"><Stepper current={1} /><p className="mt-4 text-xs leading-5 text-slate-500">5 short steps. After this step your progress is saved, so you can sign in later and continue where you stopped.</p></div>
+      <form onSubmit={submit} className="space-y-5" noValidate>
+        <Section title="Basic information" description="Enter your name exactly as it appears on your Aadhaar and PAN.">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Full name" required error={errors.name}><input className={input} autoComplete="name" value={form.name} onChange={e => set('name', e.target.value)} /></Field>
+            <Field label="Father's name" required error={errors.fatherName}><input className={input} value={form.fatherName} onChange={e => set('fatherName', e.target.value)} /></Field>
+            <Field label="Date of birth" required error={errors.dob}><input className={input} type="date" max={new Date().toISOString().slice(0, 10)} value={form.dob} onChange={e => set('dob', e.target.value)} /></Field>
+            <Field label="Gender" required error={errors.gender}><select className={input} value={form.gender} onChange={e => set('gender', e.target.value)}><option value="">Select</option>{GENDERS.map(g => <option key={g}>{g}</option>)}</select></Field>
+          </div>
+        </Section>
+        <Section title="Mobile and email" description="Both are verified with a one-time code.">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2"><Field label="Mobile number" required error={errors.phone}><input className={input} inputMode="numeric" autoComplete="tel-national" maxLength={10} placeholder="10-digit mobile number" value={form.phone} onChange={e => set('phone', e.target.value.replace(/\D/g, ''))} /></Field><OtpCheck channel="mobile" value={form.phone} proof={proofs.mobile} onProof={p => { setProofs(prev => ({ ...prev, mobile: p })); setErrors(prev => ({ ...prev, phone: '' })); }} /></div>
+            <div className="space-y-2"><Field label="Email address" required error={errors.email}><input className={input} type="email" autoComplete="email" placeholder="name@example.com" value={form.email} onChange={e => set('email', e.target.value.trim())} /></Field><OtpCheck channel="email" value={form.email} proof={proofs.email} onProof={p => { setProofs(prev => ({ ...prev, email: p })); setErrors(prev => ({ ...prev, email: '' })); }} /></div>
+          </div>
+        </Section>
+        <Section title="Live selfie"><SelfieCapture value={selfie} onChange={f => { setSelfie(f); setErrors(prev => ({ ...prev, selfie: '' })); }} error={errors.selfie} /></Section>
+        <Section title="Create your password" description="You will use your mobile number and this password to sign in.">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Password" required error={errors.password} hint="At least 8 characters"><input className={input} type={show ? 'text' : 'password'} autoComplete="new-password" value={form.password} onChange={e => set('password', e.target.value)} /></Field>
+            <Field label="Confirm password" required error={errors.confirm}><input className={input} type={show ? 'text' : 'password'} autoComplete="new-password" value={form.confirm} onChange={e => set('confirm', e.target.value)} /></Field>
+          </div>
+          <button type="button" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D47A1]" onClick={() => setShow(!show)}>{show ? <EyeOff size={14} /> : <Eye size={14} />}{show ? 'Hide' : 'Show'} passwords</button>
+        </Section>
+        {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
+        <div className="flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-center text-xs text-slate-500 sm:text-left">Already started? <Link to="/service-provider/login" className="font-bold text-[#0D47A1]">Sign in to continue</Link></p>
+          <button type="submit" className={yellow} disabled={busy}>{busy ? <LoaderCircle size={16} className="animate-spin" /> : <ShieldCheck size={16} />}Save &amp; continue to step 2</button>
+        </div>
+      </form>
+    </main>
+  </div>;
+}

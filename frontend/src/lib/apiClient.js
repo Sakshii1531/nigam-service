@@ -162,6 +162,8 @@ async function rawRequest(path, { method = 'GET', body, accessToken, envelope = 
   }
 
   if (res.ok && responseType === 'text') return res.text();
+  // File downloads (e.g. the partner export): the file plus the name the server gave it.
+  if (res.ok && responseType === 'blob') return { blob: await res.blob(), filename: (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'download', count: Number(res.headers.get('X-Record-Count') || 0) };
 
   let json;
   try {

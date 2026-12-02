@@ -81,6 +81,7 @@ export const ID_PREFIXES = Object.freeze({
   GUIDE: 'GD', // GD-###
   COURSE: 'CRS', // CRS-###
   CERTIFICATE: 'NCC-CERT', // NCC-CERT-YYYY-######
+  APPLICATION: 'NCC-APP', // NCC-APP-YYYY-###### — service partner application
   SERVICE_PROVIDER: 'PROV', // PROV-###
   CUSTOMER: 'CUST', // CUST-###
   VERIFICATION: 'VR', // VR-####
@@ -176,6 +177,7 @@ export const ID_SCHEMES = Object.freeze({
   [ID_PREFIXES.GUIDE]: { digits: 3, dateSegment: null, separator: '-' },
   [ID_PREFIXES.COURSE]: { digits: 3, dateSegment: null, separator: '-' },
   [ID_PREFIXES.CERTIFICATE]: { digits: 6, dateSegment: 'YYYY', separator: '-' },
+  [ID_PREFIXES.APPLICATION]: { digits: 6, dateSegment: 'YYYY', separator: '-' },
   [ID_PREFIXES.SERVICE_PROVIDER]: { digits: 3, dateSegment: null, separator: '-' },
   [ID_PREFIXES.CUSTOMER]: { digits: 3, dateSegment: null, separator: '-' },
   [ID_PREFIXES.VERIFICATION]: { digits: 4, dateSegment: null, separator: '-' },

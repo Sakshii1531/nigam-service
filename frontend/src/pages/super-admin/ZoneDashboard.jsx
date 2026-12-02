@@ -54,7 +54,7 @@ const ZoneDashboard = () => {
   };
 
   const quickLinks = [
-    { label: 'Pending Approvals', desc: 'Service providers waiting on verification', icon: Clock, path: '/super-admin/service-providers?status=Pending', color: 'text-amber-600 bg-amber-50' },
+    { label: 'Pending Approvals', desc: 'Service providers waiting on verification', icon: Clock, path: '/super-admin/service-partners?tab=pending', color: 'text-amber-600 bg-amber-50' },
     { label: 'Bookings', desc: 'Service requests in your zone', icon: ClipboardList, path: '/super-admin/requests', color: 'text-[#0D47A1] bg-blue-50' },
     { label: 'Live Tracking', desc: 'Jobs currently in progress', icon: MapPinIcon, path: '/super-admin/tracking', color: 'text-emerald-600 bg-emerald-50' },
     { label: 'Job Assignment', desc: 'Assign unassigned requests', icon: UserPlus, path: '/super-admin/assignment', color: 'text-purple-600 bg-purple-50' },
@@ -76,7 +76,7 @@ const ZoneDashboard = () => {
               into Service Providers. */}
           {!loading && counts.pending > 0 && (
             <button
-              onClick={() => navigate('/super-admin/service-providers?status=Pending')}
+              onClick={() => navigate('/super-admin/service-partners?tab=pending')}
               className="w-full flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-left hover:bg-amber-100/70 transition-colors"
             >
               <span className="w-9 h-9 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
@@ -103,7 +103,7 @@ const ZoneDashboard = () => {
             ].map(({ label, value, icon: Icon, color }) => (
               <button
                 key={label}
-                onClick={() => navigate(`/super-admin/service-providers${label === 'Pending Verification' ? '?status=Pending' : ''}`)}
+                onClick={() => navigate(`/super-admin/service-partners${label === 'Pending Verification' ? '?tab=pending' : ''}`)}
                 className={`bg-white p-4 rounded-2xl border shadow-sm flex items-center justify-between text-left hover:border-[#0D47A1]/40 transition-colors ${
                   label === 'Pending Verification' && value > 0 ? 'border-amber-300 ring-1 ring-amber-200' : 'border-[#E2E8F0]'
                 }`}

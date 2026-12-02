@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID, createHmac } from 'node:crypto';
+import { startApplicant, completeApplicant, verifyAll } from '../helpers/partnerApplicant.js';
 const API = 'http://localhost:4111/api/v1';
 async function call(request, method, path, token, data) {
   const response = await request[method](`${API}${path}`, { headers: { Authorization: `Bearer ${token || ''}` }, ...(data ? { data } : {}) });
@@ -14,52 +15,30 @@ async function session(request, role, identifier) {
 async function signIn(page, value, portal) {
   await page.addInitScript(({ value, portal }) => { localStorage.setItem(`ncc_access_token_${portal}`, value.accessToken); localStorage.setItem(`ncc_refresh_token_${portal}`, value.refreshToken); localStorage.setItem(`ncc_user_${portal}`, JSON.stringify(value.user)); }, { value, portal });
 }
-test('signup, interview subset, final approval, kit payment, shipping and parcel code unlock jobs', async ({ browser, request }) => {
+test('approval of a category subset, kit payment, shipping and parcel code unlock jobs', async ({ browser, request }) => {
   test.setTimeout(120000);
   const tag = randomUUID().slice(0, 8), adminEmail = `onboarding-admin-${tag}@e2e.test`;
   await request.post(`${API}/_dev/test-user`, { data: { role: 'super_admin', email: adminEmail, password: 'password123' } });
   const admin = await session(request, 'super_admin', adminEmail), categories = await call(request, 'get', '/super-admin/catalogue/categories', admin.accessToken), selectedCategories = categories.filter(c => c.isActive).slice(0, 5);
   expect(selectedCategories.length).toBeGreaterThanOrEqual(2);
   const city = await call(request, 'post', '/super-admin/cities', admin.accessToken, { name: `Onboard City ${tag}`, state: 'Maharashtra', status: 'Active' });
-  const phone = `9${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`;
-  const created = await request.post(`${API}/service-provider/register`, { multipart: { name: 'Browser Provider', phone, password: 'password123', email: `onboarding-provider-${tag}@e2e.test`, city: city.name, state: city.state, specs: JSON.stringify(selectedCategories.map(c => c.id)), aadharFront: { name: 'front.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\nfront') }, aadharBack: { name: 'back.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\nback') } } });
-  expect(created.status()).toBe(201); const application = (await created.json()).data;
-  const provider = await session(request, 'service_provider', phone), providerContext = await browser.newContext({ viewport: { width: 390, height: 844 } }), providerPage = await providerContext.newPage();
+  // Registration and document checks run through the API (servicePartnerManagement.spec.js covers them on screen).
+  const applicant = await startApplicant(request, { name: 'Browser Provider', email: `onboarding-provider-${tag}@e2e.test` });
+  const application = (await completeApplicant(request, applicant, { city, categories: selectedCategories })).provider;
+  const provider = await session(request, 'service_provider', applicant.phone), providerContext = await browser.newContext({ viewport: { width: 390, height: 844 } }), providerPage = await providerContext.newPage();
   await signIn(providerPage, provider, 'service_provider'); await providerPage.goto('/service-provider/dashboard');
-  await expect(providerPage).toHaveURL(/\/service-provider\/onboarding$/); await expect(providerPage.getByRole('heading', { name: 'My onboarding' })).toBeVisible();
+  await expect(providerPage).toHaveURL(/\/service-provider\/onboarding$/); await expect(providerPage.getByRole('heading', { name: 'My application' })).toBeVisible();
   await expect(providerPage.getByRole('button', { name: 'Go Online', exact: true })).toHaveCount(0);
+  await verifyAll(request, admin.accessToken, application.id, { approve: selectedCategories.slice(0, 2).map(c => c.id) });
   const adminContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } }), adminPage = await adminContext.newPage();
   adminPage.on('pageerror', error => console.log('Admin page error:', error.message));
   await signIn(adminPage, admin, 'super_admin');
-  await adminPage.goto('/super-admin/pending-service-providers');
-  await expect(adminPage.getByRole('heading', { name: 'Pending Service Providers', exact: true, level: 2 })).toBeVisible();
-  await expect(adminPage.getByLabel('Provider status')).toBeDisabled();
-  const applicantRow = adminPage.locator('tr').filter({ hasText: 'Browser Provider' });
-  await expect(applicantRow).toContainText('Pending');
-  await applicantRow.getByTitle('View Profile').click();
-  await expect(adminPage.getByText('No service activity yet.', { exact: true })).toBeVisible();
-  await expect(adminPage.getByText('Applicant — onboarding pending', { exact: false })).toBeVisible();
-  await expect(adminPage.getByText('Verified Nigam Service Partner', { exact: false })).toHaveCount(0);
-  for (const side of ['front', 'back']) {
-    const responsePromise = adminPage.waitForResponse(r => r.url().endsWith(`/provider-onboarding/${application.id}/documents/${side}`));
-    await adminPage.getByRole('button', { name: `Review Aadhaar ${side}`, exact: true }).click();
-    const response = await responsePromise; expect(response.status()).toBe(200);
-    expect((await response.json()).data.url).toMatch(/^data:application\/pdf/);
-    await expect(adminPage.locator('iframe[title="Aadhaar document preview"]')).toHaveAttribute('src', /^blob:/);
-    await adminPage.getByRole('button', { name: 'Close document', exact: true }).click();
-  }
-  await adminPage.screenshot({ path: '/tmp/nigam-pending-provider-profile.png', fullPage: true });
   await adminPage.goto(`/super-admin/provider-onboarding?provider=${application.id}`);
-  await expect(adminPage.getByRole('heading', { name: 'Provider onboarding', exact: true })).toBeVisible({ timeout: 15000 });
-  await adminPage.getByLabel('Review action', { exact: true }).selectOption('interview_pass');
-  await adminPage.getByLabel('Reason super admin is conducting the ASM interview').fill('Area ASM unavailable; interview conducted by NCC');
-  await adminPage.getByLabel('I reviewed and verified both Aadhaar documents').check(); await adminPage.getByLabel('Background review completed').check();
-  for (let index = 0; index < selectedCategories.length; index++) { await adminPage.getByLabel(`Decision ${index + 1}`, { exact: true }).selectOption(index < 2 ? 'approved' : 'declined'); await adminPage.getByLabel(`Category reason ${index + 1}`, { exact: true }).fill(index < 2 ? 'Skill demonstrated' : 'Needs training'); }
-  await adminPage.getByLabel('Decision reason / message to provider').fill('Interview passed for two categories'); await adminPage.getByRole('button', { name: 'Save onboarding decision' }).click();
-  await expect(adminPage.getByRole('heading', { name: 'Super-admin final review', exact: true })).toBeVisible();
-  await adminPage.getByLabel('Decision reason / message to provider').fill('Final review completed'); await adminPage.getByRole('button', { name: 'Save onboarding decision' }).click();
-  await expect(adminPage.getByText('Final review complete.', { exact: false })).toBeVisible();
-  await adminPage.screenshot({ path: '/tmp/nigam-onboarding-admin-review.png', fullPage: true });
+  await expect(adminPage).toHaveURL(new RegExp(`/super-admin/service-partners/${application.id}$`));
+  await adminPage.getByRole('radio', { name: /Approve application/ }).check();
+  await adminPage.getByLabel('Approval note (sent to the partner)').fill('Final review completed');
+  await adminPage.getByRole('button', { name: /Confirm: Approve application/ }).click();
+  await expect(adminPage.getByText(/^Approved on/)).toBeVisible();
   await providerPage.reload(); await expect(providerPage.getByRole('link', { name: 'Shop kits & track orders' })).toBeVisible();
   await expect(providerPage.getByRole('button', { name: 'Go Online', exact: true })).toHaveCount(0);
   await adminPage.goto('/super-admin/provider-kits'); await adminPage.getByRole('button', { name: 'Create kit', exact: true }).click();

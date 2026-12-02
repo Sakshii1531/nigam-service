@@ -1,4 +1,5 @@
 import { migrateLegacyProviders } from './modules/provider-onboarding/eligibility.service.js';
+import { migrateApplications, sweepExpiredLicences } from './modules/provider-onboarding/partnerApplication.service.js';
 import { expireKitCheckouts } from './modules/provider-onboarding/kit.service.js';
 import { billingSweep } from './modules/brand-crm/billing.service.js';
 import http from 'node:http';
@@ -34,6 +35,7 @@ async function main() {
   await connectDB();
   await ensureIndexes();
   await migrateLegacyProviders();
+  await migrateApplications();
   await reconcileCancelledBookings();
   await expireStaleServiceRequests();
 
@@ -84,6 +86,14 @@ async function main() {
       .catch((err) => console.warn('[partner-warranty] auto-close failed:', err.message));
   runWarrantyAutoClose();
   const warrantyTimer = setInterval(runWarrantyAutoClose, 60 * 60 * 1000);
+
+  // Service partners: a verified driving licence past its expiry date must be uploaded again.
+  const runLicenceExpiry = () =>
+    sweepExpiredLicences()
+      .then(({ expired }) => expired && console.log(`[service-partners] ${expired} driving licence(s) expired; renewal requested`))
+      .catch((err) => console.warn('[service-partners] licence expiry check failed:', err.message));
+  runLicenceExpiry();
+  const licenceTimer = setInterval(runLicenceExpiry, 60 * 60 * 1000);
 
   // Partner warranty SLA: warnings at 80 %, breaches at 100 % (Phase 9).
   let slaRunning = false;
@@ -148,7 +158,7 @@ async function main() {
     clearInterval(callbackTimer);
     console.log(`[server] ${signal} received, shutting down`);
     clearInterval(sweepTimer);
-    clearInterval(warrantyTimer);
+    clearInterval(warrantyTimer); clearInterval(licenceTimer);
     clearInterval(slaTimer);
     clearInterval(webhookTimer);
     server.close(() => process.exit(0));

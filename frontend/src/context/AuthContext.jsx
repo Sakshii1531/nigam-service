@@ -339,6 +339,8 @@ export const AuthProvider = ({ children }) => {
     resendOtp,
     signupCheck,
     signupVerify,
+    // A partner applicant gets signed in as soon as step 1 of registration creates their account.
+    startSession: (data) => activateSession(data, getCurrentPortal(location.pathname)),
     logout,
     updateUser,
   };

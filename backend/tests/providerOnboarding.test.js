@@ -24,6 +24,7 @@ import { removePrivateKyc } from '../src/modules/provider-onboarding/kycStorage.
 import { readOtpCode } from './helpers/otp.js';
 import { testDbUri } from './helpers/testDb.js';
 import { listenOnLoopback, closeServer } from './helpers/loopbackServer.js';
+import { startApplicant, completeApplicant, verifyAll } from './helpers/partnerApplication.js';
 let server, seq = 9392000000;
 const api = (method, path, token, body) => request(server)[method](`/api/v1${path}`).set('Authorization', `Bearer ${token || ''}`).send(body);
 async function login(role, identifier) {
@@ -31,7 +32,7 @@ async function login(role, identifier) {
   if (role === 'customer' || role === 'service_provider') return loginRes.body.data;
   return (await api('post', '/auth/otp/verify', null, { role, identifier, code: readOtpCode(identifier) }).expect(200)).body.data;
 }
-async function clearDocs() { for (const p of await ServiceProvider.find()) for (const ref of [p.verification?.aadharFrontUrl, p.verification?.aadharBackUrl]) if (ref?.startsWith('kyc-')) await removePrivateKyc(ref); }
+async function clearDocs() { for (const app of await ProviderOnboarding.find()) for (const doc of Object.values(app.toObject().documents || {})) for (const f of doc?.files || []) if (f.ref?.startsWith('kyc-')) await removePrivateKyc(f.ref); }
 beforeAll(async () => { await registerAllModels(); await mongoose.connect(testDbUri('providerOnboarding')); await ensureIndexes(); server = await listenOnLoopback(createApp()); }, 60000);
 beforeEach(async () => { await awaitPendingDeliveries(); await clearDocs(); await Promise.all(Object.values(mongoose.models).map(m => m.deleteMany({}))); });
 afterAll(async () => { await awaitPendingDeliveries(); await clearDocs(); await closeServer(server); await mongoose.connection.dropDatabase(); await mongoose.disconnect(); });
@@ -45,15 +46,14 @@ async function fixture() {
   await Permission.create([{ key: 'techs:view' }, { key: 'techs:manage' }]);
   const asmEmail = `onboard-asm-${seq++}@test.local`, otherAsmEmail = `onboard-other-${seq++}@test.local`;
   for (const [email, area] of [[asmEmail, city], [otherAsmEmail, otherCity]]) await api('post', '/super-admin/asms', admin.accessToken, { name: 'Area Manager', email, password: 'password123', city: String(area._id), permissions: ['techs:view', 'techs:manage'] }).expect(201);
-  const asm = await login('asm', asmEmail), otherAsm = await login('asm', otherAsmEmail), phone = String(seq++);
-  const application = (await request(server).post('/api/v1/service-provider/register').field('name', 'New Provider').field('phone', phone).field('password', 'password123').field('city', city.name).field('state', city.state).field('specs', JSON.stringify(categories.map(c => String(c._id)))).attach('aadharFront', Buffer.from('%PDF-1.4\nfront'), { filename: 'front.pdf', contentType: 'application/pdf' }).attach('aadharBack', Buffer.from('%PDF-1.4\nback'), { filename: 'back.pdf', contentType: 'application/pdf' }).expect(201)).body.data;
-  return { categories, city, admin, asm, otherAsm, application, provider: await login('service_provider', phone) };
+  const asm = await login('asm', asmEmail), otherAsm = await login('asm', otherAsmEmail);
+  const session = await startApplicant(server, { name: 'New Provider' });
+  const data = await completeApplicant(server, session, { city, categories });
+  return { categories, city, admin, asm, otherAsm, application: { id: data.provider.id }, provider: session };
 }
-async function passInterview(w, actor = w.asm, exception = false) {
-  const app = await ProviderOnboarding.findOne({ serviceProvider: w.application.id });
-  return (await api('post', `/super-admin/provider-onboarding/${w.application.id}/review`, actor.accessToken, { revision: app.revision, action: 'interview_pass', reason: 'Demonstrated AC and washing machine skills', notes: 'Private practical assessment notes', documentsVerified: true, backgroundVerified: true, categoryDecisions: w.categories.map((c, i) => ({ category: String(c._id), approved: i < 2, reason: i < 2 ? 'Practical skills demonstrated' : 'Needs further training' })), ...(exception ? { exceptionReason: 'Area ASM unavailable' } : {}) }).expect(200)).body.data;
-}
-async function approve(w) { await passInterview(w); const app = await ProviderOnboarding.findOne({ serviceProvider: w.application.id }); await api('post', `/super-admin/provider-onboarding/${w.application.id}/review`, w.admin.accessToken, { revision: app.revision, action: 'final_approve', reason: 'Final review passed' }).expect(200); }
+// Records every verification check; the categories approved are AC and Washing Machine.
+async function passInterview(w, actor = w.asm) { return verifyAll(server, actor.accessToken, w.application.id, { approveCategories: w.categories.slice(0, 2).map(c => String(c._id)) }); }
+async function approve(w) { await passInterview(w); await api('post', `/super-admin/service-partners/${w.application.id}/decision`, w.admin.accessToken, { action: 'approve', reason: 'Final review passed' }).expect(200); }
 async function kit(w, qualifies = true, stock = 5) { return (await api('post', '/super-admin/provider-kits', w.admin.accessToken, { sku: `KIT-${seq++}`, name: qualifies ? 'Onboarding Kit' : 'Extra Kit', price: 799, shippingCharge: 50, stock, qualifiesForOnboarding: qualifies }).expect(201)).body.data; }
 const shipping = { name: 'New Provider', phone: '9876543210', house: '12 Test Street', city: 'Shipping City', state: 'Maharashtra', pincode: '400001' };
 async function checkout(w, items, key = randomUUID()) { return (await api('post', '/service-provider/kits/orders', w.provider.accessToken, { checkoutKey: key, items, recipient: shipping }).expect(201)).body.data; }
@@ -78,10 +78,11 @@ describe('provider onboarding lifecycle', () => {
   });
   it('requires two approvals and paid receipt, then accepts only the two approved categories', async () => {
     const w = await fixture(); await passInterview(w); const app = await ProviderOnboarding.findOne({ serviceProvider: w.application.id });
-    await api('post', `/super-admin/provider-onboarding/${w.application.id}/review`, w.asm.accessToken, { revision: app.revision, action: 'final_approve', reason: 'Not authorized' }).expect(403);
-    await api('post', `/super-admin/provider-onboarding/${w.application.id}/review`, w.admin.accessToken, { revision: 0, action: 'final_approve', reason: 'Stale review' }).expect(409);
-    await api('post', `/super-admin/provider-onboarding/${w.application.id}/review`, w.admin.accessToken, { revision: app.revision, action: 'final_approve', reason: 'Cannot add CCTV', approvedCategories: [String(w.categories[2]._id)] }).expect(400);
-    await api('post', `/super-admin/provider-onboarding/${w.application.id}/review`, w.admin.accessToken, { revision: app.revision, action: 'final_approve', reason: 'Review passed' }).expect(200);
+    const decide = (actor, body) => api('post', `/super-admin/service-partners/${w.application.id}/decision`, actor.accessToken, body);
+    await decide(w.asm, { revision: app.revision, action: 'approve', reason: 'Not authorized' }).expect(403);
+    await decide(w.admin, { revision: 0, action: 'approve', reason: 'Stale review' }).expect(409);
+    await decide(w.admin, { revision: app.revision, action: 'approve', reason: 'Cannot add CCTV', approvedCategories: [String(w.categories[2]._id)] }).expect(400);
+    await decide(w.admin, { revision: app.revision, action: 'approve', reason: 'Review passed' }).expect(200);
     expect((await ServiceProvider.findById(w.application.id)).specs).toEqual(['AC', 'Washing Machine']);
     const k = await kit(w), result = await checkout(w, [{ kit: k.id, quantity: 1 }]); expect(result.order.total).toBe(849);
     await pay(w, result); expect((await eligibilityFor(w.application.id)).eligible).toBe(false);
@@ -96,12 +97,6 @@ describe('provider onboarding lifecycle', () => {
     await api('patch', '/service-provider/profile/availability', w.provider.accessToken, { availability: 'Available' }).expect(200);
     for (const [category, status] of [['CCTV', 409], ['AC', 200]]) { const sr = await ServiceRequest.create({ user: w.provider.user.id, category, status: 'Assigned', serviceProvider: w.application.id, zone: w.city.name }); await api('post', `/service-provider/jobs/accept/${sr.id}`, w.provider.accessToken, {}).expect(status); }
     expect((await api('get', '/service-provider/onboarding', w.provider.accessToken).expect(200)).body.data.onboarding.interviewNotes).toBeUndefined();
-  });
-  it('requires a recorded super-admin interview exception', async () => {
-    const w = await fixture();
-    await api('post', `/super-admin/provider-onboarding/${w.application.id}/review`, w.admin.accessToken, { revision: 0, action: 'interview_reject', reason: 'No exception' }).expect(400);
-    await passInterview(w, w.admin, true);
-    expect((await ProviderOnboarding.findOne({ serviceProvider: w.application.id })).interviewExceptionReason).toBe('Area ASM unavailable');
   });
   it('deduplicates multi-kit checkout, payment and receipt and prevents stock or unpaid-shipment bypasses', async () => {
     const w = await fixture(); await approve(w); const optional = await kit(w, false, 2), qualifying = await kit(w, true, 1), checkoutKey = randomUUID(), items = [{ kit: optional.id, quantity: 2 }, { kit: qualifying.id, quantity: 1 }];
@@ -130,15 +125,6 @@ describe('provider onboarding lifecycle', () => {
     await request(server).post('/api/v1/provider-kit-payment-webhook').set('Content-Type', 'application/json').set('x-razorpay-signature', 'bad').send(body).expect(400);
     for (let i = 0; i < 2; i++) await request(server).post('/api/v1/provider-kit-payment-webhook').set('Content-Type', 'application/json').set('x-razorpay-signature', signature).send(body).expect(200);
     expect((await ProviderKitOrder.findById(result.order.id)).paymentStatus).toBe('Paid'); expect((await eligibilityFor(w.application.id)).eligible).toBe(false);
-  });
-  it('supports document/category resubmission while invalidating stale interview revisions', async () => {
-    const w = await fixture();
-    await api('post', `/super-admin/provider-onboarding/${w.application.id}/review`, w.asm.accessToken, { revision: 0, action: 'request_changes', reason: 'Please clarify your requested categories' }).expect(200);
-    await api('post', '/service-provider/onboarding/resubmit', w.provider.accessToken, { revision: 0, categories: [String(w.categories[0]._id)] }).expect(409);
-    await api('post', '/service-provider/onboarding/resubmit', w.provider.accessToken, { revision: 1, categories: [String(w.categories[0]._id)] }).expect(200);
-    const app = await ProviderOnboarding.findOne({ serviceProvider: w.application.id });
-    expect(app.state).toBe('ASM_REVIEW'); expect(app.requestedCategories).toHaveLength(1); expect(app.approvedCategories).toHaveLength(0);
-    await api('post', `/super-admin/provider-onboarding/${w.application.id}/review`, w.asm.accessToken, { revision: 1, action: 'schedule', reason: 'Stale scheduling', interviewAt: new Date().toISOString() }).expect(409);
   });
   it('locks incorrect parcel codes, protects ownership and keeps kit products out of the customer store', async () => {
     const w = await fixture(); await approve(w); const k = await kit(w), result = await checkout(w, [{ kit: k.id, quantity: 1 }]); await pay(w, result); const code = await ship(w, result.order.id);

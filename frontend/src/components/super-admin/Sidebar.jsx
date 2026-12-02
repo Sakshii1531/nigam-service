@@ -8,6 +8,8 @@ import {
   LayoutDashboard,
   Users,
   UserCheck,
+  UserX,
+  XCircle,
   Building,
   ClipboardList,
   UserPlus,
@@ -79,10 +81,9 @@ const Sidebar = () => {
     const loadBadgeCounts = async () => {
       try {
         const [providers, cityChanges, warrantyNoPartner] = await Promise.all([
-          apiRequest("/super-admin/service-providers?status=Pending&limit=1", {
-            auth: true,
-            envelope: true,
-          }),
+          // Submitted applications waiting for verification or approval
+          // (zone-scoped for an ASM). Drafts and rejected ones are not counted.
+          apiRequest("/super-admin/service-partners/summary", { auth: true }).catch(() => null),
           // Zone-scoped server-side for an ASM, like the provider list above.
           apiRequest(
             "/super-admin/city-change-requests?status=Pending&limit=1",
@@ -98,7 +99,7 @@ const Sidebar = () => {
         if (!cancelled) {
           setBadgeCounts((prev) => ({
             ...prev,
-            pendingServiceProviders: providers?.meta?.total || 0,
+            pendingServiceProviders: providers?.pending || 0,
             pendingCityChanges: cityChanges?.meta?.total || 0,
             warrantyNoPartner: warrantyNoPartner?.meta?.total || 0,
           }));
@@ -160,10 +161,12 @@ const Sidebar = () => {
     { type: "link", label: "Bookings", path: "/super-admin/requests", icon: <ClipboardList size={18} /> },
     { type: "link", label: "Job Assignment", path: "/super-admin/assignment", icon: <ClipboardCheck size={18} /> },
     { type: "link", label: "Live Tracking", path: "/super-admin/tracking", icon: <MapPin size={18} /> },
-    { type: "header", label: "SERVICE PARTNERS" },
-    { type: "link", label: "Provider Onboarding", path: "/super-admin/provider-onboarding", icon: <UserPlus size={18} /> },
-    { type: "link", label: "Service Providers", path: "/super-admin/service-providers", icon: <UserCheck size={18} />, badgeKey: "pendingServiceProviders" },
-    { type: "link", label: "Pending Service Providers", path: "/super-admin/pending-service-providers", icon: <Clock size={18} />, badgeKey: "pendingServiceProviders" },
+    { type: "header", label: "SERVICE PARTNER MANAGEMENT" },
+    { type: "link", label: "All Service Partners", path: "/super-admin/service-partners", icon: <Users size={18} /> },
+    { type: "link", label: "Pending Applications", path: "/super-admin/service-partners?tab=pending", icon: <Clock size={18} />, badgeKey: "pendingServiceProviders" },
+    { type: "link", label: "Active Partners", path: "/super-admin/service-partners?tab=active", icon: <UserCheck size={18} /> },
+    { type: "link", label: "Inactive Partners", path: "/super-admin/service-partners?tab=inactive", icon: <UserX size={18} /> },
+    { type: "link", label: "Rejected Applications", path: "/super-admin/service-partners?tab=rejected", icon: <XCircle size={18} /> },
     { type: "link", label: "City Change Requests", path: "/super-admin/city-change-requests", icon: <RefreshCw size={18} />, badgeKey: "pendingCityChanges" },
     { type: "header", label: "ACCOUNT" },
     { type: "link", label: "My Profile", path: "/super-admin/profile", icon: <User size={18} /> },
@@ -182,15 +185,17 @@ const Sidebar = () => {
     { type: "link", label: "Escalations", path: "/super-admin/complaints", icon: <AlertTriangle size={18} /> },
     { type: "link", label: "Escalation Desk", path: "/super-admin/escalation-desk", icon: <Headphones size={18} /> },
 
-    { type: "header", label: "SERVICE PARTNERS" },
-    { type: "link", label: "Provider Onboarding", path: "/super-admin/provider-onboarding", icon: <UserPlus size={18} /> },
-    { type: "link", label: "Service Partner Accounts", path: "/super-admin/service-providers", icon: <UserCheck size={18} />, badgeKey: "pendingServiceProviders" },
-    { type: "link", label: "Pending Service Providers", path: "/super-admin/pending-service-providers", icon: <Clock size={18} />, badgeKey: "pendingServiceProviders" },
+    { type: "header", label: "SERVICE PARTNER MANAGEMENT" },
+    { type: "link", label: "All Service Partners", path: "/super-admin/service-partners", icon: <Users size={18} /> },
+    { type: "link", label: "Pending Applications", path: "/super-admin/service-partners?tab=pending", icon: <Clock size={18} />, badgeKey: "pendingServiceProviders" },
+    { type: "link", label: "Active Partners", path: "/super-admin/service-partners?tab=active", icon: <UserCheck size={18} /> },
+    { type: "link", label: "Inactive Partners", path: "/super-admin/service-partners?tab=inactive", icon: <UserX size={18} /> },
+    { type: "link", label: "Rejected Applications", path: "/super-admin/service-partners?tab=rejected", icon: <XCircle size={18} /> },
     { type: "link", label: "City Change Requests", path: "/super-admin/city-change-requests", icon: <RefreshCw size={18} />, badgeKey: "pendingCityChanges" },
     { type: "link", label: "ASM Management", path: "/super-admin/asm", icon: <Users size={18} /> },
     { type: "link", label: "Partner Growth & Welfare", path: "/super-admin/partner-growth", icon: <Award size={18} /> },
-    { type: "link", label: "Provider Kit Catalog", path: "/super-admin/provider-kits", icon: <Package size={18} /> },
-    { type: "link", label: "Provider Kit Orders", path: "/super-admin/provider-kit-orders", icon: <Truck size={18} /> },
+    { type: "link", label: "Partner Kit Catalog", path: "/super-admin/provider-kits", icon: <Package size={18} /> },
+    { type: "link", label: "Kit Payments & Delivery", path: "/super-admin/provider-kit-orders", icon: <Truck size={18} /> },
     { type: "link", label: "Payouts & Advance", path: "/super-admin/settings?tab=commission", icon: <Coins size={18} /> },
 
     { type: "header", label: "CATALOGUE & STORE" },
@@ -443,9 +448,12 @@ const Sidebar = () => {
             }
 
             // Default link item
+            // "All Service Partners" stays unlit while one of its own tabs
+            // (?tab=pending etc.) has a menu entry of its own.
+            const tabHasOwnEntry = filteredSections.some((other) => other.type === "link" && other.path.includes("?") && location.pathname + location.search === other.path);
             const isLinkActive = item.path.includes("?")
               ? location.pathname + location.search === item.path
-              : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`); // detail pages keep their section lit
+              : (location.pathname === item.path && !tabHasOwnEntry) || location.pathname.startsWith(`${item.path}/`); // detail pages keep their section lit
             const badgeCount = item.badgeKey ? badgeCounts[item.badgeKey] : 0;
             return (
               <NavLink
