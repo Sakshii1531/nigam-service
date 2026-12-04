@@ -903,13 +903,15 @@ export async function assistedContactVerify(id, actor, body) { const { provider 
  */
 export async function runEkycReminders(now = new Date()) {
   const day = 864e5;
-  const due = await ProviderOnboarding.find({ state: 'DRAFT', 'ekyc.requestCount': { $lt: 3 }, $or: [{ 'ekyc.lastRequestAt': null }, { 'ekyc.lastRequestAt': { $lte: new Date(now - 3 * day) } }] }).limit(500);
+  // Applications started before E-KYC existed have no ekyc block at all, so match a missing count too.
+  const due = await ProviderOnboarding.find({ state: 'DRAFT', 'ekyc.requestCount': { $not: { $gte: 3 } }, $or: [{ 'ekyc.lastRequestAt': null }, { 'ekyc.lastRequestAt': { $lte: new Date(now - 3 * day) } }] }).limit(500);
   let sent = 0, flagged = 0;
   for (const app of due) {
     const count = (app.ekyc?.requestCount || 0) + 1;
     // Day 7 is four days after day 3.
     if (count === 3 && app.ekyc?.lastRequestAt && now - app.ekyc.lastRequestAt < 4 * day) continue;
-    const moved = await ProviderOnboarding.updateOne({ _id: app._id, state: 'DRAFT', 'ekyc.requestCount': app.ekyc?.requestCount || 0 }, {
+    const before = app.ekyc?.requestCount || 0;
+    const moved = await ProviderOnboarding.updateOne({ _id: app._id, state: 'DRAFT', 'ekyc.requestCount': before ? before : { $in: [0, null] } }, {
       $set: { 'ekyc.requestCount': count, 'ekyc.lastRequestAt': now, ...(count >= 3 ? { 'ekyc.needsCall': true, 'ekyc.nextFollowUpAt': app.ekyc?.nextFollowUpAt || now } : {}) },
       $push: { 'ekyc.requests': { at: now, channel: 'auto', message: `Automatic reminder ${count - 1}` }, events: { action: 'ekyc.reminder', at: now, message: count >= 3 ? 'Final automatic E-KYC reminder sent; flagged for a call' : 'Automatic E-KYC reminder sent' } },
     });

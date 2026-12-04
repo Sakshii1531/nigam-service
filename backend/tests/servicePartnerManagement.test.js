@@ -153,6 +153,19 @@ describe('short registration and E-KYC', () => {
     expect((await adminApi(server, w.admin.accessToken)('get', '/summary').expect(200)).body.data.followUpsDue).toBe(1);
   });
 
+  it('also reminds partners who started registering before E-KYC existed', async () => {
+    const w = await world();
+    const session = await startApplicant(server, { city: w.city, categories: w.categories });
+    const id = (await partnerApi(server, session.accessToken)('get', '').expect(200)).body.data.provider.id;
+    await ProviderOnboarding.collection.updateOne({ serviceProvider: new mongoose.Types.ObjectId(id) }, { $unset: { ekyc: '' } });
+    const day = 864e5, t0 = Date.now();
+    expect(await runEkycReminders(new Date(t0))).toEqual({ sent: 1, flagged: 0 });
+    expect((await runEkycReminders(new Date(t0 + day))).sent).toBe(0);
+    expect(await runEkycReminders(new Date(t0 + 3 * day))).toEqual({ sent: 1, flagged: 0 });
+    expect(await runEkycReminders(new Date(t0 + 7 * day))).toEqual({ sent: 1, flagged: 1 });
+    expect((await ProviderOnboarding.findOne({ serviceProvider: id })).ekyc).toMatchObject({ requestCount: 3, needsCall: true });
+  });
+
   it('rejects an applicant under 18 and a duplicate PAN', async () => {
     const w = await world();
     await startApplicant(server, { city: w.city, categories: w.categories, dob: '2012-01-01', expect: 400 });
