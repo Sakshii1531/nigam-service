@@ -8,12 +8,24 @@ import { ApiError } from '../../middleware/errorHandler.js';
 const directory = process.env.PROVIDER_KYC_DIR || fileURLToPath(new URL('../../../.private-kyc/', import.meta.url));
 const key = () => createHash('sha256').update(process.env.PROVIDER_KYC_KEY || env.jwt.accessSecret).digest();
 const decodeCloud = ref => JSON.parse(Buffer.from(ref.slice(10), 'base64url').toString());
+// The browser's file type is only a claim; check the first bytes so a damaged or renamed file is refused politely.
+const looksLike = {
+  'application/pdf': b => b.subarray(0, 5).toString('latin1') === '%PDF-',
+  'image/jpeg': b => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/png': b => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  'image/webp': b => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
+};
 export async function storePrivateKyc(file, { label = 'Aadhaar', folder = 'provider-kyc' } = {}) {
-  if (!file || !['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(file.mimetype) || file.size > 5 * 1024 * 1024) throw new ApiError(400, `Upload ${label} as a JPG, PNG, WebP or PDF up to 5 MB`);
+  if (!file || !looksLike[file.mimetype] || file.size > 5 * 1024 * 1024) throw new ApiError(400, `Upload ${label} as a JPG, PNG, WebP or PDF up to 5 MB`);
+  if (!file.buffer || !looksLike[file.mimetype](file.buffer)) throw new ApiError(400, `This file is damaged or is not a real ${file.mimetype === 'application/pdf' ? 'PDF' : 'picture'}. Please upload ${label} again.`);
   if (isCloudinaryConfigured) {
     const result = await new Promise((resolve, reject) => {
       const stream = cloudinary.uploader.upload_stream({ resource_type: 'auto', type: 'authenticated', folder: `${env.cloudinary.uploadFolder}/${folder}`, public_id: randomUUID() }, (error, value) => error ? reject(error) : resolve(value));
       stream.end(file.buffer);
+    }).catch(error => {
+      // Cloudinary refusing the file (4xx) is the partner's file, not a server fault.
+      if (error?.http_code >= 400 && error.http_code < 500) throw new ApiError(400, `This file could not be read. Please upload ${label} again as a JPG, PNG, WebP or PDF.`);
+      throw error;
     });
     return `kyc-cloud:${Buffer.from(JSON.stringify({ publicId: result.public_id, format: result.format || '', resourceType: result.resource_type })).toString('base64url')}`;
   }

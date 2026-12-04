@@ -120,6 +120,9 @@ describe('short registration and E-KYC', () => {
 
     // Assisted E-KYC: the executive fills the steps and uploads for the partner.
     const base = `/api/v1/super-admin/service-partners/${id}/ekyc`, auth = ['Authorization', `Bearer ${exec.accessToken}`];
+    // A damaged or renamed file is the uploader's problem: a clear 400, not a server error.
+    const fake = await request(server).post(`${base}/documents/selfie`).set(...auth).attach('photo', Buffer.from('not really a picture'), { filename: 's.png', contentType: 'image/png' }).expect(400);
+    expect(fake.body.error.message).toMatch(/damaged or is not a real picture/);
     await request(server).post(`${base}/documents/selfie`).set(...auth).attach('photo', PNG, { filename: 's.png', contentType: 'image/png' }).expect(200);
     await request(server).patch(`${base}/steps/2`).set(...auth).send({ currentAddress: { house: '4', street: 'Palasia', village: '', district: 'Indore', city: 'Indore', state: 'Madhya Pradesh', pincode: '452001', landmark: '' }, sameAsCurrent: true, cityId: String(w.city._id), addressProofType: 'Water bill' }).expect(200);
     expect((await helper('get', `/${id}`).expect(200)).body.data.ekyc.status).toBe('In progress');
