@@ -2,16 +2,17 @@
 // the summary cards, filters and the Excel / CSV export.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, ChevronRight, Clock, Download, FileSpreadsheet, FileText, LoaderCircle, Plus, RefreshCw, Search, SlidersHorizontal, UserCheck, UserX, Users, X, XCircle } from 'lucide-react';
+import { Headphones, Send, CheckCircle2, ChevronRight, Clock, Download, FileSpreadsheet, FileText, LoaderCircle, Plus, RefreshCw, Search, SlidersHorizontal, UserCheck, UserX, Users, X, XCircle } from 'lucide-react';
 import AdminFrame from '../../components/provider-onboarding/AdminFrame';
 import Pagination from '../../components/common/Pagination';
 import { apiRequest } from '../../lib/apiClient';
 import { useAuth } from '../../context/AuthContext';
 import { inputClass, buttonClass, secondaryButtonClass, StatusBadge, Field } from '../../components/provider-onboarding/shared';
 
-const TABS = [['all', 'All Service Partners'], ['pending', 'Pending Applications'], ['active', 'Active Partners'], ['inactive', 'Inactive Partners'], ['rejected', 'Rejected Applications'], ['incomplete', 'Registration incomplete']];
+const TABS = [['all', 'All Service Partners'], ['pending', 'Pending Applications'], ['active', 'Active Partners'], ['inactive', 'Inactive Partners'], ['rejected', 'Rejected Applications'], ['incomplete', 'E-KYC Pending']];
 const STAGES = ['Pending verification', 'Correction required', 'Ready for final approval'];
-const FILTER_KEYS = ['search', 'city', 'district', 'state', 'pincode', 'category', 'asm', 'from', 'to', 'stage'];
+const FILTER_KEYS = ['search', 'city', 'district', 'state', 'pincode', 'category', 'asm', 'from', 'to', 'stage', 'assignee', 'followUp'];
+const ekycTone = { Verified: 'green', 'Correction needed': 'red', Rejected: 'red', Submitted: 'blue', 'Under verification': 'blue', 'In progress': 'amber', 'Not started': 'slate' };
 const statusTone = { Active: 'green', Pending: 'amber', Inactive: 'slate', Rejected: 'red', Incomplete: 'slate' };
 const docTone = s => (s === 'Verified' ? 'green' : ['Rejected', 'Re-upload Required', 'Re-upload required'].includes(s) ? 'red' : ['Not Submitted', 'Not submitted', 'Not Applicable'].includes(s) ? 'slate' : 'amber');
 const date = v => (v ? new Date(v).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
@@ -44,6 +45,8 @@ export default function ServicePartners() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const isAsm = user?.role === 'asm';
+  const isExec = user?.role === 'onboarding_executive';
+  const [selected, setSelected] = useState([]), [assignees, setAssignees] = useState([]), [sending, setSending] = useState(false);
   const [params, setParams] = useSearchParams();
   const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'all';
   const page = Math.max(1, Number(params.get('page')) || 1);
@@ -75,8 +78,9 @@ export default function ServicePartners() {
   useEffect(() => {
     apiRequest('/super-admin/cities/public').then(list => setCities(Array.isArray(list) ? list : [])).catch(() => {});
     apiRequest('/catalog/categories').then(list => setCategories(Array.isArray(list) ? list : [])).catch(() => {});
-    if (!isAsm) apiRequest('/super-admin/asms', { auth: true }).then(list => setAsms(Array.isArray(list) ? list : list?.items || [])).catch(() => {});
-  }, [isAsm]);
+    apiRequest('/super-admin/service-partners/ekyc/assignees', { auth: true }).then(list => setAssignees(Array.isArray(list) ? list : [])).catch(() => {});
+    if (!isAsm && !isExec) apiRequest('/super-admin/asms', { auth: true }).then(list => setAsms(Array.isArray(list) ? list : list?.items || [])).catch(() => {});
+  }, [isAsm, isExec]);
   useEffect(() => { setDraftSearch(params.get('search') || ''); }, [params]);
 
   const update = (changes, keepPage = false) => {
@@ -105,24 +109,30 @@ export default function ServicePartners() {
     { key: 'pending', label: 'Pending Applications', value: summary?.pending, icon: Clock, tone: 'bg-amber-50 text-amber-700' },
     { key: 'inactive', label: 'Inactive Partners', value: summary?.inactive, icon: UserX, tone: 'bg-slate-100 text-slate-600' },
     { key: 'rejected', label: 'Rejected Applications', value: summary?.rejected, icon: XCircle, tone: 'bg-red-50 text-red-700' },
+    { key: 'incomplete', label: 'E-KYC Pending', value: summary?.incomplete, icon: Headphones, tone: 'bg-violet-50 text-violet-700' },
   ];
+  const ekycTab = tab === 'incomplete';
+  async function sendRequests(ids) {
+    setSending(true); setNotice(''); setError('');
+    try { const r = await apiRequest('/super-admin/service-partners/ekyc/request', { method: 'POST', auth: true, body: { ids } }); setNotice(`E-KYC request sent to ${r.sent} partner${r.sent === 1 ? '' : 's'}${r.skipped ? ` (${r.skipped} already submitted, skipped)` : ''}.`); setSelected([]); await load(); } catch (e) { setError(e.message); } finally { setSending(false); }
+  }
 
   return <AdminFrame title="Service Partner Management" subtitle={isAsm ? 'Partners and applications in your area' : 'Every partner and applicant in one place'}>
     {adding && <AddPartner onClose={() => setAdding(false)} onCreated={created => { setAdding(false); navigate(`/super-admin/service-partners/${created.id}`); }} />}
     <div className="flex flex-wrap items-start justify-between gap-4">
-      <div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#0D47A1]">Service Partner Management</p><h2 className="mt-2 text-2xl font-extrabold tracking-tight">{TABS.find(([k]) => k === tab)[1]}</h2><p className="mt-1 text-sm text-slate-500">{tab === 'pending' ? 'Submitted applications waiting for verification or final approval. Open one to see everything the applicant sent.' : 'Search by name, Partner ID, Application ID, mobile or email, or use the filters.'}</p></div>
+      <div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#0D47A1]">Service Partner Management</p><h2 className="mt-2 text-2xl font-extrabold tracking-tight">{TABS.find(([k]) => k === tab)[1]}</h2><p className="mt-1 text-sm text-slate-500">{tab === 'pending' ? 'Submitted applications waiting for verification or final approval. Open one to see everything the applicant sent.' : ekycTab ? 'Registered partners who have not finished E-KYC. Send requests, assign a helper and log follow-up calls.' : 'Search by name, Partner ID, Application ID, mobile or email, or use the filters.'}</p></div>
       <div className="flex flex-wrap gap-2">
         <button onClick={load} className={secondaryButtonClass}><RefreshCw size={15} />Refresh</button>
-        <button onClick={() => exportFile('xlsx')} disabled={Boolean(exporting)} className={secondaryButtonClass}>{exporting === 'xlsx' ? <LoaderCircle size={15} className="animate-spin" /> : <FileSpreadsheet size={15} className="text-emerald-700" />}Export Excel</button>
-        <button onClick={() => exportFile('csv')} disabled={Boolean(exporting)} className={secondaryButtonClass}>{exporting === 'csv' ? <LoaderCircle size={15} className="animate-spin" /> : <FileText size={15} />}Export CSV</button>
-        {!isAsm && <button onClick={() => setAdding(true)} className={buttonClass}><Plus size={15} />Add applicant</button>}
+        {!isExec && <><button onClick={() => exportFile('xlsx')} disabled={Boolean(exporting)} className={secondaryButtonClass}>{exporting === 'xlsx' ? <LoaderCircle size={15} className="animate-spin" /> : <FileSpreadsheet size={15} className="text-emerald-700" />}Export Excel</button>
+        <button onClick={() => exportFile('csv')} disabled={Boolean(exporting)} className={secondaryButtonClass}>{exporting === 'csv' ? <LoaderCircle size={15} className="animate-spin" /> : <FileText size={15} />}Export CSV</button></>}
+        {!isAsm && !isExec && <button onClick={() => setAdding(true)} className={buttonClass}><Plus size={15} />Add applicant</button>}
       </div>
     </div>
 
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">{cards.map(c => <button key={c.key} onClick={() => update({ tab: c.key === 'all' ? '' : c.key })} aria-pressed={tab === c.key} className={`flex items-center gap-3 rounded-2xl border bg-white p-4 text-left shadow-sm transition hover:border-blue-200 ${tab === c.key ? 'border-[#0D47A1] ring-2 ring-blue-100' : 'border-slate-200'}`}><span className={`rounded-xl p-2.5 ${c.tone}`}><c.icon size={19} /></span><span className="min-w-0"><span className="block text-xs text-slate-500">{c.label}</span><span className="mt-0.5 block text-2xl font-extrabold">{c.value ?? '—'}</span></span></button>)}</div>
-    {summary && (summary.incomplete > 0 || summary.awaitingApproval > 0) && <div className="flex flex-wrap gap-2 text-xs">
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">{cards.map(c => <button key={c.key} onClick={() => update({ tab: c.key === 'all' ? '' : c.key })} aria-pressed={tab === c.key} className={`flex items-center gap-3 rounded-2xl border bg-white p-4 text-left shadow-sm transition hover:border-blue-200 ${tab === c.key ? 'border-[#0D47A1] ring-2 ring-blue-100' : 'border-slate-200'}`}><span className={`rounded-xl p-2.5 ${c.tone}`}><c.icon size={19} /></span><span className="min-w-0"><span className="block text-xs text-slate-500">{c.label}</span><span className="mt-0.5 block text-2xl font-extrabold">{c.value ?? '—'}</span></span></button>)}</div>
+    {summary && (summary.followUpsDue > 0 || summary.awaitingApproval > 0) && <div className="flex flex-wrap gap-2 text-xs">
       {summary.awaitingApproval > 0 && <button onClick={() => update({ tab: 'pending', stage: 'Ready for final approval' })} className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1.5 font-semibold text-[#0D47A1] ring-1 ring-blue-100"><CheckCircle2 size={13} />{summary.awaitingApproval} ready for your final approval</button>}
-      {summary.incomplete > 0 && <button onClick={() => update({ tab: 'incomplete' })} className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 font-semibold text-slate-600">{summary.incomplete} started registration but have not submitted</button>}
+      {summary.followUpsDue > 0 && <button onClick={() => update({ tab: 'incomplete', followUp: 'due' })} className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-3 py-1.5 font-semibold text-violet-700 ring-1 ring-violet-100"><Headphones size={13} />{summary.followUpsDue} E-KYC follow-up{summary.followUpsDue === 1 ? '' : 's'} due</button>}
     </div>}
 
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -143,28 +153,32 @@ export default function ServicePartners() {
           {!isAsm && <Field title="Assigned ASM"><select className={inputClass} value={filters.asm || ''} onChange={e => update({ asm: e.target.value })}><option value="">Any ASM</option>{asms.map(a => <option key={a.id} value={a.id}>{a.name}{a.city?.name ? ` (${a.city.name})` : ''}</option>)}</select></Field>}
           <Field title="Applied from"><input type="date" className={inputClass} value={filters.from || ''} onChange={e => update({ from: e.target.value })} /></Field>
           <Field title="Applied to"><input type="date" className={inputClass} value={filters.to || ''} onChange={e => update({ to: e.target.value })} /></Field>
+          {ekycTab && <Field title="Helping executive"><select className={inputClass} value={filters.assignee || ''} onChange={e => update({ assignee: e.target.value })}><option value="">Anyone</option><option value="me">Assigned to me</option><option value="none">Not assigned</option>{assignees.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}</select></Field>}
+          {ekycTab && <Field title="Follow-up"><select className={inputClass} value={filters.followUp || ''} onChange={e => update({ followUp: e.target.value })}><option value="">All</option><option value="due">Due today, overdue or call needed</option></select></Field>}
           {['all', 'pending'].includes(tab) && <Field title="Verification stage"><select className={inputClass} value={filters.stage || ''} onChange={e => update({ stage: e.target.value })}><option value="">Any stage</option>{STAGES.map(s => <option key={s}>{s}</option>)}</select></Field>}
         </div>}
         {notice && <p role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-800"><Download size={15} />{notice}</p>}
         {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       </div>
+      {ekycTab && <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-violet-50/40 px-4 py-2.5 text-xs"><span className="font-semibold text-slate-600">{selected.length ? `${selected.length} selected` : 'Select partners to send an E-KYC request.'}</span><button className={buttonClass} disabled={!selected.length || sending} onClick={() => sendRequests(selected)}>{sending ? <LoaderCircle size={14} className="animate-spin" /> : <Send size={14} />}Send E-KYC request</button><span className="text-slate-400">Requests also go out automatically on day 0, 3 and 7.</span></div>}
       <div className="relative overflow-x-auto">
         <table className="w-full min-w-[980px] text-left text-sm">
-          <thead className="border-y border-slate-100 bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Partner</th><th className="px-4 py-3">Contact</th><th className="px-4 py-3">Location</th><th className="px-4 py-3">Categories</th><th className="px-4 py-3">Assigned ASM</th><th className="px-4 py-3">Applied</th><th className="px-4 py-3">KYC</th><th className="px-4 py-3">Status</th><th className="px-4 py-3"><span className="sr-only">Open</span></th></tr></thead>
+          <thead className="border-y border-slate-100 bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500"><tr>{ekycTab && <th className="w-10 px-4 py-3"><input type="checkbox" aria-label="Select all" className="accent-[#0D47A1]" checked={rows.length > 0 && selected.length === rows.length} onChange={e => setSelected(e.target.checked ? rows.map(r => r.id) : [])} /></th>}<th className="px-4 py-3">Partner</th><th className="px-4 py-3">Contact</th><th className="px-4 py-3">Location</th><th className="px-4 py-3">Categories</th><th className="px-4 py-3">{ekycTab ? 'Helper' : 'Assigned ASM'}</th><th className="px-4 py-3">{ekycTab ? 'Registered' : 'Applied'}</th><th className="px-4 py-3">{ekycTab ? 'E-KYC' : 'KYC'}</th><th className="px-4 py-3">{ekycTab ? 'Follow-up' : 'Status'}</th><th className="px-4 py-3"><span className="sr-only">Open</span></th></tr></thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map(r => <tr key={r.id} className="cursor-pointer hover:bg-blue-50/40" onClick={() => navigate(`/super-admin/service-partners/${r.id}`)}>
+              {ekycTab && <td className="px-4 py-3" onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r.name}`} className="accent-[#0D47A1]" checked={selected.includes(r.id)} onChange={e => setSelected(e.target.checked ? [...selected, r.id] : selected.filter(x => x !== r.id))} /></td>}
               <td className="px-4 py-3"><Link to={`/super-admin/service-partners/${r.id}`} onClick={e => e.stopPropagation()} className="font-bold text-slate-900 hover:text-[#0D47A1]">{r.name}</Link><p className="mt-0.5 text-[11px] text-slate-400">{r.partnerId ? `Partner ${r.partnerId}` : r.applicationId ? `App ${r.applicationId}` : r.humanId}</p></td>
               <td className="px-4 py-3 text-xs text-slate-600"><p>{r.phone || '—'}</p><p className="max-w-[12rem] truncate text-slate-400">{r.email || ''}</p></td>
               <td className="px-4 py-3 text-xs text-slate-600"><p className="font-semibold text-slate-800">{r.city || '—'}</p><p className="text-slate-400">{[r.district, r.state, r.pincode].filter(Boolean).join(' · ')}</p></td>
               <td className="px-4 py-3 text-xs text-slate-600"><p className="max-w-[12rem]">{r.categories.join(', ') || '—'}</p></td>
-              <td className="px-4 py-3 text-xs">{r.asm ? <span className="font-semibold text-slate-700">{r.asm.name}</span> : <span className="text-amber-700">Super Admin queue</span>}</td>
+              <td className="px-4 py-3 text-xs">{ekycTab ? (r.ekycAssignedTo ? <span className="font-semibold text-slate-700">{r.ekycAssignedTo}</span> : <span className="text-slate-400">Not assigned</span>) : r.asm ? <span className="font-semibold text-slate-700">{r.asm.name}</span> : <span className="text-amber-700">Super Admin queue</span>}</td>
               <td className="px-4 py-3 text-xs text-slate-600">{date(r.registeredAt)}</td>
-              <td className="px-4 py-3"><StatusBadge tone={docTone(r.kycStatus)}>{r.kycStatus}</StatusBadge></td>
-              <td className="px-4 py-3"><div className="flex flex-col gap-1"><StatusBadge tone={statusTone[r.partnerStatus]}>{r.partnerStatus === 'Incomplete' ? 'Registration incomplete' : r.partnerStatus}</StatusBadge>{r.partnerStatus === 'Pending' && r.stage && <span className="text-[11px] text-slate-500">{r.stage}</span>}{r.partnerStatus === 'Active' && <span className={`text-[11px] font-semibold ${r.availability === 'Available' ? 'text-emerald-700' : r.availability === 'Busy' ? 'text-blue-700' : 'text-slate-400'}`}>{r.availability}</span>}</div></td>
+              <td className="px-4 py-3">{ekycTab ? <div className="flex flex-col gap-1"><StatusBadge tone={ekycTone[r.ekycStatus] || 'slate'}>{r.ekycStatus}</StatusBadge><span className="text-[11px] text-slate-400">{r.ekycRequests} request{r.ekycRequests === 1 ? '' : 's'} sent</span></div> : <StatusBadge tone={docTone(r.kycStatus)}>{r.kycStatus}</StatusBadge>}</td>
+              {ekycTab ? <td className="px-4 py-3 text-xs">{r.needsCall ? <StatusBadge tone="red">Call needed</StatusBadge> : r.nextFollowUpAt ? <span className={new Date(r.nextFollowUpAt) < new Date() ? 'font-semibold text-red-700' : 'text-slate-600'}>{date(r.nextFollowUpAt)}</span> : <span className="text-slate-400">—</span>}</td> : <td className="px-4 py-3"><div className="flex flex-col gap-1"><StatusBadge tone={statusTone[r.partnerStatus]}>{r.partnerStatus === 'Incomplete' ? 'E-KYC pending' : r.partnerStatus}</StatusBadge>{r.partnerStatus === 'Pending' && r.stage && <span className="text-[11px] text-slate-500">{r.stage}</span>}{r.partnerStatus === 'Active' && <span className={`text-[11px] font-semibold ${r.availability === 'Available' ? 'text-emerald-700' : r.availability === 'Busy' ? 'text-blue-700' : 'text-slate-400'}`}>{r.availability}</span>}</div></td>}
               <td className="px-4 py-3 text-slate-300"><ChevronRight size={16} /></td>
             </tr>)}
-            {!loading && rows.length === 0 && <tr><td colSpan={9} className="px-4 py-14 text-center text-sm text-slate-400">No partners match this view.</td></tr>}
-            {loading && rows.length === 0 && <tr><td colSpan={9} className="px-4 py-14 text-center text-sm text-slate-400"><LoaderCircle size={18} className="mx-auto animate-spin" /></td></tr>}
+            {!loading && rows.length === 0 && <tr><td colSpan={ekycTab ? 10 : 9} className="px-4 py-14 text-center text-sm text-slate-400">No partners match this view.</td></tr>}
+            {loading && rows.length === 0 && <tr><td colSpan={ekycTab ? 10 : 9} className="px-4 py-14 text-center text-sm text-slate-400"><LoaderCircle size={18} className="mx-auto animate-spin" /></td></tr>}
           </tbody>
         </table>
       </div>

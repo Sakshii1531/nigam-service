@@ -1,5 +1,5 @@
 import { migrateLegacyProviders } from './modules/provider-onboarding/eligibility.service.js';
-import { migrateApplications, sweepExpiredLicences } from './modules/provider-onboarding/partnerApplication.service.js';
+import { migrateApplications, sweepExpiredLicences, runEkycReminders } from './modules/provider-onboarding/partnerApplication.service.js';
 import { expireKitCheckouts } from './modules/provider-onboarding/kit.service.js';
 import { billingSweep } from './modules/brand-crm/billing.service.js';
 import http from 'node:http';
@@ -94,6 +94,13 @@ async function main() {
       .catch((err) => console.warn('[service-partners] licence expiry check failed:', err.message));
   runLicenceExpiry();
   const licenceTimer = setInterval(runLicenceExpiry, 60 * 60 * 1000);
+  // E-KYC reminders to registered partners on day 3 and day 7, then a call.
+  const runEkycReminderSweep = () =>
+    runEkycReminders()
+      .then(({ sent, flagged }) => sent && console.log(`[service-partners] ${sent} E-KYC reminder(s) sent, ${flagged} flagged for a call`))
+      .catch((err) => console.warn('[service-partners] E-KYC reminders failed:', err.message));
+  runEkycReminderSweep();
+  const ekycTimer = setInterval(runEkycReminderSweep, 60 * 60 * 1000);
 
   // Partner warranty SLA: warnings at 80 %, breaches at 100 % (Phase 9).
   let slaRunning = false;
@@ -158,7 +165,7 @@ async function main() {
     clearInterval(callbackTimer);
     console.log(`[server] ${signal} received, shutting down`);
     clearInterval(sweepTimer);
-    clearInterval(warrantyTimer); clearInterval(licenceTimer);
+    clearInterval(warrantyTimer); clearInterval(licenceTimer); clearInterval(ekycTimer);
     clearInterval(slaTimer);
     clearInterval(webhookTimer);
     server.close(() => process.exit(0));

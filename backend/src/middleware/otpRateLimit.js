@@ -31,6 +31,7 @@ const OTP_RESEND_LIMITS = Object.freeze({
   [ROLES.SERVICE_PROVIDER]: 5,
   [ROLES.BRAND_ADMIN]: 4,
   [ROLES.ASM]: 4,
+  [ROLES.ONBOARDING_EXECUTIVE]: 4,
   [ROLES.SUPER_ADMIN]: 3,
 });
 const OTP_RESEND_DEFAULT_LIMIT = 3; // an unrecognized/missing role gets the strictest budget, not the loosest

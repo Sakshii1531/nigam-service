@@ -3,7 +3,7 @@
 // partner's account, kit and activity — one page per partner.
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Ban, CalendarClock, Check, CheckCircle2, ClipboardCheck, Eye, FileText, History, LoaderCircle, MapPin, Package, Send, ShieldCheck, Star, Trash2, UserCheck, Wrench, X, XCircle } from 'lucide-react';
+import { Headphones, AlertTriangle, ArrowLeft, Ban, CalendarClock, Check, CheckCircle2, ClipboardCheck, Eye, FileText, History, LoaderCircle, MapPin, Package, Send, ShieldCheck, Star, Trash2, UserCheck, Wrench, X, XCircle } from 'lucide-react';
 import AdminFrame from '../../components/provider-onboarding/AdminFrame';
 import ChangeServiceCityModal from '../../components/super-admin/ChangeServiceCityModal';
 import { apiRequest, resolveMediaUrl } from '../../lib/apiClient';
@@ -208,11 +208,56 @@ function AccountTab({ data, isSuper, canManage, reload }) {
   </div>;
 }
 
+const OUTCOMES = ['Called – will complete E-KYC', 'Called – no answer', 'Call back later', 'Helped complete E-KYC', 'Documents not available yet', 'Not interested', 'Wrong number', 'Other'];
+const ekycTone = { Verified: 'green', 'Correction needed': 'red', Rejected: 'red', Submitted: 'blue', 'Under verification': 'blue', 'In progress': 'amber', 'Not started': 'slate' };
+
+/** E-KYC follow-up: requests, the helping executive, and every call. */
+function EkycCard({ id, data, canHelp, onSaved }) {
+  const e = data.ekyc, app = data.application, open = ['DRAFT', 'CHANGES_REQUESTED'].includes(app.state);
+  const [assignees, setAssignees] = useState([]), [assignee, setAssignee] = useState(e.assignedTo || ''), [f, setF] = useState({ outcome: '', note: '', nextAt: '' }), [busy, setBusy] = useState(''), [error, setError] = useState(''), [msg, setMsg] = useState('');
+  useEffect(() => { if (canHelp) apiRequest('/super-admin/service-partners/ekyc/assignees', { auth: true }).then(setAssignees).catch(() => {}); }, [canHelp]);
+  async function run(kind, path, body, done) { setBusy(kind); setError(''); setMsg(''); try { onSaved(await apiRequest(`/super-admin/service-partners/${id}/ekyc/${path}`, { method: 'POST', auth: true, body })); if (done) setMsg(done); } catch (err) { setError(err.message); } finally { setBusy(''); } }
+  return <Card title="E-KYC and follow-up" icon={Headphones} description="Registered partners complete E-KYC themselves or with an onboarding executive's help." action={<StatusBadge tone={ekycTone[e.status] || 'slate'}>{e.status}</StatusBadge>}>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-600">
+        <span><strong>{e.requestCount}</strong> request{e.requestCount === 1 ? '' : 's'} sent{e.lastRequestAt ? `, last ${dateTime(e.lastRequestAt)}` : ''}</span>
+        <span>Helper: <strong>{e.assignedName || 'not assigned'}</strong></span>
+        {e.nextFollowUpAt && <span>Next follow-up: <strong className={new Date(e.nextFollowUpAt) < new Date() ? 'text-red-700' : ''}>{dateTime(e.nextFollowUpAt)}</strong></span>}
+        {e.needsCall && <StatusBadge tone="red">Call needed: no E-KYC after 3 reminders</StatusBadge>}
+      </div>
+      {canHelp && open && <div className="flex flex-wrap gap-2">
+        <button type="button" className={secondaryButtonClass} disabled={Boolean(busy)} onClick={() => run('request', 'request', {}, 'E-KYC request sent to the partner (app notification and SMS).')}>{busy === 'request' ? <LoaderCircle size={14} className="animate-spin" /> : <Send size={14} />}Send E-KYC request</button>
+        <Link to={`/super-admin/service-partners/${id}/ekyc`} className={buttonClass}><Headphones size={14} />Fill E-KYC for the partner</Link>
+      </div>}
+      {canHelp && <div className="flex flex-wrap items-end gap-2">
+        <Field title="Onboarding executive helping this partner"><select className={`${inputClass} sm:!w-80`} value={assignee} onChange={ev => setAssignee(ev.target.value)}><option value="">Not assigned</option>{assignees.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}</select></Field>
+        <button type="button" className={secondaryButtonClass} disabled={Boolean(busy) || assignee === (e.assignedTo || '')} onClick={() => run('assign', 'assign', { userId: assignee || null }, assignee ? 'Assigned. They have been notified.' : 'Helper removed.')}>Save</button>
+      </div>}
+      {canHelp && open && <form className="space-y-3 rounded-xl border border-slate-200 p-3" onSubmit={ev => { ev.preventDefault(); run('follow', 'follow-ups', { outcome: f.outcome, ...(f.note ? { note: f.note } : {}), ...(f.nextAt ? { nextAt: new Date(f.nextAt).toISOString() } : {}) }, 'Follow-up saved.'); setF({ outcome: '', note: '', nextAt: '' }); }}>
+        <p className="text-xs font-bold text-slate-700">Log a follow-up</p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field title="What happened"><select className={inputClass} required value={f.outcome} onChange={ev => setF({ ...f, outcome: ev.target.value })}><option value="">Choose</option>{OUTCOMES.map(o => <option key={o}>{o}</option>)}</select></Field>
+          <Field title="Note"><input className={inputClass} value={f.note} onChange={ev => setF({ ...f, note: ev.target.value })} placeholder="e.g. Will send PAN photo tonight" /></Field>
+          <Field title="Next follow-up"><input type="datetime-local" className={inputClass} value={f.nextAt} onChange={ev => setF({ ...f, nextAt: ev.target.value })} /></Field>
+        </div>
+        <button className={buttonClass} disabled={Boolean(busy) || !f.outcome}>Save follow-up</button>
+      </form>}
+      {msg && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">{msg}</p>}
+      {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700">{error}</p>}
+      {(e.followUps.length > 0 || e.requests.length > 0) && <details className="text-xs" open={e.followUps.length > 0}><summary className="cursor-pointer font-semibold text-[#0D47A1]">Follow-up log ({e.followUps.length} call{e.followUps.length === 1 ? '' : 's'}, {e.requests.length} request{e.requests.length === 1 ? '' : 's'})</summary>
+        <ol className="mt-2 space-y-2">{[...e.followUps.map(x => ({ ...x, kind: 'call' })), ...e.requests.map(x => ({ ...x, kind: 'request' }))].sort((a, b) => new Date(b.at) - new Date(a.at)).map((x, i) => <li key={i} className="rounded-lg border border-slate-100 p-2"><strong>{x.kind === 'call' ? x.outcome : x.channel === 'auto' ? 'Automatic E-KYC request' : 'E-KYC request sent'}</strong> · {dateTime(x.at)}{x.byName ? ` · ${x.byName}` : ''}{x.note && <p className="mt-0.5 text-slate-500">{x.note}</p>}{x.nextAt && <p className="mt-0.5 text-slate-500">Next follow-up {dateTime(x.nextAt)}</p>}</li>)}</ol>
+      </details>}
+    </div>
+  </Card>;
+}
+
 export default function PartnerProfile() {
   const { id } = useParams();
   const { user } = useAuth();
   const isSuper = user?.role === 'super_admin';
-  const canManage = isSuper || Boolean(user?.permissions?.includes('techs:manage'));
+  const isExec = user?.role === 'onboarding_executive';
+  const canManage = !isExec && (isSuper || Boolean(user?.permissions?.includes('techs:manage')));
+  const canHelp = isExec || canManage;
   const [data, setData] = useState(null), [error, setError] = useState(''), [tab, setTab] = useState('overview'), [selfie, setSelfie] = useState('');
   const load = useCallback(async () => { try { setData(await apiRequest(`/super-admin/service-partners/${id}`, { auth: true })); setError(''); } catch (e) { setError(e.message); } }, [id]);
   useEffect(() => { load(); }, [load]);
@@ -232,11 +277,11 @@ export default function PartnerProfile() {
   const visibleTabs = TABS.filter(([k]) => app || ['overview', 'kit', 'account'].includes(k));
 
   return <AdminFrame title="Partner Verification Profile" subtitle={app?.applicationId || acc.humanId}>
-    <Link to="/super-admin/service-partners" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0D47A1]"><ArrowLeft size={15} />Service Partner Management</Link>
+    <Link to={isExec ? '/super-admin/service-partners?tab=incomplete&assignee=me' : '/super-admin/service-partners'} className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0D47A1]"><ArrowLeft size={15} />Service Partner Management</Link>
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="flex flex-wrap items-center gap-4 bg-gradient-to-r from-[#0D47A1] to-[#1565C0] p-5 text-white">
         <div className="flex h-20 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white/15 text-xl font-extrabold ring-1 ring-white/30">{selfie ? <img src={selfie} alt={`${acc.name} selfie`} className="h-full w-full object-cover" /> : acc.name?.split(' ').map(n => n[0]).slice(0, 2).join('')}</div>
-        <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h1 className="text-2xl font-extrabold tracking-tight">{acc.name}</h1><span className="rounded-md bg-[#FFD100] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#0D47A1]">{acc.partnerStatus === 'Incomplete' ? 'Registration incomplete' : acc.partnerStatus}</span></div>
+        <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h1 className="text-2xl font-extrabold tracking-tight">{acc.name}</h1><span className="rounded-md bg-[#FFD100] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#0D47A1]">{acc.partnerStatus === 'Incomplete' ? 'E-KYC pending' : acc.partnerStatus}</span></div>
           <p className="mt-1 text-xs text-blue-100">{acc.partnerId ? <>Partner ID <strong className="text-white">{acc.partnerId}</strong> · </> : null}{app?.applicationId ? <>Application <strong className="text-white">{app.applicationId}</strong> · </> : null}{app?.stateLabel || (acc.legacyExemption ? 'Joined before applications' : '')}</p>
           <p className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-blue-100"><span><MapPin size={12} className="mr-1 inline" />{acc.city || 'No city'}</span><span>Assigned to: <strong className="text-white">{data.asm ? `${data.asm.name} (ASM)` : 'Super Admin queue'}</strong></span><span>Applied {date(app?.submittedAt || acc.createdAt)}</span></p></div>
       </div>
@@ -247,8 +292,9 @@ export default function PartnerProfile() {
 
     {tab === 'overview' && (app ? <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
       <div className="min-w-0 space-y-5">
+        {data.ekyc && <EkycCard key={app.revision} id={id} data={data} canHelp={canHelp} onSaved={saved} />}
         <Card title="Mandatory checks" description="Final approval stays blocked until every check is complete." icon={ShieldCheck} action={<StatusBadge tone={data.checks.every(c => c.done) ? 'green' : 'amber'}>{data.checks.filter(c => c.done).length} of {data.checks.length} done</StatusBadge>}>
-          <ul className="grid gap-2 sm:grid-cols-2">{data.checks.map(c => { const go = { personal: 'personal', mobile: 'personal', email: 'personal', selfie: 'identity', aadhaar: 'identity', pan: 'identity', address: 'address', drivingLicence: 'licence', bank: 'banking', skills: 'professional', agreement: 'additional' }[c.key]; return <li key={c.key}><button type="button" onClick={() => setTab(go)} className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-left text-sm hover:border-blue-200"><span className="flex items-center gap-2">{c.done ? <CheckCircle2 size={16} className="text-emerald-600" /> : <XCircle size={16} className="text-slate-300" />}{c.label}</span><DocStatus status={c.status} /></button></li>; })}</ul>
+          <ul className="grid gap-2 sm:grid-cols-2">{data.checks.map(c => { const go = { personal: 'personal', mobile: 'personal', email: 'personal', selfie: 'identity', aadhaar: 'identity', pan: 'identity', address: 'address', drivingLicence: 'licence', bank: 'banking', skills: 'professional', certification: 'professional', agreement: 'additional' }[c.key]; return <li key={c.key}><button type="button" onClick={() => setTab(go)} className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-left text-sm hover:border-blue-200"><span className="flex items-center gap-2">{c.done ? <CheckCircle2 size={16} className="text-emerald-600" /> : <XCircle size={16} className="text-slate-300" />}{c.label}</span><DocStatus status={c.status} /></button></li>; })}</ul>
           {data.missing.length > 0 && <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900"><strong>Not yet filled by the applicant:</strong> {data.missing.map(m => m.label).join(', ')}. {REVIEW.includes(app.state) ? 'Use “Request correction” so they can complete it.' : ''}</div>}
         </Card>
         <Card title="Decision" icon={ClipboardCheck} description={isSuper ? 'Only a Super Admin can give final approval.' : 'Area managers verify and recommend. A Super Admin gives the final approval.'}><Decision key={app.revision} id={id} data={data} isSuper={isSuper} canManage={canManage} onSaved={saved} /></Card>

@@ -119,6 +119,16 @@ if (isTest) {
     platformPermissions: z.array(z.string()).optional(),
     employeeId: z.string().optional(),
   });
+  // Gives a partner a passed NCC certificate without sitting the MCQ test, so
+  // onboarding specs can reach final approval (skillCertification specs cover the test itself).
+  devRouter.post('/_dev/certify-partner/:id', async (req, res, next) => {
+    try {
+      const provider = await ServiceProvider.findByIdAndUpdate(req.params.id, { $push: { certifications: { name: 'E2E Certified Skill', issuer: 'NCC Academy', date: new Date(), status: 'Verified', certificateId: `NCC-CERT-TEST-${Date.now()}` } } }, { new: true });
+      if (!provider) throw new ApiError(404, 'Partner not found');
+      ok(res, { id: provider.id });
+    } catch (err) { next(err); }
+  });
+
   devRouter.post('/_dev/test-user', validate(testUserSchema), async (req, res, next) => {
     try {
       const { role, phone, email, password, walletCoins, brand, brandRoleTemplate, employeeId, platformPermissions } = req.body;

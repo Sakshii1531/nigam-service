@@ -12,10 +12,11 @@ import { City } from '../src/modules/super-admin/city.model.js';
 import { Category } from '../src/modules/catalog/category.model.js';
 import { ServiceProvider } from '../src/modules/service-provider/serviceProvider.model.js';
 import { ProviderOnboarding } from '../src/modules/provider-onboarding/onboarding.model.js';
+import { Notification } from '../src/modules/notifications/notification.model.js';
 import { AuditLog } from '../src/modules/super-admin/auditLog.model.js';
 import { awaitPendingDeliveries } from '../src/modules/notifications/notification.service.js';
 import { eligibilityFor } from '../src/modules/provider-onboarding/eligibility.service.js';
-import { sweepExpiredLicences, migrateApplications } from '../src/modules/provider-onboarding/partnerApplication.service.js';
+import { sweepExpiredLicences, migrateApplications, runEkycReminders } from '../src/modules/provider-onboarding/partnerApplication.service.js';
 import { removePrivateKyc } from '../src/modules/provider-onboarding/kycStorage.js';
 import { readOtpCode } from './helpers/otp.js';
 import { testDbUri } from './helpers/testDb.js';
@@ -53,45 +54,111 @@ async function world({ withAsm = true } = {}) {
   return { categories, city, quietCity, otherCity, admin, ...asms };
 }
 async function applicant(w, opts = {}) {
-  const session = await startApplicant(server, opts);
+  const session = await startApplicant(server, { city: opts.city || w.city, categories: w.categories, ...opts });
   const data = await completeApplicant(server, session, { city: opts.city || w.city, categories: w.categories, ...opts });
   return { session, id: data.provider.id, data };
 }
 
-describe('5-step registration', () => {
-  it('needs both OTPs, an adult applicant and a selfie, and saves progress as a draft that is not a pending application', async () => {
+describe('short registration and E-KYC', () => {
+  it('registers with basic details only, opens the app and leaves E-KYC pending', async () => {
     const w = await world();
-    const phone = '9712345601', email = 'draft@test.local';
+    const phone = '9712345601';
     await request(server).post('/api/v1/service-provider/register/otp').send({ channel: 'mobile', value: phone }).expect(200);
     await request(server).post('/api/v1/service-provider/register/otp/verify').send({ channel: 'mobile', value: phone, code: '000000' }).expect(400);
-    const base = r => r.field('name', 'Ravi Kumar').field('fatherName', 'Mohan').field('gender', 'Male').field('phone', phone).field('email', email).field('password', 'password123');
-    await base(request(server).post('/api/v1/service-provider/register/start')).field('dob', '1990-01-01').field('phoneProof', '123.abc0000000').field('emailProof', '123.abc0000000').attach('selfie', PNG, { filename: 's.png', contentType: 'image/png' }).expect(400);
+    const body = { name: 'Ravi Kumar', dob: '1990-01-01', gender: 'Male', phone, cityId: String(w.city._id), district: 'Indore', pincode: '452001', categories: [String(w.categories[0]._id)], password: 'password123' };
+    await request(server).post('/api/v1/service-provider/register/start').send({ ...body, phoneProof: '123.abc0000000' }).expect(400);
+    const missing = await request(server).post('/api/v1/service-provider/register/start').send({ ...body, categories: [], phoneProof: 'x'.repeat(20) }).expect(400);
+    expect(missing.body.error.message).toMatch(/category/);
     await request(server).post('/api/v1/service-provider/register').send({}).expect(410);
 
-    const session = await startApplicant(server, {});
+    const session = await startApplicant(server, { city: w.city, categories: w.categories });
+    expect(session.user.providerAccess.eligible).toBe(false);
     const call = partnerApi(server, session.accessToken);
-    let mine = (await call('get', '').expect(200)).body.data;
-    expect(mine.application.state).toBe('DRAFT');
+    const mine = (await call('get', '').expect(200)).body.data;
+    expect(mine.application).toMatchObject({ state: 'DRAFT', step: 1, stateLabel: 'E-KYC pending' });
     expect(mine.application.applicationId).toMatch(/^NCC-APP-\d{4}-\d{6}$/);
-    expect(mine.application.documents.selfie.status).toBe('Submitted');
-    expect(mine.missing.map(m => m.step)).toEqual(expect.arrayContaining([2, 3, 4, 5]));
+    expect(mine.application.requestedCategories).toHaveLength(2);
+    expect(mine.application.profile.currentAddress).toMatchObject({ city: 'Indore', district: 'Indore District', pincode: '452001' });
+    expect(mine.application.documents.selfie.status).toBe('Not Submitted');
+    expect(mine.ekyc.status).toBe('Not started');
+    expect(mine.progress.map(p => [p.key, p.done])).toEqual([['registered', true], ['ekyc', false], ['assessment', false], ['certification', false], ['approval', false], ['kit', false], ['active', false]]);
+    // Profile, skill tests and the Academy are open; work is locked.
+    for (const path of ['/academy/courses', '/certifications']) expect((await request(server).get(`/api/v1/service-provider${path}`).set('Authorization', `Bearer ${session.accessToken}`)).status).not.toBe(409);
+    await request(server).get('/api/v1/service-provider/earnings/summary').set('Authorization', `Bearer ${session.accessToken}`).expect(409);
     await call('post', '/submit').expect(400);
-    // Signing in again picks up where the applicant stopped.
-    const again = await login('service_provider', session.phone);
-    expect(again.user.providerAccess.eligible).toBe(false);
-    expect((await partnerApi(server, again.accessToken)('get', '').expect(200)).body.data.application.step).toBe(2);
-
+    const app = await ProviderOnboarding.findOne({ serviceProvider: mine.provider.id });
+    expect(app.ekyc.requestCount).toBe(1);
+    expect(await Notification.countDocuments({ recipient: session.user.id, title: 'Complete your E-KYC' })).toBe(1);
     const summary = (await adminApi(server, w.admin.accessToken)('get', '/summary').expect(200)).body.data;
     expect(summary).toMatchObject({ pending: 0, incomplete: 1, active: 0 });
     await request(server).post('/api/v1/service-provider/register/otp').send({ channel: 'mobile', value: session.phone }).expect(409);
   });
 
+  it('lets an onboarding executive follow up and complete E-KYC for the partner, but not verify or approve', async () => {
+    const w = await world();
+    const admin = adminApi(server, w.admin.accessToken);
+    await request(server).post('/api/v1/super-admin/onboarding-executives').set('Authorization', `Bearer ${w.admin.accessToken}`).send({ name: 'Priya Onboarding', email: 'priya.exec@test.local', password: 'password123' }).expect(201);
+    await request(server).post('/api/v1/super-admin/onboarding-executives').set('Authorization', `Bearer ${w.asm.accessToken}`).send({ name: 'X', email: 'x@test.local', password: 'password123' }).expect(403);
+    const exec = await login('onboarding_executive', 'priya.exec@test.local');
+    const helper = adminApi(server, exec.accessToken);
+    const session = await startApplicant(server, { city: w.city, categories: w.categories, name: 'Gopal Das' });
+    const id = (await partnerApi(server, session.accessToken)('get', '').expect(200)).body.data.provider.id;
+
+    const assignees = (await helper('get', '/ekyc/assignees').expect(200)).body.data;
+    const me = assignees.find(a => a.role === 'onboarding_executive');
+    expect(me.label).toBe('Priya Onboarding · Onboarding Executive');
+    await admin('post', `/${id}/ekyc/assign`, { userId: me.id }).expect(200);
+    expect((await helper('get', '?status=incomplete&assignee=me').expect(200)).body.data.map(r => r.id)).toEqual([id]);
+    expect((await helper('get', '/summary').expect(200)).body.data.assignedToMe).toBe(1);
+    const next = new Date(Date.now() + 864e5).toISOString();
+    let profile = (await helper('post', `/${id}/ekyc/follow-ups`, { outcome: 'Call back later', note: 'At a job site', nextAt: next }).expect(200)).body.data;
+    expect(profile.ekyc).toMatchObject({ assignedName: 'Priya Onboarding', status: 'Not started' });
+    expect(profile.ekyc.followUps[0]).toMatchObject({ outcome: 'Call back later', byName: 'Priya Onboarding' });
+    await helper('post', `/${id}/ekyc/follow-ups`, { outcome: 'Something else' }).expect(400);
+    await helper('post', `/${id}/ekyc/request`, {}).expect(200);
+    expect((await ProviderOnboarding.findOne({ serviceProvider: id })).ekyc.requestCount).toBe(2);
+
+    // Assisted E-KYC: the executive fills the steps and uploads for the partner.
+    const base = `/api/v1/super-admin/service-partners/${id}/ekyc`, auth = ['Authorization', `Bearer ${exec.accessToken}`];
+    await request(server).post(`${base}/documents/selfie`).set(...auth).attach('photo', PNG, { filename: 's.png', contentType: 'image/png' }).expect(200);
+    await request(server).patch(`${base}/steps/2`).set(...auth).send({ currentAddress: { house: '4', street: 'Palasia', village: '', district: 'Indore', city: 'Indore', state: 'Madhya Pradesh', pincode: '452001', landmark: '' }, sameAsCurrent: true, cityId: String(w.city._id), addressProofType: 'Water bill' }).expect(200);
+    expect((await helper('get', `/${id}`).expect(200)).body.data.ekyc.status).toBe('In progress');
+    const app = await ProviderOnboarding.findOne({ serviceProvider: id });
+    expect(app.events.filter(e => e.action === 'ekyc.assisted').map(e => e.message)).toEqual(['Live selfie uploaded by Priya Onboarding on the partner\'s behalf', "Step 2 saved by Priya Onboarding on the partner's behalf"]);
+    expect(app.documents.selfie.history[0].byRole).toBe('onboarding_executive');
+    // Everything else stays with officers.
+    await helper('post', `/${id}/documents/selfie`, { action: 'verify', source: 'Compared with ID photo', authenticity: 'Genuine' }).expect(403);
+    await helper('post', `/${id}/decision`, { action: 'reject', reason: 'Not allowed' }).expect(403);
+    await request(server).get('/api/v1/super-admin/service-partners/export').set(...auth).expect(403);
+    await request(server).get('/api/v1/super-admin/service-providers').set(...auth).expect(403);
+    await request(server).patch(`/api/v1/super-admin/onboarding-executives/${me.id}`).set('Authorization', `Bearer ${w.admin.accessToken}`).send({ status: 'Suspended' }).expect(200);
+    expect((await request(server).get('/api/v1/super-admin/onboarding-executives').set('Authorization', `Bearer ${w.admin.accessToken}`).expect(200)).body.data[0]).toMatchObject({ status: 'Suspended', openPartners: 1 });
+  });
+
+  it('reminds on day 3 and day 7, then flags the partner for a call', async () => {
+    const w = await world();
+    const session = await startApplicant(server, { city: w.city, categories: w.categories });
+    const id = (await partnerApi(server, session.accessToken)('get', '').expect(200)).body.data.provider.id;
+    const day = 864e5, t0 = Date.now();
+    expect((await runEkycReminders(new Date(t0 + day))).sent).toBe(0);
+    await ProviderOnboarding.updateOne({ serviceProvider: id }, { 'ekyc.lastRequestAt': new Date(t0) });
+    expect(await runEkycReminders(new Date(t0 + 3 * day))).toEqual({ sent: 1, flagged: 0 });
+    expect((await runEkycReminders(new Date(t0 + 6 * day))).sent).toBe(0);
+    expect(await runEkycReminders(new Date(t0 + 7 * day))).toEqual({ sent: 1, flagged: 1 });
+    expect((await runEkycReminders(new Date(t0 + 30 * day))).sent).toBe(0);
+    const app = await ProviderOnboarding.findOne({ serviceProvider: id });
+    expect(app.ekyc).toMatchObject({ requestCount: 3, needsCall: true });
+    const due = (await adminApi(server, w.admin.accessToken)('get', '?followUp=due').expect(200)).body.data;
+    expect(due.map(r => [r.id, r.needsCall, r.ekycRequests])).toEqual([[id, true, 3]]);
+    expect((await adminApi(server, w.admin.accessToken)('get', '/summary').expect(200)).body.data.followUpsDue).toBe(1);
+  });
+
   it('rejects an applicant under 18 and a duplicate PAN', async () => {
     const w = await world();
-    await expect(startApplicant(server, { dob: '2012-01-01' })).rejects.toThrow();
+    await startApplicant(server, { city: w.city, categories: w.categories, dob: '2012-01-01', expect: 400 });
     const first = await applicant(w, { pan: 'AAAAA1111A' });
     expect(first.data.application.state).toBe('ASM_REVIEW');
-    const second = await startApplicant(server, {});
+    const second = await startApplicant(server, { city: w.city, categories: w.categories });
     await partnerApi(server, second.accessToken)('patch', '/steps/3', { aadhaarLast4: '1111', panNumber: 'AAAAA1111A', fieldRole: false }).expect(409);
   });
 

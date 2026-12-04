@@ -38,7 +38,7 @@ import { protectionActivationRouter } from './modules/warranty-amc-exchange/prot
 import { protectionVerificationRouter } from './modules/super-admin/protectionVerification.routes.js';
 import { City } from './modules/super-admin/city.model.js';
 import { serviceProviderRouter } from './modules/service-provider/serviceProvider.routes.js';
-import { partnerRegistrationRouter, partnerApplicationRouter, servicePartnersRouter } from './modules/provider-onboarding/partnerApplication.routes.js';
+import { partnerRegistrationRouter, partnerApplicationRouter, servicePartnersRouter, onboardingExecutivesRouter } from './modules/provider-onboarding/partnerApplication.routes.js';
 import { assistantRouter } from './modules/service-provider/assistant.routes.js';
 import { jobRouter } from './modules/service-provider/job.routes.js';
 import { claimRouter as serviceProviderClaimRouter } from './modules/service-provider/claim.routes.js';
@@ -219,6 +219,7 @@ export function createApp() {
   app.use('/api/v1/service-provider/kits', providerKitRouter);
   app.use('/api/v1/super-admin/provider-onboarding', adminOnboardingRouter);
   app.use('/api/v1/super-admin/service-partners', servicePartnersRouter);
+  app.use('/api/v1/super-admin/onboarding-executives', onboardingExecutivesRouter);
   app.use('/api/v1/super-admin/provider-kits', adminKitRouter);
   app.use('/api/v1/super-admin/provider-kit-orders', adminKitOrderRouter);
   app.use('/api/v1/provider-kit-payment-webhook', providerPaymentWebhookRouter);

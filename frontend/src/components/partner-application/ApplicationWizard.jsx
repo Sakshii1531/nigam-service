@@ -3,13 +3,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, LoaderCircle, Plus, Save, Send, ShieldCheck, Trash2 } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
-import { Field, Section, Stepper, DocumentCard, TagInput, Toggle, DocStatus, input, primary, ghost, yellow, GENDERS, LANGUAGES, ADDRESS_PROOFS, VEHICLE_CLASSES, QUALIFICATIONS } from './parts';
+import { Field, Section, Stepper, SelfieCapture, DocumentCard, TagInput, Toggle, DocStatus, input, primary, ghost, yellow, GENDERS, LANGUAGES, ADDRESS_PROOFS, VEHICLE_CLASSES, QUALIFICATIONS } from './parts';
 
 const BASE = '/service-provider/application';
 const day = v => (v ? new Date(v).toISOString().slice(0, 10) : '');
 const emptyAddress = { house: '', street: '', village: '', district: '', city: '', state: '', pincode: '', landmark: '' };
 const HINTS = {
-  selfie: 'Your live photo from step 1. Take a new one only if NCC asks.',
+  selfie: 'A live photo of your face. NCC compares it with your ID.',
   addressProof: 'A recent bill, rent agreement or other proof showing your current address.',
   aadhaar: 'Upload the masked Aadhaar (only the last 4 digits visible), front and back. Download it from the UIDAI website or mAadhaar app.',
   pan: 'A clear photo or PDF of your PAN card.',
@@ -41,11 +41,12 @@ function AddressFields({ value, onChange, prefix }) {
   return <div className="grid gap-3 sm:grid-cols-2">{fields.map(([k, label, req]) => <Field key={k} label={label} required={req}><input className={input} name={`${prefix}-${k}`} value={value[k]} inputMode={k === 'pincode' ? 'numeric' : undefined} maxLength={k === 'pincode' ? 6 : 150} onChange={e => set(k, k === 'pincode' ? e.target.value.replace(/\D/g, '') : e.target.value)} /></Field>)}</div>;
 }
 
-function ContactVerify({ channel, provider, verified, onVerified }) {
+function ContactVerify({ channel, provider, verified, onVerified, base, optional }) {
   const [sent, setSent] = useState(false), [code, setCode] = useState(''), [email, setEmail] = useState(provider.email || ''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  if (channel === 'email' && optional && !provider.email && !verified) return <EmailLater provider={provider} base={base} onVerified={onVerified} />;
   if (verified) return <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700"><CheckCircle2 size={14} />{channel === 'mobile' ? provider.phone : provider.email} · verified by OTP</p>;
-  async function send() { setBusy(true); setError(''); try { await apiRequest(`${BASE}/contact/send`, { method: 'POST', auth: true, body: { channel, ...(channel === 'email' ? { value: email } : {}) } }); setSent(true); } catch (e) { setError(e.message); } finally { setBusy(false); } }
-  async function check() { setBusy(true); setError(''); try { onVerified(await apiRequest(`${BASE}/contact/verify`, { method: 'POST', auth: true, body: { channel, code, ...(channel === 'email' ? { value: email } : {}) } })); } catch (e) { setError(e.message); } finally { setBusy(false); } }
+  async function send() { setBusy(true); setError(''); try { await apiRequest(`${base}/contact/send`, { method: 'POST', auth: true, body: { channel, ...(channel === 'email' ? { value: email } : {}) } }); setSent(true); } catch (e) { setError(e.message); } finally { setBusy(false); } }
+  async function check() { setBusy(true); setError(''); try { onVerified(await apiRequest(`${base}/contact/verify`, { method: 'POST', auth: true, body: { channel, code, ...(channel === 'email' ? { value: email } : {}) } })); } catch (e) { setError(e.message); } finally { setBusy(false); } }
   return <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3">
     <p className="text-xs font-semibold text-amber-900">{channel === 'mobile' ? `Verify your mobile number ${provider.phone}` : 'Verify your email address'}</p>
     <div className="flex flex-wrap gap-2">
@@ -64,7 +65,14 @@ const CONSENTS = [
   ['declaration', 'Applicant declaration', 'I declare that everything I have entered and uploaded is true and belongs to me. I understand that false information or forged documents will lead to rejection and may be reported.'],
 ];
 
-export default function ApplicationWizard({ data, onChange }) {
+/** Email is optional: a partner without one can add and verify it here, or skip it. */
+function EmailLater(props) {
+  const [open, setOpen] = useState(false);
+  if (!open) return <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">No email added (optional). <button type="button" className="font-bold text-[#0D47A1]" onClick={() => setOpen(true)}>Add an email</button></div>;
+  return <ContactVerify channel="email" provider={{ ...props.provider, email: '' }} verified={false} onVerified={props.onVerified} base={props.base} />;
+}
+
+export default function ApplicationWizard({ data, onChange, base = BASE, assisted = false }) {
   const a = data.application;
   const correction = a.state === 'CHANGES_REQUESTED';
   const firstProblem = useMemo(() => {
@@ -84,7 +92,7 @@ export default function ApplicationWizard({ data, onChange }) {
   const f = form[step];
   const set = (patch) => setForm(prev => ({ ...prev, [step]: { ...prev[step], ...patch } }));
   const docs = a.documents;
-  const upload = async (key, body) => onChange(await apiRequest(`${BASE}/documents/${key}`, { method: 'POST', auth: true, body }));
+  const upload = async (key, body) => onChange(await apiRequest(`${base}/documents/${key}`, { method: 'POST', auth: true, body }));
   const missingFor = n => data.missing.filter(m => m.step === n);
   const done = [1, 2, 3, 4, 5].filter(n => n < (a.step || 1) && !missingFor(n).length);
 
@@ -102,7 +110,7 @@ export default function ApplicationWizard({ data, onChange }) {
     setBusy(true); setError(''); setSaved('');
     try {
       if (step === 3 && !aadhaarConsent) throw new Error('Give your consent for Aadhaar verification');
-      const result = await apiRequest(`${BASE}/steps/${step}`, { method: 'PATCH', auth: true, body: payload() });
+      const result = await apiRequest(`${base}/steps/${step}`, { method: 'PATCH', auth: true, body: payload() });
       onChange(result);
       if (step === 4) setForm(prev => ({ ...prev, 4: { ...prev[4], bank: { ...prev[4].bank, accountNumber: '', confirm: '' } } }));
       if (next) setStep(Math.min(step + 1, 5)); else setSaved('Saved. You can sign in any time to continue from here.');
@@ -111,12 +119,12 @@ export default function ApplicationWizard({ data, onChange }) {
   }
   async function submit() {
     setBusy(true); setError('');
-    try { onChange(await apiRequest(`${BASE}/submit`, { method: 'POST', auth: true })); } catch (e) { setError(e.message); } finally { setBusy(false); }
+    try { onChange(await apiRequest(`${base}/submit`, { method: 'POST', auth: true })); } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
 
   return <div className="space-y-5">
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#0D47A1]">Partner application</p><p className="mt-1 text-xs text-slate-500">Application ID <strong className="text-slate-800">{a.applicationId}</strong></p></div><DocStatus status={a.stateLabel === 'Correction required' ? 'Re-upload Required' : 'Submitted'} /></div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#0D47A1]">{assisted ? `E-KYC for ${data.provider.name}` : 'E-KYC'}</p><p className="mt-1 text-xs text-slate-500">Application ID <strong className="text-slate-800">{a.applicationId}</strong></p></div><DocStatus status={a.stateLabel === 'Correction required' ? 'Re-upload Required' : 'Submitted'} /></div>
       <Stepper current={step} done={done} />
     </div>
     {correction && <div className="flex gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"><AlertTriangle className="mt-0.5 shrink-0" size={18} /><div><p className="font-bold">NCC asked you to correct your application</p>{a.decisionReason && <p className="mt-1 leading-6">{a.decisionReason}</p>}<p className="mt-1 text-xs">Make the changes, upload any document marked “Re-upload Required”, then submit again from step 5.</p></div></div>}
@@ -130,11 +138,12 @@ export default function ApplicationWizard({ data, onChange }) {
           <Field label="Gender" required><select className={input} value={f.gender} onChange={e => set({ gender: e.target.value })}><option value="">Select</option>{GENDERS.map(g => <option key={g}>{g}</option>)}</select></Field>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <ContactVerify channel="mobile" provider={data.provider} verified={Boolean(a.profile.mobileVerifiedAt)} onVerified={onChange} />
-          <ContactVerify channel="email" provider={data.provider} verified={Boolean(a.profile.emailVerifiedAt)} onVerified={onChange} />
+          <ContactVerify channel="mobile" provider={data.provider} verified={Boolean(a.profile.mobileVerifiedAt)} onVerified={onChange} base={base} />
+          <ContactVerify channel="email" provider={data.provider} verified={Boolean(a.profile.emailVerifiedAt)} onVerified={onChange} base={base} optional />
         </div>
       </Section>
-      <DocumentCard doc={docs.selfie} hint={HINTS.selfie} onUpload={upload} base={`${BASE}/documents`} />
+      {['Not Submitted', 'Re-upload Required', 'Rejected'].includes(docs.selfie.status) && <Section title="Live selfie" description={docs.selfie.partnerMessage || 'Take a clear photo of your face with the front camera.'}><SelfieCapture value={null} onChange={async file => { const body = new FormData(); body.append('photo', file); try { await upload('selfie', body); } catch (e) { setError(e.message); } }} /></Section>}
+      <DocumentCard doc={docs.selfie} hint={HINTS.selfie} onUpload={upload} base={`${base}/documents`} />
     </>}
 
     {step === 2 && <>
@@ -150,7 +159,7 @@ export default function ApplicationWizard({ data, onChange }) {
         </div>
         {cities && !cities.length && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-xs font-semibold text-amber-900">No service cities have been configured yet, so applications cannot be routed. Please try again later or contact NCC.</p>}
       </Section>
-      <DocumentCard doc={docs.addressProof} hint={HINTS.addressProof} onUpload={upload} base={`${BASE}/documents`} />
+      <DocumentCard doc={docs.addressProof} hint={HINTS.addressProof} onUpload={upload} base={`${base}/documents`} />
     </>}
 
     {step === 3 && <>
@@ -158,11 +167,11 @@ export default function ApplicationWizard({ data, onChange }) {
         <Field label="Last 4 digits of your Aadhaar" required hint="Do not enter the full number."><input className={`${input} sm:max-w-[10rem]`} inputMode="numeric" maxLength={4} value={f.aadhaarLast4} onChange={e => set({ aadhaarLast4: e.target.value.replace(/\D/g, '').slice(0, 4) })} /></Field>
         <Toggle checked={aadhaarConsent} onChange={setAadhaarConsent}>I consent to NCC verifying my Aadhaar using UIDAI Secure QR, Aadhaar Paperless Offline e-KYC or DigiLocker. I may be asked to share the QR, the e-KYC file and its share code, or a DigiLocker document.</Toggle>
       </Section>
-      <DocumentCard doc={docs.aadhaar} hint={HINTS.aadhaar} onUpload={upload} base={`${BASE}/documents`} />
+      <DocumentCard doc={docs.aadhaar} hint={HINTS.aadhaar} onUpload={upload} base={`${base}/documents`} />
       <Section title="PAN card">
         <Field label="PAN number" required><input className={`${input} uppercase sm:max-w-xs`} maxLength={10} value={f.panNumber} onChange={e => set({ panNumber: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} placeholder="ABCDE1234F" /></Field>
       </Section>
-      <DocumentCard doc={docs.pan} hint={HINTS.pan} onUpload={upload} base={`${BASE}/documents`} />
+      <DocumentCard doc={docs.pan} hint={HINTS.pan} onUpload={upload} base={`${base}/documents`} />
       <Section title="Driving licence" description="Partners who ride to customers' homes need a valid licence.">
         <div className="grid gap-2 sm:grid-cols-2">
           {[[true, 'I will travel to customers on my own vehicle'], [false, 'I will not drive (for example, I work at a service centre)']].map(([v, label]) => <label key={label} className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm ${f.fieldRole === v ? 'border-[#0D47A1] bg-blue-50/60' : 'border-slate-200'}`}><input type="radio" name="fieldRole" className="mt-0.5 accent-[#0D47A1]" checked={f.fieldRole === v} onChange={() => set({ fieldRole: v })} />{label}</label>)}
@@ -175,7 +184,7 @@ export default function ApplicationWizard({ data, onChange }) {
           <Field label="Issuing authority (RTO)" className="sm:col-span-2"><input className={input} value={f.licence.issuingAuthority} onChange={e => set({ licence: { ...f.licence, issuingAuthority: e.target.value } })} placeholder="e.g. RTO Indore" /></Field>
         </div> : <p className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-500">NCC will confirm that a licence is not needed for your work.</p>}
       </Section>
-      {(f.fieldRole || docs.drivingLicence.uploaded.length > 0) && <DocumentCard doc={{ ...docs.drivingLicence, required: f.fieldRole }} hint={HINTS.drivingLicence} onUpload={upload} base={`${BASE}/documents`} />}
+      {(f.fieldRole || docs.drivingLicence.uploaded.length > 0) && <DocumentCard doc={{ ...docs.drivingLicence, required: f.fieldRole }} hint={HINTS.drivingLicence} onUpload={upload} base={`${base}/documents`} />}
     </>}
 
     {step === 4 && <>
@@ -197,7 +206,7 @@ export default function ApplicationWizard({ data, onChange }) {
           <div className="flex flex-wrap gap-2">{LANGUAGES.map(l => { const on = f.languages.includes(l); return <button type="button" key={l} aria-pressed={on} onClick={() => set({ languages: on ? f.languages.filter(x => x !== l) : [...f.languages, l] })} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${on ? 'border-[#0D47A1] bg-[#0D47A1] text-white' : 'border-slate-200 bg-white text-slate-600'}`}>{l}</button>; })}</div>
         </fieldset>
       </Section>
-      <DocumentCard doc={docs.qualification} hint={HINTS.qualification} onUpload={upload} base={`${BASE}/documents`} />
+      <DocumentCard doc={docs.qualification} hint={HINTS.qualification} onUpload={upload} base={`${base}/documents`} />
       <Section title="Bank details" description="Your payouts go to this account. It must be in your own name.">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Account holder name" required><input className={input} value={f.bank.holderName} onChange={e => set({ bank: { ...f.bank, holderName: e.target.value } })} /></Field>
@@ -208,7 +217,7 @@ export default function ApplicationWizard({ data, onChange }) {
           <Field label="Confirm account number" required={!a.profile.bank?.accountMasked}><input className={input} inputMode="numeric" autoComplete="off" value={f.bank.confirm} onChange={e => set({ bank: { ...f.bank, confirm: e.target.value.replace(/\D/g, '') } })} onPaste={e => e.preventDefault()} /></Field>
         </div>
       </Section>
-      <DocumentCard doc={docs.bankProof} hint={HINTS.bankProof} onUpload={upload} base={`${BASE}/documents`} />
+      <DocumentCard doc={docs.bankProof} hint={HINTS.bankProof} onUpload={upload} base={`${base}/documents`} />
       <Section title="Emergency contact and references">
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Emergency contact name" required><input className={input} value={f.emergencyContact.name} onChange={e => set({ emergencyContact: { ...f.emergencyContact, name: e.target.value } })} /></Field>
@@ -246,7 +255,7 @@ export default function ApplicationWizard({ data, onChange }) {
         {step < 5 ? <button type="button" className={primary} disabled={busy} onClick={() => save(true)}>{busy ? <LoaderCircle size={16} className="animate-spin" /> : null}Save &amp; next<ArrowRight size={15} /></button>
           : <>
             <button type="button" className={ghost} disabled={busy} onClick={() => save(false)}><ShieldCheck size={15} />Save consent</button>
-            <button type="button" className={yellow} disabled={busy || !Object.values(f.consents).every(Boolean)} onClick={async () => { if (await save(false)) await submit(); }}>{busy ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={16} />}{correction ? 'Submit corrections' : 'Submit for verification'}</button>
+            <button type="button" className={yellow} disabled={busy || !Object.values(f.consents).every(Boolean)} onClick={async () => { if (await save(false)) await submit(); }}>{busy ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={16} />}{correction ? 'Submit corrections' : assisted ? 'Submit E-KYC for the partner' : 'Submit E-KYC'}</button>
           </>}
       </div>
     </div>

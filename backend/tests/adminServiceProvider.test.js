@@ -442,7 +442,7 @@ describe('public serviceProvider application (/service-provider/register)', () =
       .attach('aadharFront', Buffer.from('%PDF-front'), { filename: 'front.pdf', contentType: 'application/pdf' })
       .attach('aadharBack', Buffer.from('%PDF-back'), { filename: 'back.pdf', contentType: 'application/pdf' })
       .expect(410);
-    expect(res.body.error.message).toMatch(/5-step/);
+    expect(res.body.error.message).toMatch(/Registration has moved/);
     expect(await User.countDocuments({ phone: '9811100011' })).toBe(0);
   });
 });

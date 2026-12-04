@@ -144,11 +144,14 @@ const BrandUserRoleManagement = lazy(() => import("./pages/brand-admin/UserRoleM
 const BrandTeamsDepartments = lazy(() => import("./pages/brand-admin/TeamsDepartments"));
 const BrandRegisterComplaint = lazy(() => import("./pages/brand-admin/RegisterComplaint"));
 const ServiceProviderApply = lazy(() => import("./pages/service-provider/Apply"));
+const ServiceProviderEkyc = lazy(() => import("./pages/service-provider/Ekyc"));
 const SuperAdminLogin = lazy(() => import("./pages/super-admin/Login"));
 const SuperAdminDashboard = lazy(() => import("./pages/super-admin/Dashboard"));
 const SuperAdminUsers = lazy(() => import("./pages/super-admin/Users"));
 const SuperAdminServicePartners = lazy(() => import("./pages/super-admin/ServicePartners"));
 const SuperAdminPartnerProfile = lazy(() => import("./pages/super-admin/PartnerProfile"));
+const SuperAdminAssistedEkyc = lazy(() => import("./pages/super-admin/AssistedEkyc"));
+const SuperAdminOnboardingExecutives = lazy(() => import("./pages/super-admin/OnboardingExecutives"));
 const SuperAdminCityChangeRequests = lazy(() => import("./pages/super-admin/CityChangeRequests"));
 const SuperAdminBrands = lazy(() => import("./pages/super-admin/Brands"));
 const SuperAdminBrandAdministrators = lazy(() => import("./pages/super-admin/BrandAdministrators"));
@@ -366,7 +369,16 @@ const ScrollToTop = () => {
     // 1. SUPER ADMIN PANEL — shared by super_admin (full access) and asm
     // (role-scoped to their own zone's service providers).
     if (pathname.startsWith("/super-admin")) {
-      if (user && (user.role === "super_admin" || user.role === "asm")) {
+      if (user && user.role === "onboarding_executive") {
+        // Onboarding executives work only in Service Partner Management (E-KYC follow-up).
+        const executiveHome = "/super-admin/service-partners?tab=incomplete&assignee=me";
+        if (user.mustChangePassword) {
+          if (pathname !== "/super-admin/change-password") { navigate("/super-admin/change-password", { replace: true }); return; }
+        } else if (superAdminAuthPages.includes(pathname) || pathname === "/super-admin/change-password" || !["/super-admin/service-partners", "/super-admin/profile", "/super-admin/notifications"].some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+          navigate(executiveHome, { replace: true });
+          return;
+        }
+      } else if (user && (user.role === "super_admin" || user.role === "asm")) {
         if (user.role === "asm") {
           // A temporary credential (super-admin console) must be replaced
           // before anything else — enforced here too, not just VerifyOtp's
@@ -382,7 +394,7 @@ const ScrollToTop = () => {
           ) {
             navigate("/super-admin/zone-dashboard", { replace: true });
             return;
-          } else if (!asmAllowedPaths.includes(pathname)) {
+          } else if (!asmAllowedPaths.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
             navigate("/super-admin/zone-dashboard", { replace: true });
             return;
           }
@@ -419,7 +431,8 @@ const ScrollToTop = () => {
     // 3. SERVICE_PROVIDER PORTAL
     else if (pathname.startsWith("/service-provider")) {
       if (user && user.role === "service_provider") {
-        const onboardingPaths = ["/service-provider/onboarding", "/service-provider/kits", "/service-provider/profile", "/service-provider/growth", "/service-provider/personal-info", "/service-provider/help-support", "/service-provider/notifications", "/service-provider/verification"];
+        // Before activation a partner can use their profile, E-KYC, skill tests and the Academy.
+        const onboardingPaths = ["/service-provider/onboarding", "/service-provider/ekyc", "/service-provider/skills-certifications", "/service-provider/assessments", "/service-provider/certificates", "/service-provider/academy", "/service-provider/kits", "/service-provider/profile", "/service-provider/growth", "/service-provider/personal-info", "/service-provider/help-support", "/service-provider/notifications", "/service-provider/verification"];
         if (user.providerAccess?.eligible === false && !onboardingPaths.some(path => pathname === path || pathname.startsWith(`${path}/`))) {
           navigate("/service-provider/onboarding", { replace: true });
           return;
@@ -1138,10 +1151,13 @@ function App() {
                             element={<BrandTeamsDepartments />}
                           />
                           <Route path="/service-provider/onboarding" element={<ProviderOnboardingPage />} />
+                          <Route path="/service-provider/ekyc" element={<ServiceProviderEkyc />} />
                           <Route path="/service-provider/kits" element={<ProviderKitShop />} />
                           <Route path="/super-admin/provider-onboarding" element={<LegacyPartnerRedirect />} />
                           <Route path="/super-admin/service-partners" element={<SuperAdminServicePartners />} />
                           <Route path="/super-admin/service-partners/:id" element={<SuperAdminPartnerProfile />} />
+                          <Route path="/super-admin/service-partners/:id/ekyc" element={<SuperAdminAssistedEkyc />} />
+                          <Route path="/super-admin/onboarding-executives" element={<SuperAdminOnboardingExecutives />} />
                           <Route path="/super-admin/provider-kits" element={<AdminProviderKits />} />
                           <Route path="/super-admin/provider-kit-orders" element={<AdminProviderKitOrders />} />
                           <Route

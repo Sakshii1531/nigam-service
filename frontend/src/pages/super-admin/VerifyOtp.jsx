@@ -24,6 +24,8 @@ const VerifyOtp = () => {
     // but the check is generic rather than asm-specific.
     if (user?.mustChangePassword) {
       navigate('/super-admin/change-password');
+    } else if (user?.role === 'onboarding_executive') {
+      navigate('/super-admin/service-partners?tab=incomplete&assignee=me');
     } else if (user?.role === 'asm') {
       // An ASM's role-scoped home — the platform-wide analytics dashboard
       // isn't meaningful (or appropriate) for a single-zone account.

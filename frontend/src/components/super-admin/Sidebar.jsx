@@ -18,6 +18,7 @@ import {
   Truck,
   AlertTriangle,
   Headphones,
+  UserCog,
   Bell,
   Lock,
   Settings,
@@ -100,6 +101,8 @@ const Sidebar = () => {
           setBadgeCounts((prev) => ({
             ...prev,
             pendingServiceProviders: providers?.pending || 0,
+            ekycFollowUps: providers?.followUpsDue || 0,
+            assignedToMe: providers?.assignedToMe || 0,
             pendingCityChanges: cityChanges?.meta?.total || 0,
             warrantyNoPartner: warrantyNoPartner?.meta?.total || 0,
           }));
@@ -167,6 +170,7 @@ const Sidebar = () => {
     { type: "link", label: "Active Partners", path: "/super-admin/service-partners?tab=active", icon: <UserCheck size={18} /> },
     { type: "link", label: "Inactive Partners", path: "/super-admin/service-partners?tab=inactive", icon: <UserX size={18} /> },
     { type: "link", label: "Rejected Applications", path: "/super-admin/service-partners?tab=rejected", icon: <XCircle size={18} /> },
+    { type: "link", label: "E-KYC Pending & Follow-ups", path: "/super-admin/service-partners?tab=incomplete", icon: <Headphones size={18} />, badgeKey: "ekycFollowUps" },
     { type: "link", label: "City Change Requests", path: "/super-admin/city-change-requests", icon: <RefreshCw size={18} />, badgeKey: "pendingCityChanges" },
     { type: "header", label: "ACCOUNT" },
     { type: "link", label: "My Profile", path: "/super-admin/profile", icon: <User size={18} /> },
@@ -191,6 +195,8 @@ const Sidebar = () => {
     { type: "link", label: "Active Partners", path: "/super-admin/service-partners?tab=active", icon: <UserCheck size={18} /> },
     { type: "link", label: "Inactive Partners", path: "/super-admin/service-partners?tab=inactive", icon: <UserX size={18} /> },
     { type: "link", label: "Rejected Applications", path: "/super-admin/service-partners?tab=rejected", icon: <XCircle size={18} /> },
+    { type: "link", label: "E-KYC Pending & Follow-ups", path: "/super-admin/service-partners?tab=incomplete", icon: <Headphones size={18} />, badgeKey: "ekycFollowUps" },
+    { type: "link", label: "Onboarding Executives", path: "/super-admin/onboarding-executives", icon: <UserCog size={18} /> },
     { type: "link", label: "City Change Requests", path: "/super-admin/city-change-requests", icon: <RefreshCw size={18} />, badgeKey: "pendingCityChanges" },
     { type: "link", label: "ASM Management", path: "/super-admin/asm", icon: <Users size={18} /> },
     { type: "link", label: "Partner Growth & Welfare", path: "/super-admin/partner-growth", icon: <Award size={18} /> },
@@ -265,7 +271,16 @@ const Sidebar = () => {
     { type: "link", label: "Settings", path: "/super-admin/settings", icon: <Settings size={18} /> },
   ];
 
-  const menuSections = isAsm ? asmMenuSections : fullMenuSections;
+  // Onboarding executives: registered partners and E-KYC follow-up only.
+  const executiveMenuSections = [
+    { type: "header", label: "E-KYC ONBOARDING" },
+    { type: "link", label: "My Partners", path: "/super-admin/service-partners?tab=incomplete&assignee=me", icon: <Headphones size={18} />, badgeKey: "assignedToMe" },
+    { type: "link", label: "Follow-ups Due", path: "/super-admin/service-partners?tab=incomplete&followUp=due", icon: <Clock size={18} />, badgeKey: "ekycFollowUps" },
+    { type: "link", label: "All E-KYC Pending", path: "/super-admin/service-partners?tab=incomplete", icon: <Users size={18} /> },
+    { type: "header", label: "ACCOUNT" },
+    { type: "link", label: "My Profile", path: "/super-admin/profile", icon: <User size={18} /> },
+  ];
+  const menuSections = user?.role === "onboarding_executive" ? executiveMenuSections : isAsm ? asmMenuSections : fullMenuSections;
 
   // Filter sections by search query. Previously this dropped every header,
   // so a search for e.g. "banner" showed two identically-labeled "Banner

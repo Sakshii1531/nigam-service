@@ -23,10 +23,13 @@ import { env } from '../../config/env.js';
 import { storePrivateKyc, removePrivateKyc, privateKycLink } from './kycStorage.js';
 import { eligibilityFor, resolveRequestedCategories } from './eligibility.service.js';
 import { notifyJourney, scopedProvider } from './onboarding.service.js';
+import { sendSms } from '../notifications/providers/sms.provider.js';
+import { emit as emitNotification } from '../notifications/notification.service.js';
+import { SkillAssessment } from '../service-provider/skillAssessment.model.js';
 import {
   DOCUMENTS, VERIFICATION_SOURCES, AADHAAR_METHODS, STATE_LABELS, REVIEW_STATES, EDITABLE_STATES, REJECTED_STATES,
   partnerStatusOf, nameMatch, dobMatch, ageOn, missingForSubmit, approvalChecks, licenceRequired, licenceExpired,
-  kycStatus, skillStatus, encryptAccount, decryptAccount, accountHash, maskAccount,
+  kycStatus, skillStatus, encryptAccount, decryptAccount, accountHash, maskAccount, hasCertification, ekycStatus,
 } from './partnerApplication.js';
 
 const ROLE = ROLES.SERVICE_PROVIDER;
@@ -89,39 +92,47 @@ export async function confirmOwnContact(provider, actor, { channel, value, code 
   return getOwnApplication(provider._id);
 }
 
-// ── Step 1: create the account ──────────────────────────────────────────────
-export async function startApplication(input, selfie) {
-  const phone = contactOf('mobile', input.phone), email = contactOf('email', input.email);
+// ── Registration: basic details only, then straight into the app ──────────
+// Documents and verification are E-KYC, done later by the partner or with an
+// NCC onboarding executive's help. Only the mobile number is checked by OTP here.
+export async function startApplication(input) {
+  const phone = contactOf('mobile', input.phone), email = input.email ? contactOf('email', input.email) : undefined;
   checkProof(phone, input.phoneProof, 'mobile number');
-  checkProof(email, input.emailProof, 'email address');
   if (ageOn(input.dob) < 18) throw new ApiError(400, 'You must be 18 or older to register');
-  if (!selfie) throw new ApiError(400, 'Take a live selfie to continue');
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(selfie.mimetype)) throw new ApiError(400, 'The selfie must be a photo');
   await assertContactFree('mobile', phone);
-  await assertContactFree('email', email);
-  const ref = await storePrivateKyc(selfie, { label: 'Selfie' });
+  if (email) await assertContactFree('email', email);
+  const city = await City.findOne({ _id: input.cityId, status: 'Active' });
+  if (!city) throw new ApiError(400, 'Choose an active city');
+  const categories = await resolveRequestedCategories(input.categories);
   const applicationId = await generateHumanId(ID_PREFIXES.APPLICATION);
   const passwordHash = await hashPassword(input.password);
   const now = new Date();
-  let user;
+  let user, provider;
   try {
-    user = await runInTransaction(async session => {
-      const [created] = await User.create([{ role: ROLE, name: input.name, phone, email, passwordHash, status: 'Active' }], { session });
-      const [provider] = await ServiceProvider.create([{ user: created._id, name: input.name, phone, email, city: null, specs: [], approvedCategoryIds: [], onboardingPolicyVersion: 1, status: 'Pending', availability: 'Offline' }], { session });
+    ({ user, provider } = await runInTransaction(async session => {
+      const [created] = await User.create([{ role: ROLE, name: input.name, phone, ...(email ? { email } : {}), passwordHash, status: 'Active' }], { session });
+      const [sp] = await ServiceProvider.create([{ user: created._id, name: input.name, phone, ...(email ? { email } : {}), city: city._id, serviceCityName: city.name, serviceStateName: city.state || input.state || '', specs: [], approvedCategoryIds: [], onboardingPolicyVersion: 1, status: 'Pending', availability: 'Offline' }], { session });
       await ProviderOnboarding.create([{
-        serviceProvider: provider._id, state: 'DRAFT', applicationId, step: 2,
-        profile: { fatherName: input.fatherName, dob: input.dob, gender: input.gender, mobileVerifiedAt: now, emailVerifiedAt: now },
-        documents: { selfie: { status: 'Submitted', files: [{ side: 'photo', ref, contentType: selfie.mimetype }], history: [{ status: 'Submitted', note: 'Live selfie taken during registration', byRole: ROLE, at: now }] } },
-        events: [{ action: 'application.started', actor: created._id, actorRole: ROLE, message: 'Registration started. Mobile and email verified by OTP.' }],
+        serviceProvider: sp._id, state: 'DRAFT', applicationId, step: 1,
+        requestedCategories: categories.map(c => c._id),
+        profile: { fatherName: input.fatherName || undefined, dob: input.dob, gender: input.gender, mobileVerifiedAt: now, currentAddress: { city: city.name, district: input.district, state: city.state || input.state || '', pincode: input.pincode }, productSkills: input.skills || [] },
+        ekyc: { requestCount: 1, lastRequestAt: now, requests: [{ at: now, channel: 'auto', message: 'Sent automatically after registration' }] },
+        events: [{ action: 'application.started', actor: created._id, actorRole: ROLE, message: 'Registered. Mobile verified by OTP. E-KYC requested.' }],
       }], { session });
-      return created;
-    }, { required: true });
+      return { user: created, provider: sp };
+    }, { required: true }));
   } catch (err) {
-    await removePrivateKyc(ref).catch(() => {});
     if (err?.code === 11000) throw new ApiError(409, 'A partner account already uses this mobile number or email');
     throw err;
   }
+  await sendEkycRequest(provider, 'Welcome to NCC! Complete your E-KYC to start receiving jobs.');
   return issueSession(user);
+}
+
+// The request a partner receives: in the app, as a push, and by SMS.
+async function sendEkycRequest(provider, message) {
+  await notifyJourney(provider, 'Complete your E-KYC', message);
+  await sendSms({ to: provider.phone, body: `Nigam Care: ${message} Open the NCC Partner app and tap Complete E-KYC.` }).catch(err => console.warn('[ekyc] SMS failed:', err.message));
 }
 
 // ── Steps 2–5 and documents (the applicant) ─────────────────────────────────
@@ -322,7 +333,27 @@ export async function getOwnApplication(providerId) {
     editable,
     eligibility,
     canBuyKits: eligibility.legacy || app.state === 'APPROVED',
+    ekyc: { status: ekycStatus(app, provider), assignedName: app.ekyc?.assignedName || null },
+    progress: await progressOf(provider, app, eligibility),
   };
+}
+
+/** Registered → E-KYC → Skill assessment → Certification → Final approval → Kit order → Active. */
+async function progressOf(provider, app, eligibility) {
+  const [passed, kitPaid] = await Promise.all([
+    SkillAssessment.exists({ provider: provider._id, status: { $in: ['Pending Approval', 'Approved'] } }),
+    ProviderKitOrder.exists({ serviceProvider: provider._id, paymentStatus: 'Paid', 'items.qualifiesForOnboarding': true }),
+  ]);
+  const ekyc = ekycStatus(app, provider);
+  return [
+    { key: 'registered', label: 'Registered', done: true },
+    { key: 'ekyc', label: 'E-KYC', done: ekyc === 'Verified', status: ekyc },
+    { key: 'assessment', label: 'Skill assessment', done: Boolean(passed) },
+    { key: 'certification', label: 'Certification', done: hasCertification(provider) },
+    { key: 'approval', label: 'Final approval', done: app.state === 'APPROVED' },
+    { key: 'kit', label: 'Kit order', done: Boolean(kitPaid) || eligibility.eligible },
+    { key: 'active', label: 'Active', done: eligibility.eligible },
+  ];
 }
 
 export async function ownDocumentLink(providerId, key, side) {
@@ -386,8 +417,13 @@ export async function adminProfile(id, actor) {
       checks: { personal: app.checks?.personal || { status: 'Pending' }, address: app.checks?.address || { status: 'Pending' } },
       events: app.events || [],
     },
-    checks: approvalChecks(app),
+    checks: approvalChecks(app, { certified: hasCertification(provider), hasEmail: Boolean(provider.email) }),
     missing: missingForSubmit(app, provider),
+    ekyc: {
+      status: ekycStatus(app, provider), requestCount: app.ekyc?.requestCount || 0, lastRequestAt: app.ekyc?.lastRequestAt, requests: app.ekyc?.requests || [],
+      assignedTo: app.ekyc?.assignedTo ? String(app.ekyc.assignedTo) : null, assignedName: app.ekyc?.assignedName || null, assignedAt: app.ekyc?.assignedAt,
+      followUps: app.ekyc?.followUps || [], nextFollowUpAt: app.ekyc?.nextFollowUpAt || null, needsCall: Boolean(app.ekyc?.needsCall),
+    },
     duplicates: await duplicatesFor(app),
     aadhaarMethods: AADHAAR_METHODS,
   };
@@ -541,14 +577,14 @@ export async function decideApplication(id, actor, input) {
       app.state = 'CHANGES_REQUESTED';
     } else if (action === 'recommend') {
       if (!['ASM_REVIEW', 'INTERVIEW_SCHEDULED'].includes(app.state)) throw new ApiError(409, 'This application is not pending verification');
-      const open = approvalChecks(app).filter(c => !c.done);
+      const open = approvalChecks(app, { certified: hasCertification(provider), hasEmail: Boolean(provider.email) }).filter(c => !c.done);
       if (open.length) throw new ApiError(409, `Finish these checks first: ${open.map(c => c.label).join(', ')}`, { open });
       app.state = 'SUPER_ADMIN_REVIEW'; app.recommendedBy = actor.id; app.recommendedAt = new Date();
     } else if (action === 'approve') {
       // Only a Super Admin is an authorised approving officer.
       if (actor.role !== 'super_admin') throw new ApiError(403, 'Only a Super Admin can give final approval');
       if (!REVIEW_STATES.includes(app.state)) throw new ApiError(409, 'This application is not waiting for approval');
-      const open = approvalChecks(app).filter(c => !c.done);
+      const open = approvalChecks(app, { certified: hasCertification(provider), hasEmail: Boolean(provider.email) }).filter(c => !c.done);
       if (open.length) throw new ApiError(409, `Final approval is blocked until these checks are complete: ${open.map(c => c.label).join(', ')}`, { open });
       const allowed = app.approvedCategories.map(String);
       const chosen = input.approvedCategories?.length ? input.approvedCategories : allowed;
@@ -628,6 +664,10 @@ async function buildPipeline(actor, f = {}) {
     const cat = await Category.findById(f.category).select('key');
     post.push({ $or: [{ 'app.requestedCategories': new mongoose.Types.ObjectId(f.category) }, { approvedCategoryIds: new mongoose.Types.ObjectId(f.category) }, ...(cat ? [{ specs: cat.key }] : [])] });
   }
+  if (f.assignee === 'me') post.push({ 'app.ekyc.assignedTo': new mongoose.Types.ObjectId(actor.id) });
+  else if (f.assignee === 'none') post.push({ 'app.ekyc.assignedTo': null });
+  else if (f.assignee && mongoose.isValidObjectId(f.assignee)) post.push({ 'app.ekyc.assignedTo': new mongoose.Types.ObjectId(f.assignee) });
+  if (f.followUp === 'due') post.push({ $or: [{ 'app.ekyc.nextFollowUpAt': { $lte: endOfToday() } }, { 'app.ekyc.needsCall': true }], 'app.state': { $in: ['DRAFT', 'CHANGES_REQUESTED'] } });
   if (f.stage) post.push({ 'app.state': { $in: Object.keys(STATE_LABELS).filter(s => STATE_LABELS[s] === f.stage) } });
   if (f.from || f.to) post.push({ registeredAt: { ...(f.from ? { $gte: new Date(`${f.from}T00:00:00+05:30`) } : {}), ...(f.to ? { $lte: new Date(`${f.to}T23:59:59.999+05:30`) } : {}) } });
   return [
@@ -664,6 +704,8 @@ async function rowsFor(docs) {
       approvalDate: app?.finalAt || (app ? null : d.joinedAt) || null,
       remarks: app?.decisionReason || '',
       rating: d.rating || 0, completedJobs: d.completedJobsCount || 0,
+      ekycStatus: app ? ekycStatus(app, d) : 'Not required', ekycAssignedTo: app?.ekyc?.assignedName || null, ekycRequests: app?.ekyc?.requestCount || 0,
+      nextFollowUpAt: app?.ekyc?.nextFollowUpAt || null, needsCall: Boolean(app?.ekyc?.needsCall), certified: hasCertification(d),
     };
   });
 }
@@ -680,7 +722,9 @@ export async function partnerSummary(actor) {
   const counts = await ServiceProvider.aggregate([...await buildPipeline(actor, {}), { $group: { _id: '$partnerStatus', n: { $sum: 1 } } }]);
   const by = Object.fromEntries(counts.map(c => [c._id, c.n]));
   const awaitingApproval = actor.role === 'super_admin' ? await ProviderOnboarding.countDocuments({ state: 'SUPER_ADMIN_REVIEW' }) : 0;
-  return { total: counts.reduce((s, c) => s + c.n, 0), active: by.Active || 0, pending: by.Pending || 0, inactive: by.Inactive || 0, rejected: by.Rejected || 0, incomplete: by.Incomplete || 0, awaitingApproval };
+  const [due] = await ServiceProvider.aggregate([...await buildPipeline(actor, { followUp: 'due' }), { $count: 'n' }]);
+  const [mine] = actor.role === 'onboarding_executive' ? await ServiceProvider.aggregate([...await buildPipeline(actor, { assignee: 'me', status: 'incomplete' }), { $count: 'n' }]) : [];
+  return { total: counts.reduce((s, c) => s + c.n, 0), active: by.Active || 0, pending: by.Pending || 0, inactive: by.Inactive || 0, rejected: by.Rejected || 0, incomplete: by.Incomplete || 0, awaitingApproval, followUpsDue: due?.n || 0, assignedToMe: mine?.n || 0 };
 }
 
 export const EXPORT_COLUMNS = [
@@ -688,8 +732,9 @@ export const EXPORT_COLUMNS = [
   ['City', r => r.city || ''], ['District', r => r.district], ['State', r => r.state || ''], ['PIN Code', r => r.pincode], ['Service Categories', r => r.categories.join(', ')],
   ['Assigned ASM', r => r.asm?.name || 'Super Admin queue'], ['Registration Date', r => fmtDate(r.registeredAt)], ['KYC Status', r => r.kycStatus], ['Aadhaar Verification Status', r => r.aadhaarStatus],
   ['PAN Verification Status', r => r.panStatus], ['Driving Licence Status', r => r.licenceStatus], ['Skill Verification Status', r => r.skillStatus], ['Bank Verification Status', r => r.bankStatus],
-  ['Partner Status', r => (r.partnerStatus === 'Incomplete' ? 'Registration incomplete' : r.partnerStatus)], ['Approval Date', r => fmtDate(r.approvalDate)], ['Remarks', r => r.remarks],
+  ['Partner Status', r => (r.partnerStatus === 'Incomplete' ? 'E-KYC pending' : r.partnerStatus)], ['Approval Date', r => fmtDate(r.approvalDate)], ['Remarks', r => r.remarks],
 ];
+function endOfToday() { const d = new Date(Date.now() + 5.5 * 36e5); d.setUTCHours(23, 59, 59, 999); return new Date(d.getTime() - 5.5 * 36e5); }
 function fmtDate(v) { return v ? new Date(v).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }).replace(/\//g, '-') : ''; }
 // A cell starting with = + - @ would run as a formula when the file is opened.
 const safeCell = v => (/^[=+\-@\t\r]/.test(String(v)) ? `'${v}` : String(v ?? ''));
@@ -766,4 +811,133 @@ export async function sweepExpiredLicences(now = new Date()) {
     }
   }
   return { expired: expired.length };
+}
+
+// ── E-KYC follow-up (Super Admin, ASM, Onboarding Executive) ───────────────
+const EKYC_OPEN = ['DRAFT', 'CHANGES_REQUESTED'];
+export const FOLLOW_UP_OUTCOMES = ['Called – will complete E-KYC', 'Called – no answer', 'Call back later', 'Helped complete E-KYC', 'Documents not available yet', 'Not interested', 'Wrong number', 'Other'];
+
+/** Asks one or more partners to complete E-KYC. Partners who already finished it are skipped. */
+export async function requestEkyc(ids, actor, message) {
+  const byName = await officerName(actor);
+  const text = message?.trim() || 'Please complete your E-KYC in the NCC Partner app so we can verify you and start sending jobs.';
+  const sent = [], skipped = [];
+  for (const id of ids) {
+    const { provider, app } = await scopedRecords(id, actor).catch(() => ({}));
+    if (!provider || !app || !EKYC_OPEN.includes(app.state)) { skipped.push(id); continue; }
+    const now = new Date();
+    await ProviderOnboarding.updateOne({ _id: app._id }, {
+      $inc: { 'ekyc.requestCount': 1 }, $set: { 'ekyc.lastRequestAt': now },
+      $push: { 'ekyc.requests': { at: now, channel: 'manual', by: actor.id, byName, message: text }, events: { action: 'ekyc.requested', actor: actor.id, actorRole: actor.role, actorName: byName, at: now, message: 'E-KYC request sent' } },
+    });
+    await sendEkycRequest(provider, text);
+    sent.push(id);
+  }
+  await logAudit({ user: actor.id, action: `Sent E-KYC request to ${sent.length} partner(s)`, type: 'User', entityType: 'EkycRequest', meta: { sent: sent.length, skipped: skipped.length } });
+  return { sent: sent.length, skipped: skipped.length };
+}
+
+/** Staff who can be given a partner to help: onboarding executives, ASMs and Super Admins. */
+export async function ekycAssignees() {
+  const users = await User.find({ role: { $in: ['onboarding_executive', 'asm', 'super_admin'] }, status: 'Active' }).select('name role email').sort({ role: 1, name: 1 }).lean();
+  const asms = await ASM.find({ user: { $in: users.filter(u => u.role === 'asm').map(u => u._id) } }).populate('city', 'name').lean();
+  const area = new Map(asms.map(a => [String(a.user), a.city?.name]));
+  const roleName = { onboarding_executive: 'Onboarding Executive', asm: 'ASM', super_admin: 'Super Admin' };
+  return users.map(u => ({ id: String(u._id), name: u.name || u.email, role: u.role, label: `${u.name || u.email} · ${roleName[u.role]}${area.get(String(u._id)) ? ` (${area.get(String(u._id))})` : ''}` }));
+}
+
+export async function assignEkyc(id, actor, userId) {
+  const byName = await officerName(actor);
+  let assignee = null;
+  if (userId) {
+    assignee = await User.findOne({ _id: userId, role: { $in: ['onboarding_executive', 'asm', 'super_admin'] }, status: 'Active' }).select('name email role');
+    if (!assignee) throw new ApiError(400, 'Choose an active onboarding executive, ASM or Super Admin');
+  }
+  const { provider, app } = await scopedRecords(id, actor);
+  if (!app) throw new ApiError(404, 'Application not found');
+  app.ekyc.assignedTo = assignee?._id || undefined; app.ekyc.assignedName = assignee ? assignee.name || assignee.email : undefined; app.ekyc.assignedAt = assignee ? new Date() : undefined;
+  app.events.push({ action: 'ekyc.assigned', actor: actor.id, actorRole: actor.role, actorName: byName, message: assignee ? `Assigned to ${app.ekyc.assignedName} for E-KYC help` : 'E-KYC helper removed' });
+  await app.save();
+  if (assignee && String(assignee._id) !== String(actor.id)) {
+    await emitNotification('provider.onboarding', { user: String(assignee._id), title: 'Partner assigned to you', message: `Help ${provider.name} (${provider.phone}) complete E-KYC.`, route: `/super-admin/service-partners/${provider.id}` }).catch(() => {});
+  }
+  return adminProfile(id, actor);
+}
+
+export async function addFollowUp(id, actor, { outcome, note, nextAt }) {
+  if (!FOLLOW_UP_OUTCOMES.includes(outcome)) throw new ApiError(400, 'Choose what happened');
+  const byName = await officerName(actor);
+  const { app } = await scopedRecords(id, actor);
+  if (!app) throw new ApiError(404, 'Application not found');
+  const now = new Date();
+  app.ekyc.followUps.push({ at: now, by: actor.id, byName, outcome, note, nextAt });
+  app.ekyc.nextFollowUpAt = nextAt || undefined;
+  app.ekyc.needsCall = false;
+  if (!app.ekyc.assignedTo && actor.role !== 'super_admin') { app.ekyc.assignedTo = actor.id; app.ekyc.assignedName = byName; app.ekyc.assignedAt = now; }
+  app.events.push({ action: 'ekyc.follow_up', actor: actor.id, actorRole: actor.role, actorName: byName, message: `${outcome}${note ? `: ${note}` : ''}${nextAt ? ` · next follow-up ${new Date(nextAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}` });
+  await app.save();
+  return adminProfile(id, actor);
+}
+
+// Assisted E-KYC: staff fill in the same steps for the partner. Everything they
+// enter is recorded under their own name.
+async function assisted(id, actor, what, fn) {
+  const { provider, app } = await scopedRecords(id, actor);
+  if (!app) throw new ApiError(404, 'Application not found');
+  const result = await fn(provider);
+  const byName = await officerName(actor);
+  await ProviderOnboarding.updateOne({ _id: app._id }, { $push: { events: { action: 'ekyc.assisted', actor: actor.id, actorRole: actor.role, actorName: byName, at: new Date(), message: `${what} by ${byName} on the partner's behalf` } } });
+  return result;
+}
+export async function assistedView(id, actor) { const { provider } = await scopedRecords(id, actor); return getOwnApplication(provider._id); }
+export const assistedSaveStep = (id, actor, step, body) => assisted(id, actor, `Step ${step} saved`, p => saveStep(p._id, actor, step, body));
+export const assistedUpload = (id, actor, key, files) => assisted(id, actor, `${DOCUMENTS[key]?.label || 'Document'} uploaded`, p => uploadDocument(p._id, actor, key, files));
+export const assistedSubmit = (id, actor) => assisted(id, actor, 'E-KYC submitted', p => submitApplication(p._id, actor));
+export async function assistedDocumentLink(id, actor, key, side) { const { provider } = await scopedRecords(id, actor); return ownDocumentLink(provider._id, key, side); }
+export async function assistedContactSend(id, actor, body) { const { provider } = await scopedRecords(id, actor); return sendOwnContactOtp(provider, body); }
+export async function assistedContactVerify(id, actor, body) { const { provider } = await scopedRecords(id, actor); return confirmOwnContact(provider, actor, body); }
+
+/**
+ * Automatic E-KYC reminders: on registration (day 0), day 3 and day 7. After the
+ * third, a partner who still has not submitted is flagged for a call.
+ */
+export async function runEkycReminders(now = new Date()) {
+  const day = 864e5;
+  const due = await ProviderOnboarding.find({ state: 'DRAFT', 'ekyc.requestCount': { $lt: 3 }, $or: [{ 'ekyc.lastRequestAt': null }, { 'ekyc.lastRequestAt': { $lte: new Date(now - 3 * day) } }] }).limit(500);
+  let sent = 0, flagged = 0;
+  for (const app of due) {
+    const count = (app.ekyc?.requestCount || 0) + 1;
+    // Day 7 is four days after day 3.
+    if (count === 3 && app.ekyc?.lastRequestAt && now - app.ekyc.lastRequestAt < 4 * day) continue;
+    const moved = await ProviderOnboarding.updateOne({ _id: app._id, state: 'DRAFT', 'ekyc.requestCount': app.ekyc?.requestCount || 0 }, {
+      $set: { 'ekyc.requestCount': count, 'ekyc.lastRequestAt': now, ...(count >= 3 ? { 'ekyc.needsCall': true, 'ekyc.nextFollowUpAt': app.ekyc?.nextFollowUpAt || now } : {}) },
+      $push: { 'ekyc.requests': { at: now, channel: 'auto', message: `Automatic reminder ${count - 1}` }, events: { action: 'ekyc.reminder', at: now, message: count >= 3 ? 'Final automatic E-KYC reminder sent; flagged for a call' : 'Automatic E-KYC reminder sent' } },
+    });
+    if (!moved.modifiedCount) continue;
+    const provider = await ServiceProvider.findById(app.serviceProvider);
+    if (provider) await sendEkycRequest(provider, 'Reminder: please complete your E-KYC in the NCC Partner app to start receiving jobs.');
+    sent++; if (count >= 3) flagged++;
+  }
+  return { sent, flagged };
+}
+
+// ── Onboarding executives (Super Admin only) ────────────────────────────────
+export async function listExecutives() {
+  const users = await User.find({ role: 'onboarding_executive' }).select('name email phone status createdAt').sort({ createdAt: -1 }).lean();
+  const counts = await ProviderOnboarding.aggregate([{ $match: { 'ekyc.assignedTo': { $in: users.map(u => u._id) }, state: { $in: EKYC_OPEN } } }, { $group: { _id: '$ekyc.assignedTo', n: { $sum: 1 } } }]);
+  const open = new Map(counts.map(c => [String(c._id), c.n]));
+  return users.map(u => ({ id: String(u._id), name: u.name, email: u.email, phone: u.phone, status: u.status, createdAt: u.createdAt, openPartners: open.get(String(u._id)) || 0 }));
+}
+export async function createExecutive(actor, { name, email, phone, password }) {
+  const lower = email.trim().toLowerCase();
+  if (await User.exists({ role: 'onboarding_executive', $or: [{ email: lower }, ...(phone ? [{ phone }] : [])] })) throw new ApiError(409, 'An onboarding executive already uses this email or mobile number');
+  const user = await User.create({ role: 'onboarding_executive', name, email: lower, ...(phone ? { phone } : {}), passwordHash: await hashPassword(password), status: 'Active', mustChangePassword: true });
+  await logAudit({ user: actor.id, action: `Created onboarding executive ${name}`, type: 'User', entityType: 'User', entityId: user._id });
+  return { id: user.id, name, email: lower, phone, status: 'Active' };
+}
+export async function setExecutiveStatus(actor, id, status) {
+  const user = await User.findOneAndUpdate({ _id: id, role: 'onboarding_executive' }, { $set: { status } }, { new: true });
+  if (!user) throw new ApiError(404, 'Onboarding executive not found');
+  await logAudit({ user: actor.id, action: `${status === 'Active' ? 'Reactivated' : 'Suspended'} onboarding executive ${user.name}`, type: 'User', entityType: 'User', entityId: user._id });
+  return { id: user.id, status: user.status };
 }

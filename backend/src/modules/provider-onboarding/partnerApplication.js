@@ -34,7 +34,7 @@ export const VERIFICATION_SOURCES = {
 };
 
 export const STATE_LABELS = {
-  DRAFT: 'Registration incomplete',
+  DRAFT: 'E-KYC pending',
   ASM_REVIEW: 'Pending verification',
   INTERVIEW_SCHEDULED: 'Pending verification',
   CHANGES_REQUESTED: 'Correction required',
@@ -89,7 +89,8 @@ export function missingForSubmit(app, provider) {
   need(1, p.dob && ageOn(p.dob) >= 18, 'Date of birth (you must be 18 or older)');
   need(1, filled(p.gender), 'Gender');
   need(1, p.mobileVerifiedAt, 'Mobile number verified by OTP');
-  need(1, p.emailVerifiedAt, 'Email address verified by OTP');
+  // Email is optional; one that was given must be confirmed.
+  if (provider.email) need(1, p.emailVerifiedAt, 'Email address verified by OTP (or remove it)');
   need(1, hasFiles(app, 'selfie'), 'Live selfie');
   need(2, addressComplete(p.currentAddress), 'Current address');
   need(2, p.sameAsCurrent || addressComplete(p.permanentAddress), 'Permanent address');
@@ -125,7 +126,7 @@ export const licenceExpired = app => {
 };
 
 /** Every mandatory check. Final approval is refused until all are done. */
-export function approvalChecks(app) {
+export function approvalChecks(app, { certified = false, hasEmail = true } = {}) {
   const p = app.profile || {}, c = p.consents || {}, docs = app.documents || {};
   const requested = (app.requestedCategories || []).map(String);
   const decided = new Set((app.categoryDecisions || []).map(d => String(d.category)));
@@ -134,7 +135,7 @@ export function approvalChecks(app) {
   return [
     { key: 'personal', label: 'Personal details', done: app.checks?.personal?.status === 'Verified', status: app.checks?.personal?.status || 'Pending' },
     { key: 'mobile', label: 'Mobile OTP', done: Boolean(p.mobileVerifiedAt), status: p.mobileVerifiedAt ? 'Verified' : 'Pending' },
-    { key: 'email', label: 'Email OTP', done: Boolean(p.emailVerifiedAt), status: p.emailVerifiedAt ? 'Verified' : 'Pending' },
+    { key: 'email', label: 'Email OTP', done: Boolean(p.emailVerifiedAt) || !hasEmail, status: p.emailVerifiedAt ? 'Verified' : hasEmail ? 'Pending' : 'Not provided' },
     { key: 'selfie', label: 'Live selfie', done: docOk(app, 'selfie'), status: status('selfie') },
     { key: 'aadhaar', label: 'Aadhaar', done: docOk(app, 'aadhaar'), status: status('aadhaar') },
     { key: 'pan', label: 'PAN', done: docOk(app, 'pan'), status: status('pan') },
@@ -143,7 +144,24 @@ export function approvalChecks(app) {
     { key: 'bank', label: 'Bank account', done: docOk(app, 'bankProof'), status: status('bankProof') },
     { key: 'skills', label: 'Skills and service categories', done: requested.length > 0 && requested.every(id => decided.has(id)) && (app.approvedCategories || []).length > 0, status: !decided.size ? 'Pending' : (app.approvedCategories || []).length ? 'Verified' : 'Rejected' },
     { key: 'agreement', label: 'Agreement and consent', done: Boolean(c.agreement && c.terms && c.privacy && c.declaration), status: c.agreement && c.terms && c.privacy && c.declaration ? 'Accepted' : 'Pending' },
+    { key: 'certification', label: 'NCC skill certification', done: certified, status: certified ? 'Verified' : 'Pending' },
   ];
+}
+
+/** At least one approved NCC Academy certificate (from a passed skill test). */
+export const hasCertification = provider => (provider?.certifications || []).some(c => c.certificateId && c.status === 'Verified');
+
+const EKYC_CHECKS = ['personal', 'mobile', 'email', 'selfie', 'aadhaar', 'pan', 'address', 'drivingLicence', 'bank', 'agreement'];
+/** Where the partner is with E-KYC, for the follow-up lists. */
+export function ekycStatus(app, provider) {
+  if (!app) return 'Not required';
+  if (REJECTED_STATES.includes(app.state)) return 'Rejected';
+  if (['SUPER_ADMIN_REVIEW', 'APPROVED'].includes(app.state)) return 'Verified';
+  if (app.state === 'CHANGES_REQUESTED') return 'Correction needed';
+  if (app.state === 'DRAFT') return (app.step || 1) > 1 || DOCUMENT_KEYS.some(k => app.documents?.[k]?.files?.length) ? 'In progress' : 'Not started';
+  const checks = approvalChecks(app, { hasEmail: Boolean(provider?.email) }).filter(c => EKYC_CHECKS.includes(c.key));
+  if (checks.every(c => c.done)) return 'Verified';
+  return DOCUMENT_KEYS.some(k => ['Under Review', 'Verified', 'Rejected', 'Re-upload Required'].includes(app.documents?.[k]?.status)) ? 'Under verification' : 'Submitted';
 }
 
 /** Aadhaar + PAN together — the "KYC status" column of the export. */

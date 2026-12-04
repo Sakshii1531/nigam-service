@@ -51,9 +51,16 @@ const Login = () => {
         res = await authLogin({ role: 'asm', identifier: formData.email, password: formData.password });
         matchedRole = 'asm';
       } catch (err2) {
-        setError(err2.message || 'Invalid credentials.');
-        setIsLoading(false);
-        return;
+        // Then as an onboarding executive, on the same "no such account" rule.
+        try {
+          if (err2.status !== 401) throw err2;
+          res = await authLogin({ role: 'onboarding_executive', identifier: formData.email, password: formData.password });
+          matchedRole = 'onboarding_executive';
+        } catch (err3) {
+          setError((err2.status !== 401 ? err2 : err3).message || 'Invalid credentials.');
+          setIsLoading(false);
+          return;
+        }
       }
     }
 

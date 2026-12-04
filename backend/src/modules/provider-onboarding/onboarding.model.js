@@ -93,6 +93,19 @@ const schema = new mongoose.Schema({
     personal: { type: checkSchema, default: () => ({}) },
     address: { type: checkSchema, default: () => ({}) },
   },
+  // Getting registered partners through E-KYC: requests sent, who is helping
+  // them, and every follow-up call.
+  ekyc: {
+    requestCount: { type: Number, default: 0 },
+    lastRequestAt: Date,
+    requests: [{ at: { type: Date, default: Date.now }, channel: { type: String, enum: ['auto', 'manual'] }, by: { type: O, ref: 'User' }, byName: String, message: String, _id: false }],
+    assignedTo: { type: O, ref: 'User', index: true },
+    assignedName: String,
+    assignedAt: Date,
+    followUps: [{ at: { type: Date, default: Date.now }, by: { type: O, ref: 'User' }, byName: String, outcome: String, note: String, nextAt: Date, _id: false }],
+    nextFollowUpAt: { type: Date, index: true },
+    needsCall: { type: Boolean, default: false },
+  },
   panNumber: { type: String, index: true },
   licenceNumber: { type: String, index: true },
   interviewAt: Date,

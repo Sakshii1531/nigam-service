@@ -2,6 +2,7 @@
 // steps, every document, submission, and (optionally) a full verification.
 import request from 'supertest';
 import { readOtpCode } from './otp.js';
+import { ServiceProvider } from '../../src/modules/service-provider/serviceProvider.model.js';
 
 export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const PDF = Buffer.from('%PDF-1.4\n%test document\n');
@@ -15,17 +16,15 @@ async function proof(server, channel, value) {
   return res.body.data.proof;
 }
 
-/** Creates the account (step 1) and returns the signed-in session. */
-export async function startApplicant(server, { phone, email, name = 'Ravi Kumar', password = 'password123', dob = '1992-04-10' } = {}) {
+/** Registers with basic details only and returns the signed-in session. */
+export async function startApplicant(server, { city, categories, phone, email, name = 'Ravi Kumar', password = 'password123', dob = '1992-04-10', expect = 201 } = {}) {
   const n = seq++;
   phone ||= `97${String(Date.now()).slice(-6)}${String(n % 100).padStart(2, '0')}`;
-  email ||= `applicant-${Date.now()}-${n}@test.local`;
-  const [phoneProof, emailProof] = [await proof(server, 'mobile', phone), await proof(server, 'email', email)];
-  const res = await request(server).post('/api/v1/service-provider/register/start')
-    .field('name', name).field('fatherName', 'Mohan Kumar').field('dob', dob).field('gender', 'Male')
-    .field('phone', phone).field('phoneProof', phoneProof).field('email', email).field('emailProof', emailProof).field('password', password)
-    .attach('selfie', PNG, { filename: 'selfie.png', contentType: 'image/png' })
-    .expect(201);
+  const phoneProof = await proof(server, 'mobile', phone);
+  const res = await request(server).post('/api/v1/service-provider/register/start').send({
+    name, fatherName: 'Mohan Kumar', dob, gender: 'Male', phone, phoneProof, ...(email ? { email } : {}),
+    cityId: String(city._id), district: `${city.name} District`, pincode: '452001', categories: categories.map(c => String(c._id)), skills: ['Split AC'], password,
+  }).expect(expect);
   return { ...res.body.data, phone, email, password };
 }
 
@@ -40,6 +39,7 @@ export function upload(server, token, key, sides) {
 /** Fills steps 2–5 and uploads every document. */
 export async function completeApplicant(server, session, { city, categories, fieldRole = true, pan, licence, account = '123456789012', submit = true } = {}) {
   const call = partnerApi(server, session.accessToken), n = seq++;
+  await upload(server, session.accessToken, 'selfie', ['photo']).expect(200);
   await call('patch', '/steps/2', { currentAddress: address(city), sameAsCurrent: true, cityId: String(city._id), addressProofType: 'Electricity bill' }).expect(200);
   await upload(server, session.accessToken, 'addressProof', ['front']).expect(200);
   const licenceNo = licence || `MP09${String(Date.now()).slice(-9)}${n}`;
@@ -87,5 +87,7 @@ export async function verifyAll(server, token, providerId, { approveCategories }
   profile = (await call('get', `/${providerId}`).expect(200)).body.data;
   const approve = approveCategories || profile.application.requestedCategories.map(c => c.id);
   await call('post', `/${providerId}/skills`, { categoryDecisions: profile.application.requestedCategories.map(c => ({ category: c.id, approved: approve.includes(c.id), reason: approve.includes(c.id) ? 'Practical test passed' : 'Needs training' })) }).expect(200);
+  // The final approval also needs a passed NCC certificate.
+  await ServiceProvider.updateOne({ _id: providerId }, { $push: { certifications: { name: 'Split AC Installation', issuer: 'NCC Academy', date: new Date(), status: 'Verified', certificateId: `NCC-CERT-TEST-${seq++}` } } });
   return (await call('get', `/${providerId}`).expect(200)).body.data;
 }

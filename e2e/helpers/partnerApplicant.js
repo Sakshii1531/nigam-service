@@ -20,17 +20,16 @@ async function proof(request, channel, value) {
   return (await call(request, 'post', '/service-provider/register/otp/verify', '', { channel, value, code: await lastOtp(request, value.toLowerCase()) })).proof;
 }
 
-/** Step 1 through the API: returns the applicant's session. */
-export async function startApplicant(request, { name = 'Ravi Kumar', phone = uniquePhone(), email } = {}) {
-  email ||= `applicant-${phone}@e2e.test`;
-  const response = await request.post(`${API}/service-provider/register/start`, { multipart: {
-    name, fatherName: 'Mohan Kumar', dob: '1992-04-10', gender: 'Male', phone, email, password: 'password123',
-    phoneProof: await proof(request, 'mobile', phone), emailProof: await proof(request, 'email', email),
-    selfie: { name: 'selfie.png', mimeType: 'image/png', buffer: PNG },
+/** Registration (basic details only) through the API: returns the partner's session. */
+export async function startApplicant(request, { city, categories, name = 'Ravi Kumar', phone = uniquePhone() } = {}) {
+  const response = await request.post(`${API}/service-provider/register/start`, { data: {
+    name, fatherName: 'Mohan Kumar', dob: '1992-04-10', gender: 'Male', phone, password: 'password123',
+    phoneProof: await proof(request, 'mobile', phone),
+    cityId: city.id, district: `${city.name} District`, pincode: '452001', categories: categories.map(c => c.id),
   } });
   const result = await response.json();
   expect(response.status(), JSON.stringify(result.error)).toBe(201);
-  return { ...result.data, phone, email };
+  return { ...result.data, phone };
 }
 
 async function upload(request, token, key, sides) {
@@ -42,6 +41,7 @@ async function upload(request, token, key, sides) {
 /** Steps 2–5 and every document, then submit. */
 export async function completeApplicant(request, session, { city, categories, submit = true }) {
   const t = session.accessToken, n = session.phone.slice(-4);
+  await upload(request, t, 'selfie', ['photo']);
   await call(request, 'patch', '/service-provider/application/steps/2', t, { currentAddress: { house: '12', street: 'MG Road', village: '', district: `${city.name} District`, city: city.name, state: city.state, pincode: '452001', landmark: '' }, sameAsCurrent: true, cityId: city.id, addressProofType: 'Electricity bill' });
   await upload(request, t, 'addressProof', ['front']);
   await call(request, 'patch', '/service-provider/application/steps/3', t, { aadhaarLast4: '4321', panNumber: `ABCDE${n}F`, fieldRole: true, licence: { number: `MP09${session.phone}`, vehicleClass: 'MCWG', issueDate: '2015-01-01', expiryDate: '2035-01-01', issuingAuthority: 'RTO' } });
@@ -66,5 +66,6 @@ export async function verifyAll(request, token, id, { approve } = {}) {
   profile = await call(request, 'get', `/super-admin/service-partners/${id}`, token);
   const ok = approve || profile.application.requestedCategories.map(c => c.id);
   await call(request, 'post', `/super-admin/service-partners/${id}/skills`, token, { categoryDecisions: profile.application.requestedCategories.map(c => ({ category: c.id, approved: ok.includes(c.id), reason: ok.includes(c.id) ? 'Practical test passed' : 'Needs training' })) });
+  await request.post(`${API}/_dev/certify-partner/${id}`); // final approval needs an NCC certificate
   return call(request, 'get', `/super-admin/service-partners/${id}`, token);
 }

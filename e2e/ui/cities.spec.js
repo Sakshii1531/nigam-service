@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { startApplicant } from '../helpers/partnerApplicant.js';
 
 /**
  * Browser-level tests for admin-configured operational cities.
@@ -74,13 +73,10 @@ test('a city added by the admin is listed in the Cities table', async ({ page, r
   await expect(page.getByText(name).first()).toBeVisible({ timeout: 15_000 });
 });
 
-// The operating city is chosen in step 2 of the partner application, once the
-// applicant has an account (step 1 creates it).
-async function applicantAtStep2(page, request) {
-  const applicant = await startApplicant(request, {});
-  await page.addInitScript(value => { localStorage.setItem('ncc_access_token_service_provider', value.accessToken); localStorage.setItem('ncc_refresh_token_service_provider', value.refreshToken); localStorage.setItem('ncc_user_service_provider', JSON.stringify(value.user)); }, applicant);
-  await page.goto('/service-provider/onboarding');
-  const select = page.getByLabel(/^Operating city/);
+// The city is chosen on the registration page.
+async function applicantAtStep2(page) {
+  await page.goto('/service-provider/apply');
+  const select = page.getByLabel(/^City/);
   await expect(select).toBeVisible({ timeout: 15_000 });
   return select;
 }
@@ -90,9 +86,11 @@ test('the serviceProvider application offers admin-configured cities, not hardco
   const name = `Techville ${randomUUID().slice(0, 8)}`;
   await createCity(request, session.accessToken, { name, state: 'Testrajya', district: name });
   const select = await applicantAtStep2(page, request);
-  // The configured city is offered, labelled with its state...
+  // The configured city is offered, and its state fills in when chosen...
   await expect(select.locator('option', { hasText: name })).toHaveCount(1);
-  await expect(select.locator('option', { hasText: name })).toHaveText(`${name}, Testrajya`);
+  await expect(select.locator('option', { hasText: name })).toHaveText(name);
+  await select.selectOption({ label: name });
+  await expect(page.getByLabel(/^State/)).toHaveValue('Testrajya');
   // ...and the fabricated fallbacks are gone. 'Delhi NCR' was never a City
   // document, so it could only ever have come from the hardcoded seed list.
   await expect(select.locator('option', { hasText: 'Delhi NCR' })).toHaveCount(0);

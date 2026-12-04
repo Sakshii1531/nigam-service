@@ -9,6 +9,9 @@ export const ROLES = Object.freeze({
   // Area Service Manager — oversees the service providers in one zone (City).
   // Provisioned by super-admin (asm.service.js's createAsm), not self-registered.
   ASM: 'asm',
+  // Calls registered partners and helps them finish E-KYC. Works inside the
+  // super-admin panel, limited to onboarding; cannot verify or approve.
+  ONBOARDING_EXECUTIVE: 'onboarding_executive',
 });
 
 // The audiences the super-admin console's broadcast composer can target, and

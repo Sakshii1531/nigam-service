@@ -10,7 +10,7 @@ const Topbar = ({ title, subtitle, showFilters = false }) => {
   const { unreadCount } = useNotifications();
   const { toggleSidebar } = useAdminSidebar();
   const { logout, user } = useAuth();
-  const isAsm = user?.role === 'asm';
+  const isAsm = user?.role === 'asm' || user?.role === 'onboarding_executive'; // panel users without system settings
   const navigate = useNavigate();
   const [isLocationOpen, setIsLocationOpen] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState('All India');

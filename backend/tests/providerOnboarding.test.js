@@ -47,7 +47,7 @@ async function fixture() {
   const asmEmail = `onboard-asm-${seq++}@test.local`, otherAsmEmail = `onboard-other-${seq++}@test.local`;
   for (const [email, area] of [[asmEmail, city], [otherAsmEmail, otherCity]]) await api('post', '/super-admin/asms', admin.accessToken, { name: 'Area Manager', email, password: 'password123', city: String(area._id), permissions: ['techs:view', 'techs:manage'] }).expect(201);
   const asm = await login('asm', asmEmail), otherAsm = await login('asm', otherAsmEmail);
-  const session = await startApplicant(server, { name: 'New Provider' });
+  const session = await startApplicant(server, { name: 'New Provider', city, categories });
   const data = await completeApplicant(server, session, { city, categories });
   return { categories, city, admin, asm, otherAsm, application: { id: data.provider.id }, provider: session };
 }

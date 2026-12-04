@@ -23,11 +23,11 @@ test('approval of a category subset, kit payment, shipping and parcel code unloc
   expect(selectedCategories.length).toBeGreaterThanOrEqual(2);
   const city = await call(request, 'post', '/super-admin/cities', admin.accessToken, { name: `Onboard City ${tag}`, state: 'Maharashtra', status: 'Active' });
   // Registration and document checks run through the API (servicePartnerManagement.spec.js covers them on screen).
-  const applicant = await startApplicant(request, { name: 'Browser Provider', email: `onboarding-provider-${tag}@e2e.test` });
+  const applicant = await startApplicant(request, { name: 'Browser Provider', city, categories: selectedCategories });
   const application = (await completeApplicant(request, applicant, { city, categories: selectedCategories })).provider;
   const provider = await session(request, 'service_provider', applicant.phone), providerContext = await browser.newContext({ viewport: { width: 390, height: 844 } }), providerPage = await providerContext.newPage();
   await signIn(providerPage, provider, 'service_provider'); await providerPage.goto('/service-provider/dashboard');
-  await expect(providerPage).toHaveURL(/\/service-provider\/onboarding$/); await expect(providerPage.getByRole('heading', { name: 'My application' })).toBeVisible();
+  await expect(providerPage).toHaveURL(/\/service-provider\/onboarding$/); await expect(providerPage.getByRole('heading', { name: 'Hi, Browser' })).toBeVisible();
   await expect(providerPage.getByRole('button', { name: 'Go Online', exact: true })).toHaveCount(0);
   await verifyAll(request, admin.accessToken, application.id, { approve: selectedCategories.slice(0, 2).map(c => c.id) });
   const adminContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } }), adminPage = await adminContext.newPage();
@@ -39,13 +39,13 @@ test('approval of a category subset, kit payment, shipping and parcel code unloc
   await adminPage.getByLabel('Approval note (sent to the partner)').fill('Final review completed');
   await adminPage.getByRole('button', { name: /Confirm: Approve application/ }).click();
   await expect(adminPage.getByText(/^Approved on/)).toBeVisible();
-  await providerPage.reload(); await expect(providerPage.getByRole('link', { name: 'Shop kits & track orders' })).toBeVisible();
+  await providerPage.reload(); await expect(providerPage.getByRole('link', { name: 'Order partner kit' })).toBeVisible();
   await expect(providerPage.getByRole('button', { name: 'Go Online', exact: true })).toHaveCount(0);
   await adminPage.goto('/super-admin/provider-kits'); await adminPage.getByRole('button', { name: 'Create kit', exact: true }).click();
   await adminPage.getByLabel('SKU', { exact: true }).fill(`E2E-ONBOARD-${tag}`); await adminPage.getByLabel('Kit name', { exact: true }).fill(`Starter Kit ${tag}`); await adminPage.getByLabel('Selling price (INR, tax inclusive)').fill('799'); await adminPage.getByLabel('Shipping per kit (INR)').fill('50'); await adminPage.getByLabel('Available stock', { exact: true }).fill('5'); await adminPage.getByRole('button', { name: 'Save kit', exact: true }).click();
   await expect(adminPage.getByRole('heading', { name: `Starter Kit ${tag}`, exact: true })).toBeVisible();
   await adminPage.screenshot({ path: '/tmp/onboarding-kit-catalog.png', fullPage: true });
-  await providerPage.getByRole('link', { name: 'Shop kits & track orders' }).click(); await providerPage.getByRole('button', { name: `Add Starter Kit ${tag} to cart`, exact: true }).click();
+  await providerPage.getByRole('link', { name: 'Order partner kit' }).click(); await providerPage.getByRole('button', { name: `Add Starter Kit ${tag} to cart`, exact: true }).click();
   await providerPage.getByRole('button', { name: 'Continue to checkout', exact: true }).click();
   for (const [name, value] of [['House / street address', '12 Provider Lane'], ['Shipping city', 'Delivery City'], ['Shipping state', 'Maharashtra'], ['Pincode', '400001']]) await providerPage.getByLabel(name, { exact: true }).fill(value);
   // Stub only the external gateway widget; the real backend verifies the HMAC.
