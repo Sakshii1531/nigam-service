@@ -6,7 +6,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes }
 import { env } from '../../config/env.js';
 
 export const DOCUMENTS = {
-  selfie: { label: 'Live selfie', sides: ['photo'], step: 1, imageOnly: true },
+  selfie: { label: 'Live selfie', sides: ['photo'], step: 3, imageOnly: true },
   addressProof: { label: 'Address proof', sides: ['front'], step: 2 },
   aadhaar: { label: 'Aadhaar', sides: ['front', 'back'], step: 3 },
   pan: { label: 'PAN card', sides: ['front'], step: 3 },
@@ -78,26 +78,26 @@ export function ageOn(dob, now = new Date()) {
 const filled = value => (typeof value === 'string' ? value.trim().length > 0 : value != null);
 const hasFiles = (app, key) => DOCUMENTS[key].sides.every(side => app.documents?.[key]?.files?.some(f => f.side === side && f.ref));
 export const licenceRequired = app => app.profile?.fieldRole !== false;
-function addressComplete(a) { return a && ['house', 'street', 'city', 'state', 'pincode'].every(k => filled(a[k])) && /^\d{6}$/.test(a.pincode); }
+// House and street are optional: many village addresses have neither.
+function addressComplete(a) { return a && ['city', 'district', 'state', 'pincode'].every(k => filled(a[k])) && /^\d{6}$/.test(a.pincode); }
 
 /** What the applicant still has to fill before they can submit, by step. */
 export function missingForSubmit(app, provider) {
   const p = app.profile || {}, missing = [];
   const need = (step, ok, label) => { if (!ok) missing.push({ step, label }); };
   need(1, filled(provider.name), 'Full name');
-  need(1, filled(p.fatherName), "Father's name");
   need(1, p.dob && ageOn(p.dob) >= 18, 'Date of birth (you must be 18 or older)');
   need(1, filled(p.gender), 'Gender');
   need(1, p.mobileVerifiedAt, 'Mobile number verified by OTP');
   // Email is optional; one that was given must be confirmed.
   if (provider.email) need(1, p.emailVerifiedAt, 'Email address verified by OTP (or remove it)');
-  need(1, hasFiles(app, 'selfie'), 'Live selfie');
   need(2, addressComplete(p.currentAddress), 'Current address');
   need(2, p.sameAsCurrent || addressComplete(p.permanentAddress), 'Permanent address');
   need(2, provider.city, 'Operating city');
   need(2, hasFiles(app, 'addressProof') && filled(app.documents?.addressProof?.details?.proofType), 'Address proof');
   need(3, /^\d{4}$/.test(app.documents?.aadhaar?.details?.aadhaarLast4 || ''), 'Last 4 digits of Aadhaar');
   need(3, hasFiles(app, 'aadhaar'), 'Aadhaar front and back');
+  need(3, hasFiles(app, 'selfie'), 'Live selfie');
   need(3, filled(app.panNumber), 'PAN number');
   need(3, hasFiles(app, 'pan'), 'PAN card');
   if (licenceRequired(app)) {

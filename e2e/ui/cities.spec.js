@@ -73,10 +73,20 @@ test('a city added by the admin is listed in the Cities table', async ({ page, r
   await expect(page.getByText(name).first()).toBeVisible({ timeout: 15_000 });
 });
 
-// The city is chosen on the registration page.
-async function applicantAtStep2(page) {
-  await page.goto('/service-provider/apply');
-  const select = page.getByLabel(/^City/);
+// Partners join with mobile + OTP and choose their working city on E-KYC screen 2.
+async function applicantAtStep2(page, request) {
+  const phone = uniquePhone();
+  await request.post(`${API}/service-provider/register/mobile/otp`, { data: { phone } });
+  const session = (await (await request.post(`${API}/service-provider/register/mobile/verify`, { data: { phone, code: await otpFor(request, phone) } })).json()).data;
+  const step1 = await request.patch(`${API}/service-provider/application/steps/1`, { headers: { Authorization: `Bearer ${session.accessToken}` }, data: { name: 'Ravi Kumar', dob: '1992-04-10', gender: 'Male' } });
+  expect(step1.status()).toBe(200);
+  await page.addInitScript(([a, r, u]) => {
+    localStorage.setItem('ncc_access_token_service_provider', a);
+    localStorage.setItem('ncc_refresh_token_service_provider', r);
+    localStorage.setItem('ncc_user_service_provider', u);
+  }, [session.accessToken, session.refreshToken, JSON.stringify(session.user)]);
+  await page.goto('/service-provider/ekyc');
+  const select = page.getByLabel(/^Working city/);
   await expect(select).toBeVisible({ timeout: 15_000 });
   return select;
 }
@@ -88,9 +98,8 @@ test('the serviceProvider application offers admin-configured cities, not hardco
   const select = await applicantAtStep2(page, request);
   // The configured city is offered, and its state fills in when chosen...
   await expect(select.locator('option', { hasText: name })).toHaveCount(1);
-  await expect(select.locator('option', { hasText: name })).toHaveText(name);
-  await select.selectOption({ label: name });
-  await expect(page.getByLabel(/^State/)).toHaveValue('Testrajya');
+  await expect(select.locator('option', { hasText: name })).toHaveText(`${name}, Testrajya`);
+  await select.selectOption({ label: `${name}, Testrajya` });
   // ...and the fabricated fallbacks are gone. 'Delhi NCR' was never a City
   // document, so it could only ever have come from the hardcoded seed list.
   await expect(select.locator('option', { hasText: 'Delhi NCR' })).toHaveCount(0);
@@ -108,7 +117,7 @@ test('with no operational cities configured, the application offers none rather 
   for (const fake of ['Delhi NCR', 'Mumbai', 'Bangalore', 'Chennai', 'Kolkata']) {
     await expect(select.locator('option', { hasText: fake })).toHaveCount(0);
   }
-  await expect(page.getByText(/no service cities have been configured/i)).toBeVisible();
+  await expect(page.getByText(/no service cities have been set up/i)).toBeVisible();
 });
 
 function uniquePhone() {

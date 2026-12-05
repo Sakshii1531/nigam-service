@@ -38,17 +38,20 @@ partnerRegistrationRouter.post('/otp', ...(isTest ? [] : [otpLimit]), check(cont
 partnerRegistrationRouter.post('/otp/verify', ...(isTest ? [] : [startLimit]), check(z.object({ channel: z.enum(['mobile', 'email']), value: z.string().trim().min(3).max(200), code }).strict()), wrap(async (req, res) => ok(res, await svc.verifyContactOtp(req.body))));
 const personName = z.string().trim().min(2, 'Enter your full name').max(120).regex(/^[A-Za-z .'-]+$/, 'Use letters only in your name');
 const gender = z.enum(['Male', 'Female', 'Other', 'Prefer not to say'], { message: 'Choose your gender' });
-// Registration asks only for basic details; documents come later in E-KYC.
+// Joining needs only the mobile number, checked by OTP. A known number signs in.
+partnerRegistrationRouter.post('/mobile/otp', ...(isTest ? [] : [otpLimit]), check(z.object({ phone }).strict()), wrap(async (req, res) => ok(res, await svc.sendMobileOtp(req.body))));
+partnerRegistrationRouter.post('/mobile/verify', ...(isTest ? [] : [startLimit]), check(z.object({ phone, code }).strict()), wrap(async (req, res) => ok(res, await svc.verifyMobileOtp(req.body))));
+// Older app versions sent basic details with the verified mobile; all of it is optional now.
 const startSchema = z.object({
-  name: personName,
+  name: personName.optional(),
   fatherName: z.string().trim().max(120).optional().or(z.literal('')),
-  dob: pastDate, gender,
+  dob: pastDate.optional(), gender: gender.optional(),
   phone, phoneProof: z.string().min(10).max(200),
   email: z.string().trim().email('Enter a valid email address').optional().or(z.literal('')),
-  cityId: oid, district: required('your district', 100), state: text(100).optional(), pincode: z.string().trim().regex(/^\d{6}$/, 'Enter a 6-digit PIN code'),
-  categories: z.array(z.string().min(1)).min(1, 'Choose at least one product category').max(30),
+  cityId: oid.optional(), district: text(100).optional(), state: text(100).optional(), pincode: z.string().trim().regex(/^\d{6}$/, 'Enter a 6-digit PIN code').optional(),
+  categories: z.array(z.string().min(1)).max(30).optional().default([]),
   skills: z.array(text(80)).max(40).optional().default([]),
-  password: z.string().min(8, 'Use at least 8 characters').max(100),
+  password: z.string().min(8, 'Use at least 8 characters').max(100).optional(),
 }).strict();
 partnerRegistrationRouter.post('/start', ...(isTest ? [] : [startLimit]), check(startSchema), wrap(async (req, res) => ok(res, await svc.startApplication(req.body), {}, 201)));
 // The old one-page form.
@@ -57,9 +60,9 @@ partnerRegistrationRouter.post('/', (_req, _res, next) => next(new ApiError(410,
 // ── The applicant's own application (signed in) ─────────────────────────────
 export const partnerApplicationRouter = Router();
 partnerApplicationRouter.use(requireAuth, requireRole('service_provider'), attachServiceProvider);
-const address = z.object({ house: required('house or flat number'), street: required('street or locality'), village: text().optional().default(''), district: required('district'), city: required('city or town'), state: required('state'), pincode: z.string().trim().regex(/^\d{6}$/, 'Enter a 6-digit PIN code'), landmark: text().optional().default('') }).strict();
+const address = z.object({ house: text().optional().default(''), street: text().optional().default(''), village: text().optional().default(''), district: required('district'), city: required('city or town'), state: required('state'), pincode: z.string().trim().regex(/^\d{6}$/, 'Enter a 6-digit PIN code'), landmark: text().optional().default('') }).strict();
 const stepSchemas = {
-  1: z.object({ name: personName, fatherName: z.string().trim().min(2, "Enter your father's name").max(120), dob: pastDate, gender }).strict(),
+  1: z.object({ name: personName, fatherName: z.string().trim().max(120).optional().or(z.literal('')), dob: pastDate, gender }).strict(),
   2: z.object({ currentAddress: address, sameAsCurrent: z.boolean(), permanentAddress: address.optional(), cityId: oid, addressProofType: required('the address proof type', 80) }).strict().refine(v => v.sameAsCurrent || v.permanentAddress, { message: 'Enter your permanent address', path: ['permanentAddress'] }),
   3: z.object({
     aadhaarLast4: z.string().regex(/^\d{4}$/, 'Enter only the last 4 digits of your Aadhaar'),

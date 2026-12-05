@@ -33,6 +33,7 @@ export function googleAddress(result) {
     house: [get('premise'), get('street_number'), get('route')].filter(Boolean).join(', '),
     area: get('sublocality_level_1') || get('sublocality') || get('neighborhood'),
     city: get('locality') || get('postal_town') || get('administrative_area_level_2'),
+    district: get('administrative_area_level_3') || get('administrative_area_level_2'),
     state: get('administrative_area_level_1'),
     pincode: get('postal_code'),
   };

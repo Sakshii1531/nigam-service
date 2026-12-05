@@ -60,6 +60,38 @@ async function applicant(w, opts = {}) {
 }
 
 describe('short registration and E-KYC', () => {
+  it('joins with only a mobile number and OTP, and signs the same partner in again by OTP', async () => {
+    await world();
+    const phone = '9712345699', join = '/api/v1/service-provider/register/mobile';
+    expect((await request(server).post(`${join}/otp`).send({ phone }).expect(200)).body.data.existing).toBe(false);
+    await request(server).post(`${join}/verify`).send({ phone, code: '000000' }).expect(400);
+    const first = (await request(server).post(`${join}/verify`).send({ phone, code: readOtpCode(phone) }).expect(200)).body.data;
+    expect(first).toMatchObject({ existing: false });
+    expect(first.accessToken).toBeTruthy();
+
+    // Straight into E-KYC: a placeholder name NCC can recognise, the mobile already verified, nothing else.
+    const own = (await partnerApi(server, first.accessToken)('get', '').expect(200)).body.data;
+    expect(own.provider).toMatchObject({ name: 'New partner 5699', cityId: null });
+    expect(own.application).toMatchObject({ state: 'DRAFT', step: 1 });
+    expect(own.application.profile.mobileVerifiedAt).toBeTruthy();
+    expect(own.missing.map(m => m.label)).toEqual(expect.arrayContaining(['Date of birth (you must be 18 or older)', 'Gender', 'Operating city', 'Live selfie']));
+    expect(own.missing.map(m => m.label)).not.toContain("Father's name");
+    expect(own.missing.find(m => m.label === 'Live selfie').step).toBe(3);
+    // There is no usable password: a guess is refused normally, not with a server error.
+    await request(server).post('/api/v1/auth/login').send({ role: 'service_provider', identifier: phone, password: 'password123' }).expect(401);
+
+    // Step 1 as in the reference: father's name optional.
+    const api = partnerApi(server, first.accessToken);
+    await api('patch', '/steps/1', { name: 'Sunil Verma', fatherName: '', dob: '1994-02-02', gender: 'Male' }).expect(200);
+
+    // The same number again signs in instead of registering twice.
+    expect((await request(server).post(`${join}/otp`).send({ phone }).expect(200)).body.data.existing).toBe(true);
+    const again = (await request(server).post(`${join}/verify`).send({ phone, code: readOtpCode(phone) }).expect(200)).body.data;
+    expect(again).toMatchObject({ existing: true });
+    expect((await partnerApi(server, again.accessToken)('get', '').expect(200)).body.data.provider.name).toBe('Sunil Verma');
+    expect(await User.countDocuments({ role: 'service_provider', phone })).toBe(1);
+  });
+
   it('registers with basic details only, opens the app and leaves E-KYC pending', async () => {
     const w = await world();
     const phone = '9712345601';
@@ -67,8 +99,8 @@ describe('short registration and E-KYC', () => {
     await request(server).post('/api/v1/service-provider/register/otp/verify').send({ channel: 'mobile', value: phone, code: '000000' }).expect(400);
     const body = { name: 'Ravi Kumar', dob: '1990-01-01', gender: 'Male', phone, cityId: String(w.city._id), district: 'Indore', pincode: '452001', categories: [String(w.categories[0]._id)], password: 'password123' };
     await request(server).post('/api/v1/service-provider/register/start').send({ ...body, phoneProof: '123.abc0000000' }).expect(400);
-    const missing = await request(server).post('/api/v1/service-provider/register/start').send({ ...body, categories: [], phoneProof: 'x'.repeat(20) }).expect(400);
-    expect(missing.body.error.message).toMatch(/category/);
+    const forged = await request(server).post('/api/v1/service-provider/register/start').send({ ...body, categories: [], phoneProof: 'x'.repeat(20) }).expect(400);
+    expect(forged.body.error.message).toMatch(/Verify your mobile number/);
     await request(server).post('/api/v1/service-provider/register').send({}).expect(410);
 
     const session = await startApplicant(server, { city: w.city, categories: w.categories });

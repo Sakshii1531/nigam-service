@@ -3,7 +3,10 @@ import { cloneElement, useEffect, useId, useRef, useState } from 'react';
 import { Camera, Check, CheckCircle2, Eye, FileText, LoaderCircle, RefreshCw, Upload, X, AlertTriangle, Clock3 } from 'lucide-react';
 import { apiRequest, resolveMediaUrl } from '../../lib/apiClient';
 
-export const STEPS = ['Basic information', 'Address & location', 'Identity & documents', 'Professional & bank', 'Final submission'];
+export const STEPS = ['Basic profile', 'Address & location', 'Identity documents', 'Professional & bank details', 'Review & submit'];
+export const INDIAN_STATES = ['Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka', 'Kerala', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Punjab', 'Rajasthan', 'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal', 'Andaman and Nicobar Islands', 'Chandigarh', 'Dadra and Nagar Haveli and Daman and Diu', 'Delhi', 'Jammu and Kashmir', 'Ladakh', 'Lakshadweep', 'Puducherry'];
+// Work experience is stored in years; the form offers ranges, saved as their lower bound.
+export const EXPERIENCE = [[0, 'Less than 1 year'], [1, '1–2 years'], [3, '3–5 years'], [6, '6–10 years'], [11, 'More than 10 years']];
 export const GENDERS = ['Male', 'Female', 'Other', 'Prefer not to say'];
 export const LANGUAGES = ['Hindi', 'English', 'Marathi', 'Gujarati', 'Bengali', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Punjabi', 'Odia', 'Urdu'];
 export const ADDRESS_PROOFS = ['Electricity bill', 'Water bill', 'Gas bill', 'Rent agreement', 'Bank passbook / statement', 'Voter ID', 'Passport', 'Ration card'];
@@ -162,3 +165,76 @@ export function Toggle({ checked, onChange, children }) {
     <span>{children}</span>
   </label>;
 }
+
+/** "2 of 5" with a yellow progress bar and the step's title, as in the partner app design. */
+export function ProgressHeader({ step, title, subtitle }) {
+  return <div>
+    <p className="text-center text-xs font-bold text-slate-500">{step} of {STEPS.length}</p>
+    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={step} aria-label={`Step ${step} of ${STEPS.length}`}>
+      <div className="h-full rounded-full bg-[#FFD100] transition-all" style={{ width: `${(step / STEPS.length) * 100}%` }} />
+    </div>
+    <h2 className="mt-4 text-lg font-extrabold text-slate-900">{title}</h2>
+    {subtitle && <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>}
+  </div>;
+}
+
+/** A text input or select with an icon on the left. Field passes the id through. */
+export function IconInput({ icon: Icon, as = 'input', children, className = '', ...props }) {
+  const Tag = as;
+  return <div className="relative">
+    <Icon aria-hidden="true" size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#0D47A1]/70" />
+    <Tag {...props} className={`${input} pl-10 ${className}`}>{children}</Tag>
+  </div>;
+}
+
+/** One document as big upload tiles (Front / Back), uploaded as soon as a file is chosen. */
+export function DocTiles({ doc, onUpload, base, labels = {} }) {
+  const [busy, setBusy] = useState(''), [error, setError] = useState(''), [viewing, setViewing] = useState(null);
+  const canChange = doc.status !== 'Verified';
+  const uploaded = side => doc.uploaded?.some(u => u.side === side);
+  async function choose(side, file) {
+    if (!file) return;
+    setBusy(side); setError('');
+    try { const body = new FormData(); body.append(side, file); await onUpload(doc.key, body); } catch (e) { setError(e.message); } finally { setBusy(''); }
+  }
+  async function view(side) {
+    setError('');
+    try {
+      const res = await apiRequest(`${base}/${doc.key}/${side}`, { auth: true });
+      let url = res.url;
+      if (url?.startsWith('data:')) url = URL.createObjectURL(await (await fetch(url)).blob()); else url = resolveMediaUrl(url);
+      setViewing({ url, type: res.contentType || '' });
+    } catch (e) { setError(e.message); }
+  }
+  const flagged = ['Rejected', 'Re-upload Required'].includes(doc.status);
+  return <div className="space-y-2">
+    {doc.partnerMessage && <p className="rounded-xl bg-amber-100/70 p-3 text-xs font-semibold leading-5 text-amber-900">NCC says: {doc.partnerMessage}</p>}
+    {doc.status !== 'Not Submitted' && <DocStatus status={doc.expired && doc.status === 'Verified' ? 'Expired' : doc.status} />}
+    <div className={`grid gap-2.5 ${doc.sides.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+      {doc.sides.map(side => {
+        const has = uploaded(side), name = labels[side] || sideLabel[side];
+        return <div key={side} className={`relative flex min-h-[5.5rem] flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed p-3 text-center transition ${has ? 'border-emerald-300 bg-emerald-50/60' : flagged ? 'border-amber-300 bg-amber-50/50' : 'border-blue-200 bg-blue-50/40 hover:border-[#0D47A1]'}`}>
+          <span className={`flex h-8 w-8 items-center justify-center rounded-full ${has ? 'bg-emerald-500 text-white' : 'bg-white text-[#0D47A1] ring-1 ring-blue-200'}`}>{busy === side ? <LoaderCircle size={16} className="animate-spin" /> : has ? <Check size={16} /> : <Upload size={15} />}</span>
+          <span className="text-xs font-bold text-[#0D47A1]">{name}</span>
+          <span className="text-[10px] font-semibold text-slate-500">{has ? 'Uploaded' : 'Tap to upload'}</span>
+          {canChange && <input type="file" className="absolute inset-0 cursor-pointer opacity-0" aria-label={`Upload ${doc.label} ${side}`} accept="image/jpeg,image/png,image/webp,application/pdf" disabled={Boolean(busy)} onChange={e => { choose(side, e.target.files?.[0]); e.target.value = ''; }} />}
+          {has && <button type="button" onClick={() => view(side)} className="relative z-10 text-[10px] font-bold text-[#0D47A1] underline" aria-label={`View ${doc.label} ${side}`}>View</button>}
+        </div>;
+      })}
+    </div>
+    {error && <p role="alert" className="text-xs font-semibold text-red-600">{error}</p>}
+    {viewing && <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+      <div className="flex justify-end p-1"><button type="button" className="rounded-lg p-1.5 text-slate-500 hover:bg-white" onClick={() => { if (viewing.url.startsWith('blob:')) URL.revokeObjectURL(viewing.url); setViewing(null); }} aria-label="Close preview"><X size={15} /></button></div>
+      {viewing.type === 'application/pdf' ? <iframe title={`${doc.label} preview`} src={viewing.url} className="h-72 w-full bg-white" /> : <img src={viewing.url} alt={`${doc.label} preview`} className="mx-auto max-h-72 object-contain" />}
+    </div>}
+  </div>;
+}
+
+/** What happens after E-KYC is submitted, in the order NCC actually runs it. */
+export const NEXT_STEPS = [
+  ['verification', 'Document verification', 'by NCC'],
+  ['assessment', 'Skill assessment & interview', 'in NCC Academy'],
+  ['approval', 'Final approval', 'by NCC'],
+  ['kit', 'Toolkit purchase & onboarding', 'NCC partner kit'],
+  ['active', 'Partner activation & job access', 'start receiving jobs'],
+];

@@ -434,7 +434,9 @@ const ScrollToTop = () => {
         // Before activation a partner can use their profile, E-KYC, skill tests and the Academy.
         const onboardingPaths = ["/service-provider/onboarding", "/service-provider/ekyc", "/service-provider/skills-certifications", "/service-provider/assessments", "/service-provider/certificates", "/service-provider/academy", "/service-provider/kits", "/service-provider/profile", "/service-provider/growth", "/service-provider/personal-info", "/service-provider/help-support", "/service-provider/notifications", "/service-provider/verification"];
         if (user.providerAccess?.eligible === false && !onboardingPaths.some(path => pathname === path || pathname.startsWith(`${path}/`))) {
-          navigate("/service-provider/onboarding", { replace: true });
+          // Straight from joining or signing in, a partner who has not submitted E-KYC yet continues it.
+          const ekycOpen = ["DRAFT", "CHANGES_REQUESTED"].includes(user.providerAccess?.onboardingState);
+          navigate(ekycOpen && serviceProviderAuthPages.includes(pathname) ? "/service-provider/ekyc" : "/service-provider/onboarding", { replace: true });
           return;
         }
 

@@ -51,6 +51,8 @@ const schema = new mongoose.Schema({
   requestedCategories: [{ type: O, ref: 'Category' }],
   approvedCategories: [{ type: O, ref: 'Category' }],
   profile: {
+    // When the partner first saved their own name and details (step 1).
+    detailsGivenAt: Date,
     fatherName: String,
     dob: Date,
     gender: { type: String, enum: ['Male', 'Female', 'Other', 'Prefer not to say'] },

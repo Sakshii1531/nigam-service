@@ -1,29 +1,40 @@
-// Steps 1–5 of the partner application for a signed-in applicant. Each step
-// saves on its own, so the applicant can stop and continue later.
+// E-KYC for a signed-in partner, in five short screens:
+// 1 Basic profile · 2 Address & location · 3 Identity documents ·
+// 4 Professional & bank details · 5 Review & submit.
+// Each screen saves on its own, so the partner can stop and continue later.
+// NCC onboarding executives use the same screens (assisted E-KYC).
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, LoaderCircle, Plus, Save, Send, ShieldCheck, Trash2 } from 'lucide-react';
+import {
+  AirVent, AlertTriangle, ArrowLeft, BriefcaseBusiness, CalendarDays, Camera, Check, CheckCircle2, ChevronDown, Droplets, Fan, Flame, House, IdCard,
+  Landmark, LoaderCircle, LocateFixed, Mail, MapPin, Microwave, Plus, Refrigerator, ShieldCheck, Trash2, Tv, UserRound, Users, WashingMachine, Wrench,
+} from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
-import { Field, Section, Stepper, SelfieCapture, DocumentCard, TagInput, Toggle, DocStatus, input, primary, ghost, yellow, GENDERS, LANGUAGES, ADDRESS_PROOFS, VEHICLE_CLASSES, QUALIFICATIONS } from './parts';
+import { currentCoordinates, reverseGeocodeCoordinates } from '../../lib/googleMaps';
+import {
+  Field, ProgressHeader, IconInput, DocTiles, SelfieCapture, TagInput, input, primary, ghost, yellow,
+  GENDERS, LANGUAGES, ADDRESS_PROOFS, VEHICLE_CLASSES, QUALIFICATIONS, INDIAN_STATES, EXPERIENCE, DocStatus,
+} from './parts';
 
 const BASE = '/service-provider/application';
 const day = v => (v ? new Date(v).toISOString().slice(0, 10) : '');
 const emptyAddress = { house: '', street: '', village: '', district: '', city: '', state: '', pincode: '', landmark: '' };
-const HINTS = {
-  selfie: 'A live photo of your face. NCC compares it with your ID.',
-  addressProof: 'A recent bill, rent agreement or other proof showing your current address.',
-  aadhaar: 'Upload the masked Aadhaar (only the last 4 digits visible), front and back. Download it from the UIDAI website or mAadhaar app.',
-  pan: 'A clear photo or PDF of your PAN card.',
-  drivingLicence: 'Front and back of your driving licence.',
-  bankProof: 'A cancelled cheque or the first page of your passbook showing your name, account number and IFSC.',
-  qualification: 'Optional: your ITI, diploma or other certificate.',
+const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+const TITLES = {
+  1: ['Basic Information', 'Tell us about yourself'],
+  2: ['Address & Working Location', 'Where you live and where you want to work'],
+  3: ['Identity Verification', 'Upload clear photos or PDFs'],
+  4: ['Professional & Bank Details', 'Your work and where we pay you'],
+  5: ['Review Your Details', 'Check everything, then submit'],
 };
 
 function formFrom(data) {
   const a = data.application, p = a.profile || {}, dl = a.documents.drivingLicence.details || {};
+  // Until the partner saves step 1 their name is a placeholder ("New partner 3210").
+  const named = Boolean(p.detailsGivenAt || p.dob);
   return {
-    1: { name: data.provider.name || '', fatherName: p.fatherName || '', dob: day(p.dob), gender: p.gender || '' },
+    1: { name: named ? data.provider.name || '' : '', fatherName: p.fatherName || '', dob: day(p.dob), gender: p.gender || '' },
     2: { currentAddress: { ...emptyAddress, ...(p.currentAddress || {}) }, sameAsCurrent: p.sameAsCurrent ?? true, permanentAddress: { ...emptyAddress, ...(p.permanentAddress || {}) }, cityId: data.provider.cityId || '', addressProofType: a.documents.addressProof.details?.proofType || '' },
-    3: { aadhaarLast4: a.documents.aadhaar.details?.aadhaarLast4 || '', panNumber: a.panNumber || '', fieldRole: p.fieldRole !== false, licence: { number: a.licenceNumber || '', vehicleClass: dl.vehicleClass || '', issueDate: day(dl.issueDate), expiryDate: day(dl.expiryDate), issuingAuthority: dl.issuingAuthority || '' } },
+    3: { aadhaarLast4: a.documents.aadhaar.details?.aadhaarLast4 || '', panNumber: a.panNumber || '', fieldRole: p.fieldRole ?? null, licence: { number: a.licenceNumber || '', vehicleClass: dl.vehicleClass || '', issueDate: day(dl.issueDate), expiryDate: day(dl.expiryDate), issuingAuthority: dl.issuingAuthority || '' } },
     4: {
       experienceYears: p.experienceYears ?? '', previousCompany: p.previousCompany || '', qualification: p.qualification || '', certifications: p.certifications || '',
       categories: a.requestedCategories.map(c => c.id), productSkills: p.productSkills || [], brands: p.brands || [], languages: p.languages || [],
@@ -35,82 +46,156 @@ function formFrom(data) {
   };
 }
 
-function AddressFields({ value, onChange, prefix }) {
-  const set = (k, v) => onChange({ ...value, [k]: v });
-  const fields = [['house', 'House / flat number', true], ['street', 'Street / locality', true], ['village', 'Village / town', false], ['district', 'District', true], ['city', 'City', true], ['state', 'State', true], ['pincode', 'PIN code', true], ['landmark', 'Landmark', false]];
-  return <div className="grid gap-3 sm:grid-cols-2">{fields.map(([k, label, req]) => <Field key={k} label={label} required={req}><input className={input} name={`${prefix}-${k}`} value={value[k]} inputMode={k === 'pincode' ? 'numeric' : undefined} maxLength={k === 'pincode' ? 6 : 150} onChange={e => set(k, k === 'pincode' ? e.target.value.replace(/\D/g, '') : e.target.value)} /></Field>)}</div>;
+function Card({ title, hint, children, right }) {
+  return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    {(title || right) && <div className="flex items-start justify-between gap-2"><div>{title && <h3 className="text-sm font-bold text-slate-900">{title}</h3>}{hint && <p className="mt-0.5 text-xs leading-5 text-slate-500">{hint}</p>}</div>{right}</div>}
+    {children}
+  </section>;
 }
 
-function ContactVerify({ channel, provider, verified, onVerified, base, optional }) {
-  const [sent, setSent] = useState(false), [code, setCode] = useState(''), [email, setEmail] = useState(provider.email || ''), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  if (channel === 'email' && optional && !provider.email && !verified) return <EmailLater provider={provider} base={base} onVerified={onVerified} />;
-  if (verified) return <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700"><CheckCircle2 size={14} />{channel === 'mobile' ? provider.phone : provider.email} · verified by OTP</p>;
-  async function send() { setBusy(true); setError(''); try { await apiRequest(`${base}/contact/send`, { method: 'POST', auth: true, body: { channel, ...(channel === 'email' ? { value: email } : {}) } }); setSent(true); } catch (e) { setError(e.message); } finally { setBusy(false); } }
-  async function check() { setBusy(true); setError(''); try { onVerified(await apiRequest(`${base}/contact/verify`, { method: 'POST', auth: true, body: { channel, code, ...(channel === 'email' ? { value: email } : {}) } })); } catch (e) { setError(e.message); } finally { setBusy(false); } }
-  return <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3">
-    <p className="text-xs font-semibold text-amber-900">{channel === 'mobile' ? `Verify your mobile number ${provider.phone}` : 'Verify your email address'}</p>
-    <div className="flex flex-wrap gap-2">
-      {channel === 'email' && <input className={`${input} sm:max-w-xs`} type="email" aria-label="Email address" value={email} onChange={e => setEmail(e.target.value)} />}
-      <button type="button" className={ghost} disabled={busy} onClick={send}>{sent ? 'Resend code' : 'Send code'}</button>
-      {sent && <><input className={`${input} w-32`} inputMode="numeric" aria-label={`${channel} code`} placeholder="6-digit code" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} /><button type="button" className={primary} disabled={busy || code.length < 4} onClick={check}>Verify</button></>}
+function AddressFields({ value, onChange, prefix }) {
+  const set = (k, v) => onChange({ ...value, [k]: v });
+  const states = value.state && !INDIAN_STATES.includes(value.state) ? [value.state, ...INDIAN_STATES] : INDIAN_STATES;
+  return <div className="space-y-2.5">
+    <Field label="House / Flat No. (optional)"><IconInput icon={House} name={`${prefix}-house`} value={value.house} maxLength={150} onChange={e => set('house', e.target.value)} /></Field>
+    <Field label="Village / City" required><IconInput icon={MapPin} name={`${prefix}-city`} value={value.city} maxLength={150} onChange={e => set('city', e.target.value)} /></Field>
+    <div className="grid grid-cols-2 gap-2.5">
+      <Field label="District" required><input className={input} name={`${prefix}-district`} value={value.district} maxLength={100} onChange={e => set('district', e.target.value)} /></Field>
+      <Field label="PIN Code" required><input className={input} name={`${prefix}-pincode`} inputMode="numeric" maxLength={6} value={value.pincode} onChange={e => set('pincode', e.target.value.replace(/\D/g, ''))} /></Field>
     </div>
+    <Field label="State" required><select className={input} name={`${prefix}-state`} value={value.state} onChange={e => set('state', e.target.value)}><option value="">Select state</option>{states.map(s => <option key={s}>{s}</option>)}</select></Field>
+  </div>;
+}
+
+/** Email is optional; one that is given is confirmed by OTP. */
+function EmailBox({ provider, verified, base, onVerified }) {
+  const [email, setEmail] = useState(provider.email || ''), [sent, setSent] = useState(false), [code, setCode] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  if (verified && provider.email) return <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700"><CheckCircle2 size={14} />{provider.email} · verified</p>;
+  async function send() { setBusy(true); setError(''); try { await apiRequest(`${base}/contact/send`, { method: 'POST', auth: true, body: { channel: 'email', value: email.trim() }, silentError: true }); setSent(true); } catch (e) { setError(e.message); } finally { setBusy(false); } }
+  async function check() { setBusy(true); setError(''); try { onVerified(await apiRequest(`${base}/contact/verify`, { method: 'POST', auth: true, body: { channel: 'email', value: email.trim(), code }, silentError: true })); } catch (e) { setError(e.message); } finally { setBusy(false); } }
+  return <div className="space-y-2">
+    <div className="flex gap-2">
+      <div className="min-w-0 flex-1"><IconInput icon={Mail} type="email" aria-label="Email address (optional)" placeholder="Email Address (optional)" value={email} onChange={e => { setEmail(e.target.value); setSent(false); }} /></div>
+      {/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && <button type="button" className={ghost} disabled={busy} onClick={send}>{sent ? 'Resend' : 'Verify'}</button>}
+    </div>
+    {sent && <div className="flex gap-2"><input className={`${input} w-36`} inputMode="numeric" aria-label="Email code" placeholder="6-digit code" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} /><button type="button" className={primary} disabled={busy || code.length < 4} onClick={check}>Confirm</button></div>}
+    {sent && !error && <p className="text-[11px] text-slate-500">We sent a code to {email.trim()}.</p>}
+    {provider.email && !verified && !sent && <p className="text-[11px] font-semibold text-amber-700">Verify {provider.email} to keep it on your account.</p>}
     {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
   </div>;
+}
+
+function categoryIcon(c) {
+  const n = `${c.key || ''} ${c.name || ''}`.toLowerCase();
+  if (/\bac\b|air ?condition/.test(n)) return AirVent;
+  if (/refrig|fridge|freezer/.test(n)) return Refrigerator;
+  if (/wash/.test(n)) return WashingMachine;
+  if (/\btv\b|televis|\bled\b/.test(n)) return Tv;
+  if (/\bro\b|purifier|water/.test(n)) return Droplets;
+  if (/geyser|heater/.test(n)) return Flame;
+  if (/microwave|oven/.test(n)) return Microwave;
+  if (/fan|cooler|chimney/.test(n)) return Fan;
+  return Wrench;
 }
 
 const CONSENTS = [
   ['agreement', 'Partner Agreement', 'I agree to work as an independent NCC service partner: to follow NCC service standards, pricing and safety rules, to treat customers and their homes with respect, and to accept that NCC may suspend my account for misconduct, fraud or repeated complaints.'],
   ['terms', 'Terms & Conditions', 'I accept the NCC Partner Terms & Conditions, including how jobs are offered, how payouts and deductions work, and that my account can be used only by me.'],
-  ['privacy', 'Privacy & data consent', 'I allow NCC to collect, store and check my personal, identity, address, bank and skill details, including verifying my Aadhaar through UIDAI Secure QR, Offline e-KYC or DigiLocker, my PAN, driving licence and bank account, only to onboard and pay me as a partner. NCC will not store my full Aadhaar number.'],
-  ['declaration', 'Applicant declaration', 'I declare that everything I have entered and uploaded is true and belongs to me. I understand that false information or forged documents will lead to rejection and may be reported.'],
+  ['privacy', 'Privacy & Data Consent', 'I allow NCC to collect, store and check my personal, identity, address, bank and skill details, including verifying my Aadhaar through UIDAI Secure QR, Offline e-KYC or DigiLocker, my PAN, driving licence and bank account, only to onboard and pay me as a partner. NCC will not store my full Aadhaar number.'],
+  ['declaration', 'Applicant Declaration', 'I declare that everything I have entered and uploaded is true and belongs to me. I understand that false information or forged documents will lead to rejection and may be reported.'],
 ];
 
-/** Email is optional: a partner without one can add and verify it here, or skip it. */
-function EmailLater(props) {
+function Consent({ checked, onChange, title, text }) {
   const [open, setOpen] = useState(false);
-  if (!open) return <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">No email added (optional). <button type="button" className="font-bold text-[#0D47A1]" onClick={() => setOpen(true)}>Add an email</button></div>;
-  return <ContactVerify channel="email" provider={{ ...props.provider, email: '' }} verified={false} onVerified={props.onVerified} base={props.base} />;
+  return <div className="py-2">
+    <div className="flex items-center gap-2.5">
+      <input id={`consent-${title}`} type="checkbox" className="h-4 w-4 shrink-0 accent-[#0D47A1]" checked={checked} onChange={e => onChange(e.target.checked)} />
+      <label htmlFor={`consent-${title}`} className="flex-1 cursor-pointer text-sm font-semibold text-[#0D47A1]">{title}</label>
+      <button type="button" className="text-[11px] font-semibold text-slate-500" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Read'}</button>
+    </div>
+    {open && <p className="mt-2 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600">{text}</p>}
+  </div>;
 }
 
-export default function ApplicationWizard({ data, onChange, base = BASE, assisted = false }) {
+/** Asks the phone for location, camera and microphone once, so jobs and video checks work later. */
+function Permissions() {
+  const [state, setState] = useState('');
+  async function allow() {
+    setState('asking');
+    const results = await Promise.allSettled([
+      currentCoordinates(),
+      navigator.mediaDevices?.getUserMedia({ video: true, audio: true }).then(s => s.getTracks().forEach(t => t.stop())) ?? Promise.reject(new Error('no camera')),
+    ]);
+    setState(results.every(r => r.status === 'fulfilled') ? 'done' : 'partial');
+  }
+  return <div className="flex items-center gap-3 rounded-2xl border border-blue-100 bg-blue-50/70 p-3.5">
+    <ShieldCheck size={22} className="shrink-0 text-[#0D47A1]" />
+    <p className="flex-1 text-xs font-semibold leading-5 text-slate-700">Allow Location, Camera &amp; Microphone for better service{state === 'partial' && <span className="block font-normal text-amber-700">Some permissions were not given. You can allow them later in your phone settings.</span>}</p>
+    {state === 'done' ? <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700"><Check size={14} />Allowed</span>
+      : <button type="button" className="rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-[#0D47A1] ring-1 ring-blue-200" disabled={state === 'asking'} onClick={allow}>{state === 'asking' ? 'Asking…' : 'Allow'}</button>}
+  </div>;
+}
+
+export default function ApplicationWizard({ data, onChange, onSubmitted, base = BASE, assisted = false }) {
   const a = data.application;
   const correction = a.state === 'CHANGES_REQUESTED';
   const firstProblem = useMemo(() => {
     const doc = Object.values(a.documents).find(d => ['Rejected', 'Re-upload Required'].includes(d.status));
-    const steps = { selfie: 1, addressProof: 2, aadhaar: 3, pan: 3, drivingLicence: 3, bankProof: 4, qualification: 4 };
-    return doc ? steps[doc.key] : correction ? 1 : Math.min(Math.max(a.step || 1, 1), 5);
+    const steps = { selfie: 3, addressProof: 2, aadhaar: 3, pan: 3, drivingLicence: 3, bankProof: 4, qualification: 4 };
+    return doc ? steps[doc.key] : correction ? 5 : Math.min(Math.max(a.step || 1, 1), 5);
   }, [a, correction]);
   const [step, setStep] = useState(firstProblem);
   const [form, setForm] = useState(() => formFrom(data));
   const [cities, setCities] = useState(null), [categories, setCategories] = useState([]);
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState(''), [aadhaarConsent, setAadhaarConsent] = useState(Boolean(a.documents.aadhaar.details?.aadhaarLast4));
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState(''), [locating, setLocating] = useState(false), [allCategories, setAllCategories] = useState(false);
+  const [aadhaarConsent, setAadhaarConsent] = useState(Boolean(a.documents.aadhaar.details?.aadhaarLast4));
   useEffect(() => {
     apiRequest('/super-admin/cities/public').then(list => setCities(Array.isArray(list) ? list : [])).catch(() => setCities([]));
     apiRequest('/catalog/categories').then(list => setCategories(Array.isArray(list) ? list : [])).catch(() => {});
   }, []);
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'smooth' }); setError(''); setSaved(''); }, [step]);
   const f = form[step];
-  const set = (patch) => setForm(prev => ({ ...prev, [step]: { ...prev[step], ...patch } }));
+  const set = patch => { setError(''); setForm(prev => ({ ...prev, [step]: { ...prev[step], ...patch } })); };
   const docs = a.documents;
-  const upload = async (key, body) => onChange(await apiRequest(`${base}/documents/${key}`, { method: 'POST', auth: true, body }));
-  const missingFor = n => data.missing.filter(m => m.step === n);
-  const done = [1, 2, 3, 4, 5].filter(n => n < (a.step || 1) && !missingFor(n).length);
+  const docBase = `${base}/documents`;
+  const upload = async (key, body) => onChange(await apiRequest(`${docBase}/${key}`, { method: 'POST', auth: true, body, silentError: true }));
+  const missingFor = test => data.missing.filter(test);
+
+  // The working city follows the address unless the partner picked one.
+  function setCurrentAddress(address) {
+    const match = (cities || []).find(c => same(c.name, address.city) || same(c.name, address.district));
+    set({ currentAddress: address, ...(match && !form[2].cityId ? { cityId: match.id } : {}) });
+  }
+  async function detectLocation() {
+    setLocating(true); setError('');
+    try {
+      const { latitude, longitude } = await currentCoordinates();
+      const g = await reverseGeocodeCoordinates(latitude, longitude);
+      const state = INDIAN_STATES.find(s => same(s, g.state)) || g.state;
+      setCurrentAddress({ ...f.currentAddress, house: g.house || f.currentAddress.house, street: g.area || f.currentAddress.street, city: g.city || f.currentAddress.city, district: g.district || f.currentAddress.district, state: state || f.currentAddress.state, pincode: g.pincode || f.currentAddress.pincode });
+    } catch (e) { setError(e.message || 'Could not detect your location. Please type your address.'); } finally { setLocating(false); }
+  }
 
   function payload() {
+    if (step === 1) return { ...f, fatherName: f.fatherName.trim() };
     if (step === 2) return { ...f, permanentAddress: f.sameAsCurrent ? undefined : f.permanentAddress };
-    if (step === 3) return { aadhaarLast4: f.aadhaarLast4, panNumber: f.panNumber, fieldRole: f.fieldRole, ...(f.fieldRole ? { licence: { ...f.licence, issueDate: f.licence.issueDate || null, expiryDate: f.licence.expiryDate || null } } : {}) };
+    if (step === 3) {
+      if (f.fieldRole === null) throw new Error('Tell us whether you have a valid driving licence');
+      return { aadhaarLast4: f.aadhaarLast4, panNumber: f.panNumber, fieldRole: f.fieldRole, ...(f.fieldRole ? { licence: { ...f.licence, issueDate: f.licence.issueDate || null, expiryDate: f.licence.expiryDate || null } } : {}) };
+    }
     if (step === 4) {
+      if (f.experienceYears === '') throw new Error('Choose your work experience');
       if (f.bank.accountNumber !== f.bank.confirm) throw new Error('The two account numbers do not match');
       const { confirm: _confirm, ...bank } = f.bank;
-      return { ...f, experienceYears: Number(f.experienceYears || 0), bank, references: f.references.filter(r => r.name || r.phone) };
+      return { ...f, experienceYears: Number(f.experienceYears), bank, references: f.references.filter(r => r.name || r.phone) };
     }
     return f;
   }
   async function save(next) {
     setBusy(true); setError(''); setSaved('');
     try {
-      if (step === 3 && !aadhaarConsent) throw new Error('Give your consent for Aadhaar verification');
-      const result = await apiRequest(`${base}/steps/${step}`, { method: 'PATCH', auth: true, body: payload() });
+      if (step === 3 && !aadhaarConsent) throw new Error('Tick the Aadhaar verification consent');
+      const result = await apiRequest(`${base}/steps/${step}`, { method: 'PATCH', auth: true, body: payload(), silentError: true });
       onChange(result);
       if (step === 4) setForm(prev => ({ ...prev, 4: { ...prev[4], bank: { ...prev[4].bank, accountNumber: '', confirm: '' } } }));
       if (next) setStep(Math.min(step + 1, 5)); else setSaved('Saved. You can sign in any time to continue from here.');
@@ -118,146 +203,179 @@ export default function ApplicationWizard({ data, onChange, base = BASE, assiste
     } catch (e) { setError(e.message); return false; } finally { setBusy(false); }
   }
   async function submit() {
-    setBusy(true); setError('');
-    try { onChange(await apiRequest(`${base}/submit`, { method: 'POST', auth: true })); } catch (e) { setError(e.message); } finally { setBusy(false); }
+    if (!(await save(false))) return;
+    setBusy(true); setError(''); setSaved('');
+    try { const result = await apiRequest(`${base}/submit`, { method: 'POST', auth: true, silentError: true }); onChange(result); onSubmitted?.(result); } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
 
-  return <div className="space-y-5">
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#0D47A1]">{assisted ? `E-KYC for ${data.provider.name}` : 'E-KYC'}</p><p className="mt-1 text-xs text-slate-500">Application ID <strong className="text-slate-800">{a.applicationId}</strong></p></div><DocStatus status={a.stateLabel === 'Correction required' ? 'Re-upload Required' : 'Submitted'} /></div>
-      <Stepper current={step} done={done} />
-    </div>
-    {correction && <div className="flex gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"><AlertTriangle className="mt-0.5 shrink-0" size={18} /><div><p className="font-bold">NCC asked you to correct your application</p>{a.decisionReason && <p className="mt-1 leading-6">{a.decisionReason}</p>}<p className="mt-1 text-xs">Make the changes, upload any document marked “Re-upload Required”, then submit again from step 5.</p></div></div>}
+  const reviewRows = [
+    [1, 'Basic Profile', UserRound, m => m.step === 1],
+    [2, 'Address & Location', MapPin, m => m.step === 2],
+    [3, 'Documents', IdCard, m => m.step === 3],
+    [4, 'Professional Details', BriefcaseBusiness, m => m.step === 4 && !/bank/i.test(m.label)],
+    [4, 'Bank Details', Landmark, m => m.step === 4 && /bank/i.test(m.label)],
+  ];
+  const [title, subtitle] = TITLES[step];
 
-    {step === 1 && <>
-      <Section title="Basic information" description="Use your name exactly as it appears on your Aadhaar and PAN.">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Full name" required><input className={input} value={f.name} onChange={e => set({ name: e.target.value })} /></Field>
-          <Field label="Father's name" required><input className={input} value={f.fatherName} onChange={e => set({ fatherName: e.target.value })} /></Field>
-          <Field label="Date of birth" required><input className={input} type="date" max={day(Date.now())} value={f.dob} onChange={e => set({ dob: e.target.value })} /></Field>
-          <Field label="Gender" required><select className={input} value={f.gender} onChange={e => set({ gender: e.target.value })}><option value="">Select</option>{GENDERS.map(g => <option key={g}>{g}</option>)}</select></Field>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <ContactVerify channel="mobile" provider={data.provider} verified={Boolean(a.profile.mobileVerifiedAt)} onVerified={onChange} base={base} />
-          <ContactVerify channel="email" provider={data.provider} verified={Boolean(a.profile.emailVerifiedAt)} onVerified={onChange} base={base} optional />
-        </div>
-      </Section>
-      {['Not Submitted', 'Re-upload Required', 'Rejected'].includes(docs.selfie.status) && <Section title="Live selfie" description={docs.selfie.partnerMessage || 'Take a clear photo of your face with the front camera.'}><SelfieCapture value={null} onChange={async file => { const body = new FormData(); body.append('photo', file); try { await upload('selfie', body); } catch (e) { setError(e.message); } }} /></Section>}
-      <DocumentCard doc={docs.selfie} hint={HINTS.selfie} onUpload={upload} base={`${base}/documents`} />
-    </>}
+  return <div className="space-y-4">
+    {assisted && <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0D47A1]">E-KYC for {data.provider.name} · {a.applicationId}</p>}
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <ProgressHeader step={step} title={title} subtitle={subtitle} />
+    </div>
+    {correction && <div className="flex gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"><AlertTriangle className="mt-0.5 shrink-0" size={18} /><div><p className="font-bold">NCC asked you to correct your application</p>{a.decisionReason && <p className="mt-1 leading-6">{a.decisionReason}</p>}<p className="mt-1 text-xs">Make the changes, upload any document marked “Re-upload Required”, then submit again on the last screen.</p></div></div>}
+
+    {step === 1 && <Card>
+      <Field label="Full Name (as per official ID)" required><IconInput icon={UserRound} autoComplete="name" value={f.name} onChange={e => set({ name: e.target.value })} /></Field>
+      <Field label="Father's Name (optional)"><IconInput icon={Users} value={f.fatherName} onChange={e => set({ fatherName: e.target.value })} /></Field>
+      <Field label="Date of Birth" required><IconInput icon={CalendarDays} type="date" max={day(Date.now())} value={f.dob} onChange={e => set({ dob: e.target.value })} /></Field>
+      <Field label="Gender" required><IconInput icon={Users} as="select" value={f.gender} onChange={e => set({ gender: e.target.value })}><option value="">Select gender</option>{GENDERS.map(g => <option key={g}>{g}</option>)}</IconInput></Field>
+      <div className="space-y-1.5"><p className="text-xs font-semibold text-slate-700">Email Address (optional)</p><EmailBox provider={data.provider} verified={Boolean(a.profile.emailVerifiedAt)} base={base} onVerified={onChange} /></div>
+      <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700"><CheckCircle2 size={14} />Mobile {data.provider.phone} verified</p>
+    </Card>}
 
     {step === 2 && <>
-      <Section title="Current address" description="Where you live now."><AddressFields prefix="current" value={f.currentAddress} onChange={v => set({ currentAddress: v })} /></Section>
-      <Section title="Permanent address">
-        <Toggle checked={f.sameAsCurrent} onChange={v => set({ sameAsCurrent: v })}>My permanent address is the same as my current address</Toggle>
-        {!f.sameAsCurrent && <AddressFields prefix="permanent" value={f.permanentAddress} onChange={v => set({ permanentAddress: v })} />}
-      </Section>
-      <Section title="Operating city and address proof" description="Jobs come from the city you choose. Your area manager there reviews your application.">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Operating city / territory" required><select className={input} value={f.cityId} onChange={e => set({ cityId: e.target.value })}><option value="">Select a city</option>{(cities || []).map(c => <option key={c.id} value={c.id}>{c.name}{c.state ? `, ${c.state}` : ''}</option>)}</select></Field>
-          <Field label="Address proof type" required><select className={input} value={f.addressProofType} onChange={e => set({ addressProofType: e.target.value })}><option value="">Select</option>{ADDRESS_PROOFS.map(t => <option key={t}>{t}</option>)}</select></Field>
-        </div>
-        {cities && !cities.length && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-xs font-semibold text-amber-900">No service cities have been configured yet, so applications cannot be routed. Please try again later or contact NCC.</p>}
-      </Section>
-      <DocumentCard doc={docs.addressProof} hint={HINTS.addressProof} onUpload={upload} base={`${base}/documents`} />
+      <Card>
+        <button type="button" onClick={detectLocation} disabled={locating} className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-50 py-3 text-sm font-bold text-[#0D47A1] ring-1 ring-blue-100 transition hover:bg-blue-100 disabled:opacity-60">{locating ? <LoaderCircle size={16} className="animate-spin" /> : <LocateFixed size={16} />}Detect My Location</button>
+        <p className="text-xs font-bold text-slate-900">Current Address</p>
+        <AddressFields prefix="current" value={f.currentAddress} onChange={setCurrentAddress} />
+        <label className="flex cursor-pointer items-start gap-2.5 pt-1 text-sm text-slate-700"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#0D47A1]" checked={f.sameAsCurrent} onChange={e => set({ sameAsCurrent: e.target.checked })} />My permanent address is same as current address</label>
+        {!f.sameAsCurrent && <div className="space-y-2 border-t border-slate-100 pt-3"><p className="text-xs font-bold text-slate-900">Permanent Address</p><AddressFields prefix="permanent" value={f.permanentAddress} onChange={v => set({ permanentAddress: v })} /></div>}
+      </Card>
+      <Card title="Working city" hint="Jobs come from this city. It is filled from your address when NCC serves it.">
+        <Field label="Working city" required><IconInput icon={MapPin} as="select" value={f.cityId} onChange={e => set({ cityId: e.target.value })}><option value="">Select a city</option>{(cities || []).map(c => <option key={c.id} value={c.id}>{c.name}{c.state ? `, ${c.state}` : ''}</option>)}</IconInput></Field>
+        {cities && !cities.length && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-xs font-semibold text-amber-900">No service cities have been set up yet. Please try again later or contact NCC.</p>}
+      </Card>
+      <Card title="Address proof" hint="A recent bill, rent agreement or other proof of your current address.">
+        <Field label="Proof type" required><select className={input} value={f.addressProofType} onChange={e => set({ addressProofType: e.target.value })}><option value="">Select</option>{ADDRESS_PROOFS.map(t => <option key={t}>{t}</option>)}</select></Field>
+        <DocTiles doc={docs.addressProof} onUpload={upload} base={docBase} labels={{ front: 'Upload proof' }} />
+      </Card>
     </>}
 
     {step === 3 && <>
-      <Section title="Aadhaar" description="NCC verifies Aadhaar only through official UIDAI methods (Secure QR, Offline e-KYC or DigiLocker). A photo alone does not count as verification, and NCC keeps only the last 4 digits of your number.">
-        <Field label="Last 4 digits of your Aadhaar" required hint="Do not enter the full number."><input className={`${input} sm:max-w-[10rem]`} inputMode="numeric" maxLength={4} value={f.aadhaarLast4} onChange={e => set({ aadhaarLast4: e.target.value.replace(/\D/g, '').slice(0, 4) })} /></Field>
-        <Toggle checked={aadhaarConsent} onChange={setAadhaarConsent}>I consent to NCC verifying my Aadhaar using UIDAI Secure QR, Aadhaar Paperless Offline e-KYC or DigiLocker. I may be asked to share the QR, the e-KYC file and its share code, or a DigiLocker document.</Toggle>
-      </Section>
-      <DocumentCard doc={docs.aadhaar} hint={HINTS.aadhaar} onUpload={upload} base={`${base}/documents`} />
-      <Section title="PAN card">
-        <Field label="PAN number" required><input className={`${input} uppercase sm:max-w-xs`} maxLength={10} value={f.panNumber} onChange={e => set({ panNumber: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} placeholder="ABCDE1234F" /></Field>
-      </Section>
-      <DocumentCard doc={docs.pan} hint={HINTS.pan} onUpload={upload} base={`${base}/documents`} />
-      <Section title="Driving licence" description="Partners who ride to customers' homes need a valid licence.">
-        <div className="grid gap-2 sm:grid-cols-2">
-          {[[true, 'I will travel to customers on my own vehicle'], [false, 'I will not drive (for example, I work at a service centre)']].map(([v, label]) => <label key={label} className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm ${f.fieldRole === v ? 'border-[#0D47A1] bg-blue-50/60' : 'border-slate-200'}`}><input type="radio" name="fieldRole" className="mt-0.5 accent-[#0D47A1]" checked={f.fieldRole === v} onChange={() => set({ fieldRole: v })} />{label}</label>)}
-        </div>
-        {f.fieldRole ? <div className="grid gap-3 sm:grid-cols-2">
+      <Card title="Aadhaar Card" hint="Upload the masked Aadhaar (only the last 4 digits visible). NCC keeps only the last 4 digits.">
+        <DocTiles doc={docs.aadhaar} onUpload={upload} base={docBase} />
+        <Field label="Last 4 digits of Aadhaar" required><input className={`${input} max-w-[9rem] tracking-[0.3em]`} inputMode="numeric" maxLength={4} value={f.aadhaarLast4} onChange={e => set({ aadhaarLast4: e.target.value.replace(/\D/g, '').slice(0, 4) })} /></Field>
+        <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-5 text-slate-600"><input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#0D47A1]" checked={aadhaarConsent} onChange={e => { setAadhaarConsent(e.target.checked); setError(''); }} />I consent to NCC verifying my Aadhaar through UIDAI Secure QR, Offline e-KYC or DigiLocker.</label>
+      </Card>
+      <Card title="PAN Card">
+        <DocTiles doc={docs.pan} onUpload={upload} base={docBase} labels={{ front: 'Upload PAN Front' }} />
+        <Field label="PAN number" required><input className={`${input} uppercase tracking-wider`} maxLength={10} value={f.panNumber} onChange={e => set({ panNumber: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} placeholder="ABCDE1234F" /></Field>
+      </Card>
+      <Card title="Driving Licence" hint="Do you have a valid Driving Licence?">
+        <div className="grid grid-cols-2 gap-2">{[[true, 'Yes'], [false, 'No']].map(([v, label]) => <button type="button" key={label} aria-pressed={f.fieldRole === v} onClick={() => set({ fieldRole: v })} className={`rounded-xl border py-2.5 text-sm font-bold transition ${f.fieldRole === v ? 'border-[#0D47A1] bg-[#0D47A1] text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-blue-200'}`}>{label}</button>)}</div>
+        {f.fieldRole === true && <>
+          <DocTiles doc={docs.drivingLicence} onUpload={upload} base={docBase} />
           <Field label="Licence number" required><input className={`${input} uppercase`} value={f.licence.number} onChange={e => set({ licence: { ...f.licence, number: e.target.value.toUpperCase() } })} /></Field>
-          <Field label="Vehicle class" required><select className={input} value={f.licence.vehicleClass} onChange={e => set({ licence: { ...f.licence, vehicleClass: e.target.value } })}><option value="">Select</option>{VEHICLE_CLASSES.map(v => <option key={v}>{v}</option>)}</select></Field>
-          <Field label="Issue date"><input className={input} type="date" value={f.licence.issueDate} onChange={e => set({ licence: { ...f.licence, issueDate: e.target.value } })} /></Field>
-          <Field label="Valid till (expiry date)" required><input className={input} type="date" value={f.licence.expiryDate} onChange={e => set({ licence: { ...f.licence, expiryDate: e.target.value } })} /></Field>
-          <Field label="Issuing authority (RTO)" className="sm:col-span-2"><input className={input} value={f.licence.issuingAuthority} onChange={e => set({ licence: { ...f.licence, issuingAuthority: e.target.value } })} placeholder="e.g. RTO Indore" /></Field>
-        </div> : <p className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-500">NCC will confirm that a licence is not needed for your work.</p>}
-      </Section>
-      {(f.fieldRole || docs.drivingLicence.uploaded.length > 0) && <DocumentCard doc={{ ...docs.drivingLicence, required: f.fieldRole }} hint={HINTS.drivingLicence} onUpload={upload} base={`${base}/documents`} />}
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="Vehicle class" required><select className={input} value={f.licence.vehicleClass} onChange={e => set({ licence: { ...f.licence, vehicleClass: e.target.value } })}><option value="">Select</option>{VEHICLE_CLASSES.map(v => <option key={v}>{v}</option>)}</select></Field>
+            <Field label="Valid till" required><input className={input} type="date" value={f.licence.expiryDate} onChange={e => set({ licence: { ...f.licence, expiryDate: e.target.value } })} /></Field>
+          </div>
+        </>}
+        {f.fieldRole === false && <p className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-500">No problem. NCC will confirm that a licence is not needed for your work.</p>}
+      </Card>
+      <Card title="Live selfie" hint="Face the camera in good light, without a cap or sunglasses." right={docs.selfie.status !== 'Not Submitted' ? <DocStatus status={docs.selfie.status} /> : null}>
+        {docs.selfie.partnerMessage && <p className="rounded-xl bg-amber-100/70 p-3 text-xs font-semibold leading-5 text-amber-900">NCC says: {docs.selfie.partnerMessage}</p>}
+        {docs.selfie.uploaded.length > 0 && !['Re-upload Required', 'Rejected'].includes(docs.selfie.status)
+          ? <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700"><Camera size={14} />Selfie uploaded{docs.selfie.status !== 'Verified' && <> · <SelfieRetake onFile={async file => { const body = new FormData(); body.append('photo', file); try { await upload('selfie', body); } catch (e) { setError(e.message); } }} /></>}</p>
+          : <SelfieCapture value={null} onChange={async file => { const body = new FormData(); body.append('photo', file); try { await upload('selfie', body); } catch (e) { setError(e.message); } }} />}
+      </Card>
     </>}
 
     {step === 4 && <>
-      <Section title="Professional details">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Total work experience (years)" required><input className={input} type="number" min="0" max="60" value={f.experienceYears} onChange={e => set({ experienceYears: e.target.value })} /></Field>
-          <Field label="Previous company / service centre"><input className={input} value={f.previousCompany} onChange={e => set({ previousCompany: e.target.value })} /></Field>
-          <Field label="Technical qualification" required><select className={input} value={f.qualification} onChange={e => set({ qualification: e.target.value })}><option value="">Select</option>{QUALIFICATIONS.map(q => <option key={q}>{q}</option>)}</select></Field>
-          <Field label="ITI / diploma / other certifications"><input className={input} value={f.certifications} onChange={e => set({ certifications: e.target.value })} placeholder="e.g. ITI Refrigeration & AC, 2014" /></Field>
-        </div>
-        <fieldset><legend className="mb-2 text-xs font-semibold text-slate-700">Service categories <span className="text-red-500">*</span></legend>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{categories.map(c => { const on = f.categories.includes(c.id); return <label key={c.id} className={`flex cursor-pointer items-center gap-2 rounded-xl border p-2.5 text-sm ${on ? 'border-[#0D47A1] bg-blue-50/60 font-semibold text-[#0D47A1]' : 'border-slate-200 text-slate-700'}`}><input type="checkbox" className="accent-[#0D47A1]" checked={on} onChange={e => set({ categories: e.target.checked ? [...f.categories, c.id] : f.categories.filter(id => id !== c.id) })} />{c.name}</label>; })}</div>
+      <Card title="Professional Details">
+        <Field label="Work Experience" required><IconInput icon={BriefcaseBusiness} as="select" value={f.experienceYears} onChange={e => set({ experienceYears: e.target.value === '' ? '' : Number(e.target.value) })}>
+          <option value="">Select experience</option>
+          {f.experienceYears !== '' && !EXPERIENCE.some(([v]) => v === Number(f.experienceYears)) && <option value={f.experienceYears}>{f.experienceYears} years</option>}
+          {EXPERIENCE.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+        </IconInput></Field>
+        <Field label="Educational Qualification" required><select className={input} value={f.qualification} onChange={e => set({ qualification: e.target.value })}><option value="">Select qualification</option>{QUALIFICATIONS.map(q => <option key={q}>{q}</option>)}</select></Field>
+        <fieldset><legend className="mb-2 text-xs font-semibold text-slate-700">Service Categories <span className="font-normal text-slate-400">(select multiple)</span> <span className="text-red-500">*</span></legend>
+          <div className="grid grid-cols-3 gap-2">{(allCategories ? categories : categories.filter((c, i) => i < 9 || f.categories.includes(c.id))).map(c => {
+            const on = f.categories.includes(c.id), Icon = categoryIcon(c);
+            return <button type="button" key={c.id} aria-pressed={on} onClick={() => set({ categories: on ? f.categories.filter(id => id !== c.id) : [...f.categories, c.id] })} className={`relative flex flex-col items-center gap-1.5 rounded-2xl border p-2.5 text-center text-[11px] font-semibold leading-tight transition ${on ? 'border-[#0D47A1] bg-blue-50 text-[#0D47A1]' : 'border-slate-200 bg-white text-slate-600 hover:border-blue-200'}`}>
+              {on && <Check size={12} className="absolute right-1.5 top-1.5" />}<Icon size={22} className="text-[#0D47A1]" />{c.name}
+            </button>;
+          })}</div>
+          {categories.length > 9 && <button type="button" className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#0D47A1]" aria-expanded={allCategories} onClick={() => setAllCategories(!allCategories)}><ChevronDown size={14} className={allCategories ? 'rotate-180' : ''} />{allCategories ? 'Show fewer' : `Show all ${categories.length} services`}</button>}
         </fieldset>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Product-wise skills" hint="e.g. Split AC, Inverter AC, Front-load washer"><TagInput value={f.productSkills} onChange={v => set({ productSkills: v })} placeholder="Type and press Enter" /></Field>
-          <Field label="Brand experience" hint="Brands you have repaired"><TagInput value={f.brands} onChange={v => set({ brands: v })} suggestions={['LG', 'Samsung', 'Whirlpool', 'Voltas', 'Daikin', 'Godrej', 'IFB', 'Haier', 'Blue Star', 'Panasonic', 'Sony', 'Bosch']} placeholder="Type and press Enter" /></Field>
-        </div>
-        <fieldset><legend className="mb-2 text-xs font-semibold text-slate-700">Languages known <span className="text-red-500">*</span></legend>
-          <div className="flex flex-wrap gap-2">{LANGUAGES.map(l => { const on = f.languages.includes(l); return <button type="button" key={l} aria-pressed={on} onClick={() => set({ languages: on ? f.languages.filter(x => x !== l) : [...f.languages, l] })} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${on ? 'border-[#0D47A1] bg-[#0D47A1] text-white' : 'border-slate-200 bg-white text-slate-600'}`}>{l}</button>; })}</div>
+        <fieldset><legend className="mb-2 text-xs font-semibold text-slate-700">Languages you speak <span className="text-red-500">*</span></legend>
+          <div className="flex flex-wrap gap-1.5">{LANGUAGES.map(l => { const on = f.languages.includes(l); return <button type="button" key={l} aria-pressed={on} onClick={() => set({ languages: on ? f.languages.filter(x => x !== l) : [...f.languages, l] })} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${on ? 'border-[#0D47A1] bg-[#0D47A1] text-white' : 'border-slate-200 bg-white text-slate-600'}`}>{l}</button>; })}</div>
         </fieldset>
-      </Section>
-      <DocumentCard doc={docs.qualification} hint={HINTS.qualification} onUpload={upload} base={`${base}/documents`} />
-      <Section title="Bank details" description="Your payouts go to this account. It must be in your own name.">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Account holder name" required><input className={input} value={f.bank.holderName} onChange={e => set({ bank: { ...f.bank, holderName: e.target.value } })} /></Field>
+        <details className="group rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+          <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-bold text-[#0D47A1]">More about your work (optional)<ChevronDown size={15} className="transition group-open:rotate-180" /></summary>
+          <div className="mt-3 space-y-2.5">
+            <Field label="Previous company / service centre"><input className={input} value={f.previousCompany} onChange={e => set({ previousCompany: e.target.value })} /></Field>
+            <Field label="ITI / diploma / other certificates"><input className={input} value={f.certifications} onChange={e => set({ certifications: e.target.value })} placeholder="e.g. ITI Refrigeration & AC, 2014" /></Field>
+            <Field label="Product skills" hint="e.g. Split AC, Front-load washer"><TagInput value={f.productSkills} onChange={v => set({ productSkills: v })} placeholder="Type and press Enter" /></Field>
+            <Field label="Brands you have repaired"><TagInput value={f.brands} onChange={v => set({ brands: v })} placeholder="Type and press Enter" /></Field>
+            <div className="space-y-1.5"><p className="text-xs font-semibold text-slate-700">Qualification certificate</p><DocTiles doc={docs.qualification} onUpload={upload} base={docBase} labels={{ front: 'Upload certificate' }} /></div>
+          </div>
+        </details>
+      </Card>
+      <Card title="Bank Details" hint="Payouts go to this account. It must be in your own name.">
+        <Field label="Account Holder Name" required><IconInput icon={UserRound} value={f.bank.holderName} onChange={e => set({ bank: { ...f.bank, holderName: e.target.value } })} /></Field>
+        <div className="grid grid-cols-2 gap-2.5">
           <Field label="Bank name" required><input className={input} value={f.bank.bankName} onChange={e => set({ bank: { ...f.bank, bankName: e.target.value } })} /></Field>
-          <Field label="IFSC code" required><input className={`${input} uppercase`} maxLength={11} value={f.bank.ifsc} onChange={e => set({ bank: { ...f.bank, ifsc: e.target.value.toUpperCase() } })} placeholder="SBIN0001234" /></Field>
-          <div />
-          <Field label="Account number" required={!a.profile.bank?.accountMasked} hint={a.profile.bank?.accountMasked ? `Saved: ${a.profile.bank.accountMasked}. Leave blank to keep it.` : undefined}><input className={input} inputMode="numeric" autoComplete="off" value={f.bank.accountNumber} onChange={e => set({ bank: { ...f.bank, accountNumber: e.target.value.replace(/\D/g, '') } })} /></Field>
-          <Field label="Confirm account number" required={!a.profile.bank?.accountMasked}><input className={input} inputMode="numeric" autoComplete="off" value={f.bank.confirm} onChange={e => set({ bank: { ...f.bank, confirm: e.target.value.replace(/\D/g, '') } })} onPaste={e => e.preventDefault()} /></Field>
+          <Field label="IFSC" required><input className={`${input} uppercase`} maxLength={11} value={f.bank.ifsc} onChange={e => set({ bank: { ...f.bank, ifsc: e.target.value.toUpperCase() } })} placeholder="SBIN0001234" /></Field>
         </div>
-      </Section>
-      <DocumentCard doc={docs.bankProof} hint={HINTS.bankProof} onUpload={upload} base={`${base}/documents`} />
-      <Section title="Emergency contact and references">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Emergency contact name" required><input className={input} value={f.emergencyContact.name} onChange={e => set({ emergencyContact: { ...f.emergencyContact, name: e.target.value } })} /></Field>
-          <Field label="Relation" required><input className={input} value={f.emergencyContact.relation} onChange={e => set({ emergencyContact: { ...f.emergencyContact, relation: e.target.value } })} /></Field>
-          <Field label="Mobile number" required><input className={input} inputMode="numeric" maxLength={10} value={f.emergencyContact.phone} onChange={e => set({ emergencyContact: { ...f.emergencyContact, phone: e.target.value.replace(/\D/g, '') } })} /></Field>
+        <Field label="Account number" required={!a.profile.bank?.accountMasked} hint={a.profile.bank?.accountMasked ? `Saved: ${a.profile.bank.accountMasked}. Leave blank to keep it.` : undefined}><input className={input} inputMode="numeric" autoComplete="off" value={f.bank.accountNumber} onChange={e => set({ bank: { ...f.bank, accountNumber: e.target.value.replace(/\D/g, '') } })} /></Field>
+        <Field label="Confirm account number" required={!a.profile.bank?.accountMasked}><input className={input} inputMode="numeric" autoComplete="off" value={f.bank.confirm} onChange={e => set({ bank: { ...f.bank, confirm: e.target.value.replace(/\D/g, '') } })} onPaste={e => e.preventDefault()} /></Field>
+        <div className="space-y-1.5"><p className="text-xs font-semibold text-slate-700">Cancelled cheque or passbook <span className="text-red-500">*</span></p><DocTiles doc={docs.bankProof} onUpload={upload} base={docBase} labels={{ front: 'Upload cheque / passbook' }} /></div>
+      </Card>
+      <Card title="Emergency contact & reference" hint="Someone we can call in an emergency, and someone who knows your work.">
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field label="Contact name" required><input className={input} value={f.emergencyContact.name} onChange={e => set({ emergencyContact: { ...f.emergencyContact, name: e.target.value } })} /></Field>
+          <Field label="Relation" required><input className={input} value={f.emergencyContact.relation} onChange={e => set({ emergencyContact: { ...f.emergencyContact, relation: e.target.value } })} placeholder="e.g. Brother" /></Field>
         </div>
-        <p className="text-xs font-semibold text-slate-700">References (people who know your work) <span className="text-red-500">*</span></p>
-        {f.references.map((r, i) => <div key={i} className="grid items-end gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-[1fr_1fr_1fr_auto]">
-          <Field label={`Reference ${i + 1} name`}><input className={input} value={r.name} onChange={e => set({ references: f.references.map((x, j) => j === i ? { ...x, name: e.target.value } : x) })} /></Field>
-          <Field label="Mobile number"><input className={input} inputMode="numeric" maxLength={10} value={r.phone} onChange={e => set({ references: f.references.map((x, j) => j === i ? { ...x, phone: e.target.value.replace(/\D/g, '') } : x) })} /></Field>
+        <Field label="Contact mobile" required><input className={input} inputMode="numeric" maxLength={10} value={f.emergencyContact.phone} onChange={e => set({ emergencyContact: { ...f.emergencyContact, phone: e.target.value.replace(/\D/g, '') } })} /></Field>
+        {f.references.map((r, i) => <div key={i} className="space-y-2.5 rounded-xl bg-slate-50 p-3">
+          <div className="flex items-center justify-between"><p className="text-xs font-bold text-slate-700">Reference {i + 1}{i === 0 && <span className="text-red-500"> *</span>}</p>{f.references.length > 1 && <button type="button" className="rounded-lg p-1 text-slate-400 hover:text-red-600" aria-label={`Remove reference ${i + 1}`} onClick={() => set({ references: f.references.filter((_, j) => j !== i) })}><Trash2 size={14} /></button>}</div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="Name"><input className={input} value={r.name} onChange={e => set({ references: f.references.map((x, j) => j === i ? { ...x, name: e.target.value } : x) })} /></Field>
+            <Field label="Mobile"><input className={input} inputMode="numeric" maxLength={10} value={r.phone} onChange={e => set({ references: f.references.map((x, j) => j === i ? { ...x, phone: e.target.value.replace(/\D/g, '') } : x) })} /></Field>
+          </div>
           <Field label="How they know you"><input className={input} value={r.relation} onChange={e => set({ references: f.references.map((x, j) => j === i ? { ...x, relation: e.target.value } : x) })} placeholder="e.g. Former manager" /></Field>
-          {f.references.length > 1 ? <button type="button" className={ghost} aria-label={`Remove reference ${i + 1}`} onClick={() => set({ references: f.references.filter((_, j) => j !== i) })}><Trash2 size={15} /></button> : <span />}
         </div>)}
-        {f.references.length < 3 && <button type="button" className={ghost} onClick={() => set({ references: [...f.references, { name: '', phone: '', relation: '' }] })}><Plus size={15} />Add another reference</button>}
-      </Section>
+        {f.references.length < 3 && <button type="button" className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D47A1]" onClick={() => set({ references: [...f.references, { name: '', phone: '', relation: '' }] })}><Plus size={14} />Add another reference</button>}
+      </Card>
     </>}
 
     {step === 5 && <>
-      <Section title="Check before you submit" description="Anything still missing is listed here with its step.">
-        {data.missing.some(m => m.step < 5) ? <ul className="space-y-2">{data.missing.filter(m => m.step < 5).map(m => <li key={m.label} className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2 text-sm"><span className="text-amber-900">{m.label}</span><button type="button" className="shrink-0 text-xs font-bold text-[#0D47A1]" onClick={() => setStep(m.step)}>Go to step {m.step}</button></li>)}</ul>
-          : <p className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800"><CheckCircle2 size={17} />All details and documents are in.</p>}
-        <div className="grid gap-2 sm:grid-cols-2">{Object.values(docs).filter(d => d.required || d.uploaded.length).map(d => <div key={d.key} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs"><span className="font-semibold text-slate-700">{d.label}</span><DocStatus status={d.status} /></div>)}</div>
-      </Section>
-      <Section title="Agreement and consent" description="Read each one and tick to accept.">
-        {CONSENTS.map(([key, title, text]) => <Toggle key={key} checked={f.consents[key]} onChange={v => set({ consents: { ...f.consents, [key]: v } })}><strong className="block text-slate-900">{title}</strong><span className="mt-1 block text-xs leading-5 text-slate-500">{text}</span></Toggle>)}
-      </Section>
+      <Card>
+        <ul className="divide-y divide-slate-100">{reviewRows.map(([n, label, Icon, test]) => {
+          const missing = missingFor(test);
+          return <li key={label} className="py-2.5">
+            <div className="flex items-center gap-3">
+              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${missing.length ? 'bg-amber-50 text-amber-700' : 'bg-blue-50 text-[#0D47A1]'}`}><Icon size={16} /></span>
+              <span className="flex-1 text-sm font-semibold text-slate-800">{label}</span>
+              {missing.length ? <span className="text-[11px] font-semibold text-amber-700">{missing.length} missing</span> : <CheckCircle2 size={16} className="text-emerald-600" aria-label="Complete" />}
+              <button type="button" className="text-xs font-bold text-[#0D47A1]" onClick={() => setStep(n)}>Edit</button>
+            </div>
+            {missing.length > 0 && <p className="ml-11 mt-1 text-[11px] leading-4 text-amber-800">{missing.map(m => m.label).join(' · ')}</p>}
+          </li>;
+        })}</ul>
+      </Card>
+      <Card title="Agreement & consent">
+        <div className="divide-y divide-slate-100">{CONSENTS.map(([key, t, text]) => <Consent key={key} title={t} text={text} checked={f.consents[key]} onChange={v => set({ consents: { ...f.consents, [key]: v } })} />)}</div>
+      </Card>
+      {!assisted && <Permissions />}
     </>}
 
     {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
     {saved && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{saved}</p>}
-    <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:static sm:mx-0 sm:rounded-2xl sm:border sm:shadow-sm">
-      <button type="button" className={ghost} disabled={step === 1 || busy} onClick={() => setStep(step - 1)}><ArrowLeft size={15} />Back</button>
-      <div className="flex flex-wrap gap-2">
-        {step < 5 && <button type="button" className={ghost} disabled={busy} onClick={() => save(false)}><Save size={15} />Save &amp; continue later</button>}
-        {step < 5 ? <button type="button" className={primary} disabled={busy} onClick={() => save(true)}>{busy ? <LoaderCircle size={16} className="animate-spin" /> : null}Save &amp; next<ArrowRight size={15} /></button>
-          : <>
-            <button type="button" className={ghost} disabled={busy} onClick={() => save(false)}><ShieldCheck size={15} />Save consent</button>
-            <button type="button" className={yellow} disabled={busy || !Object.values(f.consents).every(Boolean)} onClick={async () => { if (await save(false)) await submit(); }}>{busy ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={16} />}{correction ? 'Submit corrections' : assisted ? 'Submit E-KYC for the partner' : 'Submit E-KYC'}</button>
-          </>}
+
+    <div className="sticky bottom-0 z-10 -mx-4 space-y-2 border-t border-slate-200 bg-white/95 px-4 pb-4 pt-3 backdrop-blur sm:static sm:mx-0 sm:rounded-2xl sm:border sm:shadow-sm">
+      {step < 5
+        ? <button type="button" className={`${yellow} w-full`} disabled={busy} onClick={() => save(true)}>{busy && <LoaderCircle size={16} className="animate-spin" />}Save &amp; Continue</button>
+        : <button type="button" className={`${primary} w-full`} disabled={busy || !Object.values(f.consents).every(Boolean)} onClick={submit}>{busy ? <LoaderCircle size={16} className="animate-spin" /> : <ShieldCheck size={16} />}{correction ? 'Submit corrections' : 'Submit E-KYC'}</button>}
+      <div className="flex items-center justify-between">
+        <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 disabled:opacity-40" disabled={step === 1 || busy} onClick={() => setStep(step - 1)}><ArrowLeft size={14} />Back</button>
+        {step < 5 && <button type="button" className="text-xs font-semibold text-[#0D47A1]" disabled={busy} onClick={() => save(false)}>Save &amp; finish later</button>}
       </div>
     </div>
   </div>;
+}
+
+function SelfieRetake({ onFile }) {
+  return <label className="cursor-pointer text-[#0D47A1] underline">Retake<input type="file" accept="image/*" capture="user" className="sr-only" onChange={e => { if (e.target.files?.[0]) onFile(e.target.files[0]); e.target.value = ''; }} /></label>;
 }

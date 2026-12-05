@@ -2,7 +2,7 @@
 // approval. One master record per partner: the ServiceProvider (who they are
 // once approved) plus its ProviderOnboarding (the application, its documents
 // and every decision on it). Nothing here is a second copy of either.
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import mongoose from 'mongoose';
 import ExcelJS from 'exceljs';
 import { ServiceProvider } from '../service-provider/serviceProvider.model.js';
@@ -13,7 +13,7 @@ import { ASM } from '../super-admin/asm.model.js';
 import { City } from '../super-admin/city.model.js';
 import { User } from '../auth/user.model.js';
 import { hashPassword } from '../auth/password.js';
-import { initiateOtp, consumeOtp, issueSession } from '../auth/auth.service.js';
+import { initiateOtp, consumeOtp, issueSession, resendOtp, verifyLoginOtp } from '../auth/auth.service.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { runInTransaction } from '../../utils/transaction.js';
 import { logAudit } from '../shared/auditLog.js';
@@ -92,30 +92,56 @@ export async function confirmOwnContact(provider, actor, { channel, value, code 
   return getOwnApplication(provider._id);
 }
 
-// ── Registration: basic details only, then straight into the app ──────────
-// Documents and verification are E-KYC, done later by the partner or with an
-// NCC onboarding executive's help. Only the mobile number is checked by OTP here.
+// ── Joining: mobile number and OTP, then straight into E-KYC ───────────────
+// One screen for everyone: a new number becomes a new partner account, a known
+// number simply signs in. No password is needed; partners sign in by OTP.
+const partnerUserByPhone = phone => User.findOne({ role: ROLE, phone });
+export async function sendMobileOtp({ phone }) {
+  const identifier = contactOf('mobile', phone);
+  if (await partnerUserByPhone(identifier)) return { ...(await resendOtp({ role: ROLE, identifier, purpose: 'login' })), existing: true };
+  return { ...(await initiateOtp({ role: ROLE, identifier, purpose: PURPOSE })), existing: false };
+}
+export async function verifyMobileOtp({ phone, code }) {
+  const identifier = contactOf('mobile', phone);
+  if (await partnerUserByPhone(identifier)) return { ...(await verifyLoginOtp({ role: ROLE, identifier, code })), existing: true };
+  await consumeOtp({ role: ROLE, identifier, code, purpose: PURPOSE });
+  return { ...(await startApplication({ phone: identifier, phoneProof: contactProof(identifier) })), existing: false };
+}
+
+// Creates the account. Only the verified mobile number is required; older app
+// versions and NCC staff may also send the basic details, city and password.
+// Until the partner fills step 1 their name is a placeholder NCC staff can
+// recognise ("New partner 3210").
 export async function startApplication(input) {
   const phone = contactOf('mobile', input.phone), email = input.email ? contactOf('email', input.email) : undefined;
   checkProof(phone, input.phoneProof, 'mobile number');
-  if (ageOn(input.dob) < 18) throw new ApiError(400, 'You must be 18 or older to register');
+  if (input.dob && ageOn(input.dob) < 18) throw new ApiError(400, 'You must be 18 or older to register');
   await assertContactFree('mobile', phone);
   if (email) await assertContactFree('email', email);
-  const city = await City.findOne({ _id: input.cityId, status: 'Active' });
-  if (!city) throw new ApiError(400, 'Choose an active city');
-  const categories = await resolveRequestedCategories(input.categories);
+  const city = input.cityId ? await City.findOne({ _id: input.cityId, status: 'Active' }) : null;
+  if (input.cityId && !city) throw new ApiError(400, 'Choose an active city');
+  const categories = input.categories?.length ? await resolveRequestedCategories(input.categories) : [];
   const applicationId = await generateHumanId(ID_PREFIXES.APPLICATION);
-  const passwordHash = await hashPassword(input.password);
+  // Partners sign in by OTP. Without a chosen password the account gets an unusable random one
+  // (the user model requires a hash); 'Forgot password' can still set a real one later.
+  const passwordHash = await hashPassword(input.password || randomBytes(32).toString('hex'));
+  const name = input.name || `New partner ${phone.slice(-4)}`;
   const now = new Date();
+  const area = city ? { city: city._id, serviceCityName: city.name, serviceStateName: city.state || input.state || '' } : {};
   let user, provider;
   try {
     ({ user, provider } = await runInTransaction(async session => {
-      const [created] = await User.create([{ role: ROLE, name: input.name, phone, ...(email ? { email } : {}), passwordHash, status: 'Active' }], { session });
-      const [sp] = await ServiceProvider.create([{ user: created._id, name: input.name, phone, ...(email ? { email } : {}), city: city._id, serviceCityName: city.name, serviceStateName: city.state || input.state || '', specs: [], approvedCategoryIds: [], onboardingPolicyVersion: 1, status: 'Pending', availability: 'Offline' }], { session });
+      const [created] = await User.create([{ role: ROLE, name, phone, ...(email ? { email } : {}), passwordHash, status: 'Active' }], { session });
+      const [sp] = await ServiceProvider.create([{ user: created._id, name, phone, ...(email ? { email } : {}), ...area, specs: [], approvedCategoryIds: [], onboardingPolicyVersion: 1, status: 'Pending', availability: 'Offline' }], { session });
       await ProviderOnboarding.create([{
         serviceProvider: sp._id, state: 'DRAFT', applicationId, step: 1,
         requestedCategories: categories.map(c => c._id),
-        profile: { fatherName: input.fatherName || undefined, dob: input.dob, gender: input.gender, mobileVerifiedAt: now, currentAddress: { city: city.name, district: input.district, state: city.state || input.state || '', pincode: input.pincode }, productSkills: input.skills || [] },
+        profile: {
+          ...(input.name ? { detailsGivenAt: now } : {}),
+          fatherName: input.fatherName || undefined, dob: input.dob || undefined, gender: input.gender || undefined, mobileVerifiedAt: now,
+          ...(city ? { currentAddress: { city: city.name, district: input.district, state: city.state || input.state || '', pincode: input.pincode } } : {}),
+          productSkills: input.skills || [],
+        },
         ekyc: { requestCount: 1, lastRequestAt: now, requests: [{ at: now, channel: 'auto', message: 'Sent automatically after registration' }] },
         events: [{ action: 'application.started', actor: created._id, actorRole: ROLE, message: 'Registered. Mobile verified by OTP. E-KYC requested.' }],
       }], { session });
@@ -158,9 +184,9 @@ export async function saveStep(providerId, actor, step, body) {
     if (!EDITABLE_STATES.includes(app.state)) throw new ApiError(409, 'NCC is reviewing your application. You can change it only if NCC asks for a correction.');
     const p = app.profile;
     if (step === 1) {
-      const changed = body.name !== provider.name || body.fatherName !== p.fatherName || body.gender !== p.gender || !sameDay(body.dob, p.dob);
+      const changed = body.name !== provider.name || (body.fatherName || undefined) !== (p.fatherName || undefined) || body.gender !== p.gender || !sameDay(body.dob, p.dob);
       if (ageOn(body.dob) < 18) throw new ApiError(400, 'You must be 18 or older to register');
-      provider.name = body.name; p.fatherName = body.fatherName; p.dob = body.dob; p.gender = body.gender;
+      provider.name = body.name; p.fatherName = body.fatherName || undefined; p.dob = body.dob; p.gender = body.gender; p.detailsGivenAt ||= new Date();
       await User.updateOne({ _id: provider.user }, { $set: { name: body.name } }, { session });
       if (changed) reopenCheck(app, 'personal', 'Personal details changed by the applicant');
     }

@@ -22,120 +22,147 @@ async function world(request) {
 }
 const noSideScroll = page => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
-test('a partner registers with basic details, gets into the app, and completes E-KYC later', async ({ page, request }) => {
-  test.setTimeout(150_000);
+test('a partner joins with mobile and OTP, completes the five E-KYC screens, and signs in again by OTP', async ({ page, request }) => {
+  test.setTimeout(180_000);
   const w = await world(request), phone = uniquePhone();
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.setViewportSize({ width: 390, height: 844 });
+
+  // 1–2. Mobile number, then OTP. No form and no password.
   await page.goto('/service-provider/apply');
-  await expect(page.getByRole('heading', { name: 'Partner registration' })).toBeVisible();
-  await page.getByLabel(/^Full name/).fill('Ravi Kumar');
-  await page.getByLabel(/^Father's name/).fill('Mohan Kumar');
-  await page.getByLabel(/^Date of birth/).fill('1992-04-10');
-  await page.getByLabel(/^Gender/).selectOption('Male');
-  await page.getByLabel(/^Mobile number/).fill(phone);
-  // Registering before the OTP is verified is refused.
-  await page.getByRole('button', { name: 'Register and open the app' }).click();
-  await expect(page.getByText('Verify your mobile number with the OTP')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /NCC Service Partner/ })).toBeVisible();
   await page.getByRole('button', { name: 'Send OTP' }).click();
-  await expect(page.getByLabel('Mobile OTP')).toBeVisible();
-  await page.getByLabel('Mobile OTP').fill(await lastOtp(request, phone));
-  await page.getByRole('button', { name: 'Verify', exact: true }).click();
-  await expect(page.getByText('Mobile number verified')).toBeVisible();
-  await page.getByLabel(/^City/).selectOption({ label: w.city.name });
-  await expect(page.getByLabel(/^State/)).toHaveValue('Madhya Pradesh');
-  await page.getByLabel(/^District/).fill('Indore');
-  await page.getByLabel(/^PIN code/).fill('452001');
-  for (const c of w.categories) await page.getByLabel(c.name, { exact: true }).check();
-  await page.getByLabel(/^Password/).fill('password123');
-  await page.getByLabel(/^Confirm password/).fill('password123');
-  expect(await noSideScroll(page)).toBe(true);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/reg-form.png`, fullPage: true });
-  await page.getByRole('button', { name: 'Register and open the app' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Enter your 10-digit mobile number');
+  await page.getByLabel('Mobile number').fill(phone);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-1-mobile.png` });
+  await page.getByRole('button', { name: 'Send OTP' }).click();
+  await expect(page.getByRole('heading', { name: 'Enter OTP' })).toBeVisible();
+  await expect(page.getByText(/Resend OTP in 00:\d\d/)).toBeVisible();
+  await page.getByLabel('OTP digit 1').fill('000000');
+  await page.getByRole('button', { name: 'Verify & Continue' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Incorrect code');
+  await page.getByLabel('OTP digit 1').fill(await lastOtp(request, phone));
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-2-otp.png` });
+  await page.getByRole('button', { name: 'Verify & Continue' }).click();
 
-  // Straight into the app: a basic dashboard with E-KYC pending and work locked.
-  await expect(page).toHaveURL(/\/service-provider\/onboarding$/);
-  await expect(page.getByRole('heading', { name: 'Hi, Ravi' })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Onboarding progress' }).locator('li')).toHaveCount(7);
-  await expect(page.getByRole('heading', { name: 'Next: complete your E-KYC' })).toBeVisible();
-  await expect(page.getByText('Pending · Not started')).toBeVisible();
-  await expect(page.locator('[aria-disabled="true"]', { hasText: 'Jobs' })).toBeVisible();
-  expect(await noSideScroll(page)).toBe(true);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/dashboard.png`, fullPage: true });
-  await page.getByRole('link', { name: /Skill & Certification/ }).click();
-  await expect(page).toHaveURL(/\/service-provider\/skills-certifications$/);
-  await page.goto('/service-provider/academy');
-  await expect(page).toHaveURL(/\/service-provider\/academy$/);
-  await page.goto('/service-provider/earnings');
-  await expect(page).toHaveURL(/\/service-provider\/onboarding$/);
-
-  await page.getByRole('link', { name: 'Start E-KYC' }).click();
+  // 3. Basic profile: straight into E-KYC. Father's name and email are optional.
   await expect(page).toHaveURL(/\/service-provider\/ekyc$/);
-  await expect(page.getByText('Step 1 of 5 · Basic information')).toBeVisible();
-  await expect(page.getByLabel(/^Full name/)).toHaveValue('Ravi Kumar');
-  await expect(page.getByText('No email added (optional).')).toBeVisible();
-  await page.locator('input[type=file][capture="user"]').setInputFiles({ name: 'selfie.png', mimeType: 'image/png', buffer: PNG });
-  await expect(page.getByText('Photo · uploaded')).toBeVisible();
-  await page.getByRole('button', { name: /Save & next/ }).click();
-  await expect(page.getByText('Step 2 of 5 · Address & location')).toBeVisible();
-  // Registration details are already filled in.
-  await expect(page.getByLabel(/^PIN code/)).toHaveValue('452001');
-  await page.getByLabel(/^House \/ flat number/).fill('12');
-  await page.getByLabel(/^Street \/ locality/).fill('MG Road');
-  await page.getByLabel(/^Address proof type/).selectOption('Electricity bill');
-  await page.getByLabel('Upload Address proof front').setInputFiles(PDF);
-  await expect(page.getByText('Front · uploaded')).toBeVisible();
-  // Stop and come back later: step 2 is saved, so E-KYC reopens at step 3.
-  await page.getByRole('button', { name: /Save & continue later/ }).click();
-  await expect(page.getByRole('status')).toContainText('Saved');
-  await page.reload();
-  await expect(page.getByText('Step 3 of 5 · Identity & documents')).toBeVisible();
+  await expect(page.getByText('1 of 5')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Basic Information' })).toBeVisible();
+  await expect(page.getByLabel(/^Full Name/)).toHaveValue('');
+  await expect(page.getByText(`Mobile ${phone} verified`)).toBeVisible();
+  await page.getByLabel(/^Full Name/).fill('Ravi Kumar');
+  await page.getByLabel(/^Date of Birth/).fill('1992-04-10');
+  await page.getByLabel(/^Gender/).selectOption('Male');
+  expect(await noSideScroll(page)).toBe(true);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-3-basic.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Save & Continue' }).click();
 
-  await page.getByLabel(/^Last 4 digits of your Aadhaar/).fill('4321');
-  await page.getByText('I consent to NCC verifying my Aadhaar').click();
+  // 4. Address & location. House number is optional.
+  await expect(page.getByText('2 of 5')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Detect My Location' })).toBeVisible();
+  await page.getByLabel(/^Village \/ City/).first().fill('Indore');
+  await page.getByLabel(/^District/).first().fill('Indore');
+  await page.getByLabel(/^PIN Code/).first().fill('452001');
+  await page.getByLabel(/^State/).first().selectOption('Madhya Pradesh');
+  await expect(page.getByLabel('My permanent address is same as current address')).toBeChecked();
+  await page.getByLabel(/^Working city/).selectOption({ label: `${w.city.name}, Madhya Pradesh` });
+  await page.getByLabel(/^Proof type/).selectOption('Electricity bill');
+  await page.getByLabel('Upload Address proof front').setInputFiles(PDF);
+  await expect(page.getByText('Uploaded', { exact: true })).toHaveCount(1);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-4-address.png`, fullPage: true });
+  // Stop and come back later: E-KYC reopens on the next screen.
+  await page.getByRole('button', { name: 'Save & finish later' }).click();
+  await expect(page.getByText(/^Saved. You can sign in any time/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('3 of 5')).toBeVisible();
+
+  // 5. Identity documents: upload tiles, licence yes/no, live selfie.
+  await expect(page.getByRole('heading', { name: 'Identity Verification' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save & Continue' }).click();
+  await expect(page.getByRole('alert')).toContainText('Tick the Aadhaar verification consent');
   await page.getByLabel('Upload Aadhaar front').setInputFiles(PDF);
   await page.getByLabel('Upload Aadhaar back').setInputFiles(PDF);
-  await page.getByLabel(/^PAN number/).fill('ABCDE1234F');
+  await page.getByLabel(/^Last 4 digits of Aadhaar/).fill('4321');
+  await page.getByText('I consent to NCC verifying my Aadhaar').click();
   await page.getByLabel('Upload PAN card front').setInputFiles(PDF);
+  await page.getByLabel(/^PAN number/).fill(`ABCDE${phone.slice(-4)}F`);
+  await page.getByRole('button', { name: 'Yes', exact: true }).click();
+  await page.getByLabel('Upload Driving licence front').setInputFiles(PDF);
+  await page.getByLabel('Upload Driving licence back').setInputFiles(PDF);
   await page.getByLabel(/^Licence number/).fill(`MP09${phone}`);
   await page.getByLabel(/^Vehicle class/).selectOption({ index: 1 });
   await page.getByLabel(/^Valid till/).fill('2035-01-01');
-  await page.getByLabel('Upload Driving licence front').setInputFiles(PDF);
-  await page.getByLabel('Upload Driving licence back').setInputFiles(PDF);
-  await expect(page.locator('text=Back · uploaded')).toHaveCount(2);
-  await page.getByRole('button', { name: /Save & next/ }).click();
+  await page.locator('input[type=file][capture="user"]').first().setInputFiles({ name: 'selfie.png', mimeType: 'image/png', buffer: PNG });
+  await expect(page.getByText('Selfie uploaded')).toBeVisible();
+  await expect(page.getByText('Uploaded', { exact: true })).toHaveCount(5);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-5-identity.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Save & Continue' }).click();
 
-  await expect(page.getByText('Step 4 of 5 · Professional & bank')).toBeVisible();
-  for (const c of w.categories) await expect(page.getByLabel(c.name, { exact: true })).toBeChecked();
-  await page.getByLabel(/^Total work experience/).fill('6');
-  await page.getByLabel(/^Technical qualification/).selectOption('ITI');
+  // 6. Professional & bank details.
+  await expect(page.getByText('4 of 5')).toBeVisible();
+  await page.getByLabel(/^Work Experience/).selectOption('6–10 years');
+  await page.getByLabel(/^Educational Qualification/).selectOption('ITI');
+  const more = page.getByRole('button', { name: /^Show all \d+ services$/ });
+  if (await more.count()) await more.click();
+  for (const c of w.categories) await page.getByRole('button', { name: c.name, exact: true }).click();
   await page.getByRole('button', { name: 'Hindi', exact: true }).click();
-  await page.getByLabel(/^Account holder name/).fill('Ravi Kumar');
+  await page.getByLabel(/^Account Holder Name/).fill('Ravi Kumar');
   await page.getByLabel(/^Bank name/).fill('State Bank of India');
-  await page.getByLabel(/^IFSC code/).fill('SBIN0001234');
+  await page.getByLabel(/^IFSC/).fill('SBIN0001234');
   await page.getByLabel(/^Account number/).fill('123456789012');
   await page.getByLabel(/^Confirm account number/).fill('123456789012');
   await page.getByLabel('Upload Bank proof front').setInputFiles(PDF);
-  await page.getByLabel(/^Emergency contact name/).fill('Sita Devi');
+  await expect(page.getByText('Uploaded', { exact: true })).toHaveCount(1);
+  await page.getByLabel(/^Contact name/).fill('Sita Devi');
   await page.getByLabel(/^Relation/).fill('Mother');
-  await page.getByLabel(/^Mobile number/).first().fill('9000000001');
-  await page.getByLabel('Reference 1 name').fill('Anil Verma');
-  await page.getByLabel('Mobile number').nth(1).fill('9000000002');
-  await expect(page.getByText('Front · uploaded')).toHaveCount(1);
-  await page.getByRole('button', { name: /Save & next/ }).click();
+  await page.getByLabel(/^Contact mobile/).fill('9000000001');
+  await page.getByLabel('Name', { exact: true }).fill('Anil Verma');
+  await page.getByLabel('Mobile', { exact: true }).fill('9000000002');
+  expect(await noSideScroll(page)).toBe(true);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-6-professional.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Save & Continue' }).click();
 
-  await expect(page.getByText('Step 5 of 5 · Final submission')).toBeVisible();
-  await expect(page.getByText('All details and documents are in.')).toBeVisible();
-  for (const consent of ['Partner Agreement', 'Terms & Conditions', 'Privacy & data consent', 'Applicant declaration']) await page.getByText(consent, { exact: true }).click();
+  // 7. Review & submit: every section complete, four consents, then Submit E-KYC.
+  await expect(page.getByText('5 of 5')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Review Your Details' })).toBeVisible();
+  await expect(page.getByText(/\d+ missing/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit' })).toHaveCount(5);
+  await expect(page.getByRole('button', { name: 'Submit E-KYC' })).toBeDisabled();
+  for (const consent of ['Partner Agreement', 'Terms & Conditions', 'Privacy & Data Consent', 'Applicant Declaration']) await page.getByLabel(consent, { exact: true }).check();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-7-review.png`, fullPage: true });
   await page.getByRole('button', { name: 'Submit E-KYC' }).click();
-  await expect(page.getByText('Your E-KYC is submitted. NCC is checking it.')).toBeVisible();
-  await page.getByRole('link', { name: 'Back to my dashboard' }).click();
+
+  // 8. Confirmation and what happens next.
+  await expect(page.getByRole('heading', { name: /Submitted Successfully/ })).toBeVisible();
+  await expect(page.getByText('Your application is now under NCC verification.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What happens next?' })).toBeVisible();
+  for (const next of ['Document verification', 'Skill assessment & interview', 'Final approval', 'Toolkit purchase & onboarding', 'Partner activation & job access']) await expect(page.getByText(next, { exact: true })).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-8-success.png`, fullPage: true });
+  await page.getByRole('link', { name: 'Go to Dashboard' }).click();
+  await expect(page).toHaveURL(/\/service-provider\/onboarding$/);
+  await expect(page.getByRole('heading', { name: 'Hi, Ravi' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'NCC is verifying your E-KYC. Meanwhile, get certified' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Go Online', exact: true })).toHaveCount(0);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/dashboard-submitted.png`, fullPage: true });
+  await page.goto('/service-provider/earnings');
+  await expect(page).toHaveURL(/\/service-provider\/onboarding$/);
 
   const rows = await call(request, 'get', `/super-admin/service-partners?status=pending&search=${phone}`, w.admin.accessToken);
   expect(rows).toHaveLength(1);
-  expect(rows[0]).toMatchObject({ partnerStatus: 'Pending', stage: 'Pending verification', partnerId: null, asm: null, ekycStatus: 'Submitted' });
+  expect(rows[0]).toMatchObject({ name: 'Ravi Kumar', partnerStatus: 'Pending', stage: 'Pending verification', partnerId: null, asm: null, ekycStatus: 'Submitted' });
+
+  // Signing in later: the same mobile number and OTP, no password.
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.goto('/service-provider/login');
+  await expect(page.getByRole('heading', { name: 'Welcome back, Partner' })).toBeVisible();
+  await page.getByLabel('Mobile number').fill(phone);
+  await page.getByRole('button', { name: 'Send OTP' }).click();
+  await expect(page.getByRole('heading', { name: 'Enter OTP' })).toBeVisible();
+  await page.getByLabel('OTP digit 1').fill(await lastOtp(request, phone));
+  await page.getByRole('button', { name: 'Verify & Continue' }).click();
+  await expect(page).toHaveURL(/\/service-provider\/onboarding$/);
+  await expect(page.getByRole('heading', { name: 'Hi, Ravi' })).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test('an onboarding executive follows up and fills in E-KYC for a partner', async ({ browser, request }) => {
@@ -196,8 +223,15 @@ test('an onboarding executive follows up and fills in E-KYC for a partner', asyn
   await card.getByRole('link', { name: 'Fill E-KYC for the partner' }).click();
   await expect(page).toHaveURL(new RegExp(`/super-admin/service-partners/${id}/ekyc$`));
   await expect(page.getByText('on behalf of Gopal Das')).toBeVisible();
-  await page.locator('input[type=file][capture="user"]').setInputFiles({ name: 'selfie.png', mimeType: 'image/png', buffer: PNG });
-  await expect(page.getByText('Photo · uploaded')).toBeVisible();
+  // Registration details carry over; the executive saves the first two screens and takes the selfie on screen 3.
+  await expect(page.getByText('1 of 5')).toBeVisible();
+  await page.getByRole('button', { name: 'Save & Continue' }).click();
+  await expect(page.getByText('2 of 5')).toBeVisible();
+  await page.getByLabel(/^Proof type/).selectOption('Electricity bill');
+  await page.getByRole('button', { name: 'Save & Continue' }).click();
+  await expect(page.getByText('3 of 5')).toBeVisible();
+  await page.locator('input[type=file][capture="user"]').first().setInputFiles({ name: 'selfie.png', mimeType: 'image/png', buffer: PNG });
+  await expect(page.getByText('Selfie uploaded')).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/exec-assisted.png`, fullPage: true });
   const app = await call(request, 'get', `/super-admin/service-partners/${id}`, w.admin.accessToken);
   expect(app.ekyc).toMatchObject({ status: 'In progress', assignedName: 'Priya Onboarding' });

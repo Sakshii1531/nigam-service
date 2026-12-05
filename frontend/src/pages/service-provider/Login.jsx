@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Phone, Mail, Lock, Briefcase, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError } from '../../lib/apiClient';
+import PartnerJoin from './Join';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -35,6 +36,7 @@ const ServiceProviderLogin = () => {
   const [error, setError] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [identifierTouched, setIdentifierTouched] = useState(false);
+  const [usePassword, setUsePassword] = useState(false);
 
   const mode = identifierMode(identifier);
   const fieldError = identifierTouched ? identifierError(identifier) : '';
@@ -67,6 +69,9 @@ const ServiceProviderLogin = () => {
       setSubmitting(false);
     }
   };
+
+  // Partners sign in by mobile OTP; a password still works for those who have one.
+  if (!usePassword) return <PartnerJoin mode="login" onUsePassword={() => setUsePassword(true)} />;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] relative overflow-x-hidden">
@@ -188,13 +193,12 @@ const ServiceProviderLogin = () => {
 
         {/* Footer */}
         <div className="mt-4 text-center text-xs text-slate-500 border-t border-slate-100 pt-3">
-          Want to become a partner?{' '}
           <button
             type="button"
-            onClick={() => navigate('/service-provider/apply')}
+            onClick={() => setUsePassword(false)}
             className="font-bold text-brand-blue hover:text-blue-800 transition-colors"
           >
-            Apply Now
+            Sign in with mobile OTP instead
           </button>
         </div>
 
