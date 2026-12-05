@@ -5,6 +5,8 @@ import { API, PNG, call, lastOtp, uniquePhone, startApplicant, completeApplicant
 
 const PDF = { name: 'doc.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%e2e\n') };
 const SHOTS = process.env.SPM_SHOTS;
+// Guide screenshots: show the sticky action bar in place and hide passing toasts.
+const SHOT_CSS = '.sticky { position: static !important; } [aria-label="Notifications"] { display: none !important; }';
 async function adminSession(request) {
   const email = `spm-admin-${randomUUID().slice(0, 8)}@e2e.test`;
   await request.post(`${API}/_dev/test-user`, { data: { role: 'super_admin', email, password: 'password123', name: 'NCC Admin' } });
@@ -34,7 +36,7 @@ test('a partner joins with mobile and OTP, completes the five E-KYC screens, and
   await page.getByRole('button', { name: 'Send OTP' }).click();
   await expect(page.getByRole('alert')).toHaveText('Enter your 10-digit mobile number');
   await page.getByLabel('Mobile number').fill(phone);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-1-mobile.png` });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-1-mobile.png`, style: SHOT_CSS });
   await page.getByRole('button', { name: 'Send OTP' }).click();
   await expect(page.getByRole('heading', { name: 'Enter OTP' })).toBeVisible();
   await expect(page.getByText(/Resend OTP in 00:\d\d/)).toBeVisible();
@@ -42,7 +44,7 @@ test('a partner joins with mobile and OTP, completes the five E-KYC screens, and
   await page.getByRole('button', { name: 'Verify & Continue' }).click();
   await expect(page.getByRole('alert')).toHaveText('Incorrect code');
   await page.getByLabel('OTP digit 1').fill(await lastOtp(request, phone));
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-2-otp.png` });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-2-otp.png`, style: SHOT_CSS });
   await page.getByRole('button', { name: 'Verify & Continue' }).click();
 
   // 3. Basic profile: straight into E-KYC. Father's name and email are optional.
@@ -55,7 +57,7 @@ test('a partner joins with mobile and OTP, completes the five E-KYC screens, and
   await page.getByLabel(/^Date of Birth/).fill('1992-04-10');
   await page.getByLabel(/^Gender/).selectOption('Male');
   expect(await noSideScroll(page)).toBe(true);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-3-basic.png`, fullPage: true });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-3-basic.png`, fullPage: true, style: SHOT_CSS });
   await page.getByRole('button', { name: 'Save & Continue' }).click();
 
   // 4. Address & location. House number is optional.
@@ -70,7 +72,7 @@ test('a partner joins with mobile and OTP, completes the five E-KYC screens, and
   await page.getByLabel(/^Proof type/).selectOption('Electricity bill');
   await page.getByLabel('Upload Address proof front').setInputFiles(PDF);
   await expect(page.getByText('Uploaded', { exact: true })).toHaveCount(1);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-4-address.png`, fullPage: true });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-4-address.png`, fullPage: true, style: SHOT_CSS });
   // Stop and come back later: E-KYC reopens on the next screen.
   await page.getByRole('button', { name: 'Save & finish later' }).click();
   await expect(page.getByText(/^Saved. You can sign in any time/)).toBeVisible();
@@ -96,7 +98,7 @@ test('a partner joins with mobile and OTP, completes the five E-KYC screens, and
   await page.locator('input[type=file][capture="user"]').first().setInputFiles({ name: 'selfie.png', mimeType: 'image/png', buffer: PNG });
   await expect(page.getByText('Selfie uploaded')).toBeVisible();
   await expect(page.getByText('Uploaded', { exact: true })).toHaveCount(5);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-5-identity.png`, fullPage: true });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-5-identity.png`, fullPage: true, style: SHOT_CSS });
   await page.getByRole('button', { name: 'Save & Continue' }).click();
 
   // 6. Professional & bank details.
@@ -104,6 +106,7 @@ test('a partner joins with mobile and OTP, completes the five E-KYC screens, and
   await page.getByLabel(/^Work Experience/).selectOption('6–10 years');
   await page.getByLabel(/^Educational Qualification/).selectOption('ITI');
   const more = page.getByRole('button', { name: /^Show all \d+ services$/ });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-6a-categories.png`, fullPage: true, style: SHOT_CSS });
   if (await more.count()) await more.click();
   for (const c of w.categories) await page.getByRole('button', { name: c.name, exact: true }).click();
   await page.getByRole('button', { name: 'Hindi', exact: true }).click();
@@ -120,7 +123,7 @@ test('a partner joins with mobile and OTP, completes the five E-KYC screens, and
   await page.getByLabel('Name', { exact: true }).fill('Anil Verma');
   await page.getByLabel('Mobile', { exact: true }).fill('9000000002');
   expect(await noSideScroll(page)).toBe(true);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-6-professional.png`, fullPage: true });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-6-professional.png`, fullPage: true, style: SHOT_CSS });
   await page.getByRole('button', { name: 'Save & Continue' }).click();
 
   // 7. Review & submit: every section complete, four consents, then Submit E-KYC.
@@ -130,7 +133,7 @@ test('a partner joins with mobile and OTP, completes the five E-KYC screens, and
   await expect(page.getByRole('button', { name: 'Edit' })).toHaveCount(5);
   await expect(page.getByRole('button', { name: 'Submit E-KYC' })).toBeDisabled();
   for (const consent of ['Partner Agreement', 'Terms & Conditions', 'Privacy & Data Consent', 'Applicant Declaration']) await page.getByLabel(consent, { exact: true }).check();
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-7-review.png`, fullPage: true });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-7-review.png`, fullPage: true, style: SHOT_CSS });
   await page.getByRole('button', { name: 'Submit E-KYC' }).click();
 
   // 8. Confirmation and what happens next.
@@ -138,7 +141,7 @@ test('a partner joins with mobile and OTP, completes the five E-KYC screens, and
   await expect(page.getByText('Your application is now under NCC verification.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'What happens next?' })).toBeVisible();
   for (const next of ['Document verification', 'Skill assessment & interview', 'Final approval', 'Toolkit purchase & onboarding', 'Partner activation & job access']) await expect(page.getByText(next, { exact: true })).toBeVisible();
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-8-success.png`, fullPage: true });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-8-success.png`, fullPage: true, style: SHOT_CSS });
   await page.getByRole('link', { name: 'Go to Dashboard' }).click();
   await expect(page).toHaveURL(/\/service-provider\/onboarding$/);
   await expect(page.getByRole('heading', { name: 'Hi, Ravi' })).toBeVisible();
@@ -232,7 +235,7 @@ test('an onboarding executive follows up and fills in E-KYC for a partner', asyn
   await expect(page.getByText('3 of 5')).toBeVisible();
   await page.locator('input[type=file][capture="user"]').first().setInputFiles({ name: 'selfie.png', mimeType: 'image/png', buffer: PNG });
   await expect(page.getByText('Selfie uploaded')).toBeVisible();
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/exec-assisted.png`, fullPage: true });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/exec-assisted.png`, fullPage: true, style: SHOT_CSS });
   const app = await call(request, 'get', `/super-admin/service-partners/${id}`, w.admin.accessToken);
   expect(app.ekyc).toMatchObject({ status: 'In progress', assignedName: 'Priya Onboarding' });
   expect(app.application.events.some(e => e.action === 'ekyc.assisted' && /Priya Onboarding/.test(e.message))).toBe(true);
