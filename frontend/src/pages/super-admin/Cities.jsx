@@ -19,6 +19,7 @@ import {
   Loader2
 } from 'lucide-react';
 import SearchableSelect from '../../components/common/SearchableSelect';
+import CityInterestPanel from '../../components/super-admin/CityInterestPanel';
 import { INDIAN_STATES, getCitiesForState, normalizeStateName } from '../../utils/indiaGeoData';
 
 const Cities = () => {
@@ -49,6 +50,7 @@ const Cities = () => {
   const [cities, setCities] = useState([]);
   const [loadingCities, setLoadingCities] = useState(true);
   const [savingCity, setSavingCity] = useState(false);
+  const [interestKey, setInterestKey] = useState(0);
 
   const formatCity = (item) => ({
     id: item._id || item.id,
@@ -176,6 +178,7 @@ const Cities = () => {
       setShowAddModal(false);
       showToast(`Operational city "${payload.name}, ${payload.state}" added successfully!`);
       await fetchCities();
+      setInterestKey(k => k + 1);
     } catch (err) {
       showToast(err?.message || 'Failed to add city.');
     } finally {
@@ -220,6 +223,7 @@ const Cities = () => {
       setEditingCity(null);
       showToast(`City "${payload.name}" updated successfully!`);
       await fetchCities();
+      setInterestKey(k => k + 1);
     } catch (err) {
       showToast(err?.message || 'Failed to update city.');
     } finally {
@@ -246,6 +250,7 @@ const Cities = () => {
       showToast(`City status updated to ${newStatus}`);
       setActiveActionsMenu(null);
       await fetchCities();
+      setInterestKey(k => k + 1);
     } catch (err) {
       showToast(err?.message || 'Failed to update status.');
     }
@@ -291,6 +296,12 @@ const Cities = () => {
               <Plus size={16} /> Add Operational City
             </button>
           </div>
+
+          <CityInterestPanel refreshKey={interestKey} onAddCity={g => {
+            const state = normalizeStateName(g.state) || g.state || '';
+            setNewCity({ name: g.city, state, district: g.city, area: '', techs: '0', status: 'Active' });
+            setShowAddModal(true);
+          }} />
 
           {/* Filters & Search */}
           <div className="bg-white p-4 rounded-2xl border border-[#E2E8F0] flex flex-wrap gap-4 items-center justify-between shadow-sm">

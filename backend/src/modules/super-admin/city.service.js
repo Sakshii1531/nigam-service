@@ -1,5 +1,6 @@
 import { City } from './city.model.js';
 import { ApiError } from '../../middleware/errorHandler.js';
+import { announceCity } from './cityInterest.service.js';
 
 export async function listCities() {
   return City.find().sort({ createdAt: -1 });
@@ -35,12 +36,14 @@ export async function createCity(data) {
     throw new ApiError(409, `City "${nameClean}" already exists in operational cities (${existing.state || 'Active'}).`);
   }
 
-  return City.create({
+  const city = await City.create({
     ...data,
     name: nameClean,
     state: stateClean,
     district: (data.district || nameClean).trim()
   });
+  await announceCity(city);
+  return city;
 }
 
 const EDITABLE_FIELDS = ['name', 'state', 'district', 'coverageAreaSqkm', 'status'];
@@ -65,6 +68,8 @@ export async function updateCity(id, updates) {
     }
   }
   await city.save();
+  // Starting (or renaming) a city tells the people who asked for it.
+  if (city.status === 'Active') await announceCity(city);
   return city;
 }
 

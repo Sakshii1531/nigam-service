@@ -5,7 +5,7 @@
 // NCC onboarding executives use the same screens (assisted E-KYC).
 import { useEffect, useMemo, useState } from 'react';
 import {
-  AirVent, AlertTriangle, ArrowLeft, BriefcaseBusiness, CalendarDays, Camera, Check, CheckCircle2, ChevronDown, Droplets, Fan, Flame, House, IdCard,
+  AirVent, AlertTriangle, BellRing, Rocket, ArrowLeft, BriefcaseBusiness, CalendarDays, Camera, Check, CheckCircle2, ChevronDown, Droplets, Fan, Flame, House, IdCard,
   Landmark, LoaderCircle, LocateFixed, Mail, MapPin, Microwave, Plus, Refrigerator, ShieldCheck, Trash2, Tv, UserRound, Users, WashingMachine, Wrench,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
@@ -19,6 +19,27 @@ const BASE = '/service-provider/application';
 const day = v => (v ? new Date(v).toISOString().slice(0, 10) : '');
 const emptyAddress = { house: '', street: '', village: '', district: '', city: '', state: '', pincode: '', landmark: '' };
 const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+const NOT_LISTED = 'not-listed';
+const addressReady = ad => Boolean(ad.city.trim() && ad.district.trim() && ad.state && ad.pincode.length === 6);
+
+/** Shown when the partner lives where NCC does not work yet. */
+function ComingSoon({ address, waiting, assisted, busy, onNotify }) {
+  const town = address.city.trim();
+  const listed = waiting?.city && same(waiting.city, town) && (!waiting.state || same(waiting.state, address.state));
+  return <section role="status" className="space-y-3 rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-yellow-50 p-4 text-center shadow-sm">
+    <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#FFD200] text-[#0D47A1]">{listed ? <BellRing size={22} /> : <Rocket size={22} />}</span>
+    {listed ? <>
+      <h3 className="text-base font-extrabold text-slate-900">You are on the list for {waiting.city}</h3>
+      <p className="text-xs leading-5 text-slate-600">We will send you a message the day NCC starts in {waiting.city}. Your details are saved, so you can continue from here.</p>
+    </> : <>
+      <h3 className="text-base font-extrabold text-slate-900">NCC is coming soon to {town || 'your city'}!</h3>
+      <p className="text-xs leading-5 text-slate-600">We do not take partners in {town || 'your city'} yet. {assisted ? 'Ask the partner to tap “Notify me” in their app.' : 'Tap below and we will tell you as soon as NCC starts there.'}</p>
+      {!assisted && <button type="button" onClick={onNotify} disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0D47A1] py-3 text-sm font-bold text-white disabled:opacity-60">{busy ? <LoaderCircle size={16} className="animate-spin" /> : <BellRing size={16} />}Notify me when NCC starts in {town || 'my city'}</button>}
+    </>}
+    <p className="text-[11px] text-slate-500">Can you work in one of NCC's cities instead? Choose it in “Working city” above.</p>
+  </section>;
+}
+
 const TITLES = {
   1: ['Basic Information', 'Tell us about yourself'],
   2: ['Address & Working Location', 'Where you live and where you want to work'],
@@ -162,9 +183,17 @@ export default function ApplicationWizard({ data, onChange, onSubmitted, base = 
   const missingFor = test => data.missing.filter(test);
 
   // The working city follows the address unless the partner picked one.
+  const cityFor = address => (cities || []).find(c => (same(c.name, address.city) || same(c.name, address.district)) && (!address.state || !c.state || same(c.state, address.state)));
   function setCurrentAddress(address) {
-    const match = (cities || []).find(c => same(c.name, address.city) || same(c.name, address.district));
-    set({ currentAddress: address, ...(match && !form[2].cityId ? { cityId: match.id } : {}) });
+    const match = cityFor(address);
+    set({ currentAddress: address, ...(match && (!form[2].cityId || form[2].cityId === NOT_LISTED) ? { cityId: match.id } : {}) });
+  }
+  const [notifying, setNotifying] = useState(false);
+  async function notifyMe() {
+    const ad = f.currentAddress;
+    if (!ad.city.trim() || !ad.district.trim() || !ad.state || ad.pincode.length !== 6) { setError('Fill in your village / city, district, PIN code and state above first'); return; }
+    setNotifying(true); setError('');
+    try { onChange(await apiRequest(`${base}/city-interest`, { method: 'POST', auth: true, body: { currentAddress: ad }, silentError: true })); } catch (e) { setError(e.message); } finally { setNotifying(false); }
   }
   async function detectLocation() {
     setLocating(true); setError('');
@@ -178,7 +207,10 @@ export default function ApplicationWizard({ data, onChange, onSubmitted, base = 
 
   function payload() {
     if (step === 1) return { ...f, fatherName: f.fatherName.trim() };
-    if (step === 2) return { ...f, permanentAddress: f.sameAsCurrent ? undefined : f.permanentAddress };
+    if (step === 2) {
+      if (f.cityId === NOT_LISTED) throw new Error('NCC does not work in your city yet. Tap “Notify me” below, or choose a city where you can work.');
+      return { ...f, permanentAddress: f.sameAsCurrent ? undefined : f.permanentAddress };
+    }
     if (step === 3) {
       if (f.fieldRole === null) throw new Error('Tell us whether you have a valid driving licence');
       return { aadhaarLast4: f.aadhaarLast4, panNumber: f.panNumber, fieldRole: f.fieldRole, ...(f.fieldRole ? { licence: { ...f.licence, issueDate: f.licence.issueDate || null, expiryDate: f.licence.expiryDate || null } } : {}) };
@@ -242,9 +274,9 @@ export default function ApplicationWizard({ data, onChange, onSubmitted, base = 
         {!f.sameAsCurrent && <div className="space-y-2 border-t border-slate-100 pt-3"><p className="text-xs font-bold text-slate-900">Permanent Address</p><AddressFields prefix="permanent" value={f.permanentAddress} onChange={v => set({ permanentAddress: v })} /></div>}
       </Card>
       <Card title="Working city" hint="Jobs come from this city. It is filled from your address when NCC serves it.">
-        <Field label="Working city" required><IconInput icon={MapPin} as="select" value={f.cityId} onChange={e => set({ cityId: e.target.value })}><option value="">Select a city</option>{(cities || []).map(c => <option key={c.id} value={c.id}>{c.name}{c.state ? `, ${c.state}` : ''}</option>)}</IconInput></Field>
-        {cities && !cities.length && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-xs font-semibold text-amber-900">No service cities have been set up yet. Please try again later or contact NCC.</p>}
+        <Field label="Working city" required><IconInput icon={MapPin} as="select" value={f.cityId} onChange={e => set({ cityId: e.target.value })}><option value="">Select a city</option>{(cities || []).map(c => <option key={c.id} value={c.id}>{c.name}{c.state ? `, ${c.state}` : ''}</option>)}<option value={NOT_LISTED}>My city is not in this list</option></IconInput></Field>
       </Card>
+      {cities && (f.cityId === NOT_LISTED || (!f.cityId && addressReady(f.currentAddress) && !cityFor(f.currentAddress))) && <ComingSoon address={f.currentAddress} waiting={a.profile.waitingForCity} assisted={assisted} busy={notifying} onNotify={notifyMe} />}
       <Card title="Address proof" hint="A recent bill, rent agreement or other proof of your current address.">
         <Field label="Proof type" required><select className={input} value={f.addressProofType} onChange={e => set({ addressProofType: e.target.value })}><option value="">Select</option>{ADDRESS_PROOFS.map(t => <option key={t}>{t}</option>)}</select></Field>
         <DocTiles doc={docs.addressProof} onUpload={upload} base={docBase} labels={{ front: 'Upload proof' }} />

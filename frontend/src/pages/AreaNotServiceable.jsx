@@ -37,6 +37,7 @@ const AreaNotServiceable = () => {
   const [searchCity, setSearchCity] = useState("");
   const [updatingCity, setUpdatingCity] = useState(false);
   const [updateError, setUpdateError] = useState("");
+  const [notifyError, setNotifyError] = useState("");
 
   // Extract user's registered or selected city
   const userAddress =
@@ -67,8 +68,40 @@ const AreaNotServiceable = () => {
     load();
   }, [userCity, navigate]);
 
-  const handleNotifyMe = () => {
-    setNotified(true);
+  const isCustomer = user?.role === "customer";
+  const userState = currentLocation?.state || userAddress?.state || "";
+  // Already asked for this city?
+  useEffect(() => {
+    if (!isCustomer || userCity === "Your Area") return;
+    apiRequest("/super-admin/cities/interest/mine", { auth: true, silentError: true })
+      .then((mine) => setNotified(Boolean(mine?.city) && mine.city.trim().toLowerCase() === userCity.trim().toLowerCase()))
+      .catch(() => {});
+  }, [isCustomer, userCity]);
+
+  // Records the request so NCC can see which cities people are asking for.
+  const handleNotifyMe = async () => {
+    if (!isCustomer) {
+      navigate("/login");
+      return;
+    }
+    if (userCity === "Your Area") {
+      openLocationModal();
+      return;
+    }
+    setNotifyError("");
+    try {
+      await apiRequest("/super-admin/cities/interest", {
+        method: "POST",
+        auth: true,
+        silentError: true,
+        body: { city: userCity, state: userState, district: userAddress?.district || "", pincode: /^\d{6}$/.test(userAddress?.pincode || "") ? userAddress.pincode : "" },
+      });
+      setNotified(true);
+    } catch (e) {
+      // NCC already serves this city: go straight to booking.
+      if (e?.status === 409) navigate("/dashboard", { replace: true });
+      else setNotifyError(e?.message || "Could not save your request. Please try again.");
+    }
   };
 
   const handleSelectServiceableCity = async (selectedCity) => {
@@ -265,6 +298,8 @@ const AreaNotServiceable = () => {
                 </span>
               </motion.div>
             )}
+
+            {notifyError && <p role="alert" className="text-xs font-semibold text-red-600">{notifyError}</p>}
 
             {/* 2. Change City Button */}
             <button

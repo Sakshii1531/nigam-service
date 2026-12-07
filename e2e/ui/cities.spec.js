@@ -113,11 +113,13 @@ test('with no operational cities configured, the application offers none rather 
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [], error: null, meta: {} }) }),
   );
   const select = await applicantAtStep2(page, request);
-  await expect(select.locator('option')).toHaveCount(1);
+  // Only the placeholder and "not listed", which leads to "coming soon".
+  await expect(select.locator('option')).toHaveText(['Select a city', 'My city is not in this list']);
   for (const fake of ['Delhi NCR', 'Mumbai', 'Bangalore', 'Chennai', 'Kolkata']) {
     await expect(select.locator('option', { hasText: fake })).toHaveCount(0);
   }
-  await expect(page.getByText(/no service cities have been set up/i)).toBeVisible();
+  await select.selectOption('My city is not in this list');
+  await expect(page.getByRole('heading', { name: /^NCC is coming soon to / })).toBeVisible();
 });
 
 function uniquePhone() {

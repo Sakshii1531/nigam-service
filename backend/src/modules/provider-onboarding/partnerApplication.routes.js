@@ -98,6 +98,8 @@ partnerApplicationRouter.patch('/steps/:step', wrap(async (req, res) => { const 
 const docKey = (req, _res, next) => (DOCUMENTS[req.params.key] ? next() : next(new ApiError(404, 'Unknown document')));
 partnerApplicationRouter.post('/documents/:key', docKey, upload.fields([{ name: 'photo', maxCount: 1 }, { name: 'front', maxCount: 1 }, { name: 'back', maxCount: 1 }]), wrap(async (req, res) => ok(res, await svc.uploadDocument(req.serviceProvider.id, req.user, req.params.key, req.files))));
 partnerApplicationRouter.get('/documents/:key/:side', docKey, wrap(async (req, res) => { res.set('Cache-Control', 'no-store'); ok(res, await svc.ownDocumentLink(req.serviceProvider.id, req.params.key, req.params.side)); }));
+// Lives outside NCC's cities: save the address and ask to be told when NCC starts there.
+partnerApplicationRouter.post('/city-interest', check(z.object({ currentAddress: address }).strict()), wrap(async (req, res) => ok(res, await svc.waitForCity(req.serviceProvider.id, req.user, req.body))));
 partnerApplicationRouter.post('/submit', wrap(async (req, res) => ok(res, await svc.submitApplication(req.serviceProvider.id, req.user))));
 const ownContact = z.object({ channel: z.enum(['mobile', 'email']), value: z.string().trim().email().optional() }).strict();
 partnerApplicationRouter.post('/contact/send', ...(isTest ? [] : [otpLimit]), check(ownContact), wrap(async (req, res) => ok(res, await svc.sendOwnContactOtp(req.serviceProvider, req.body))));

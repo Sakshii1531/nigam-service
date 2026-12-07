@@ -59,6 +59,8 @@ const schema = new mongoose.Schema({
     mobileVerifiedAt: Date,
     emailVerifiedAt: Date,
     currentAddress: address,
+    // Lives in a city NCC does not serve yet and asked to be told when it starts.
+    waitingForCity: { city: String, state: String, at: Date },
     permanentAddress: address,
     sameAsCurrent: Boolean,
     experienceYears: Number,

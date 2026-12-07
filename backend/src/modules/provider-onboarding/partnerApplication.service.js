@@ -25,6 +25,8 @@ import { eligibilityFor, resolveRequestedCategories } from './eligibility.servic
 import { notifyJourney, scopedProvider } from './onboarding.service.js';
 import { sendSms } from '../notifications/providers/sms.provider.js';
 import { emit as emitNotification } from '../notifications/notification.service.js';
+import { activeCityFor, recordInterest } from '../super-admin/cityInterest.service.js';
+import { CityInterest } from '../super-admin/cityInterest.model.js';
 import { SkillAssessment } from '../service-provider/skillAssessment.model.js';
 import {
   DOCUMENTS, VERIFICATION_SOURCES, AADHAAR_METHODS, STATE_LABELS, REVIEW_STATES, EDITABLE_STATES, REJECTED_STATES,
@@ -161,6 +163,31 @@ async function sendEkycRequest(provider, message) {
   await sendSms({ to: provider.phone, body: `Nigam Care: ${message} Open the NCC Partner app and tap Complete E-KYC.` }).catch(err => console.warn('[ekyc] SMS failed:', err.message));
 }
 
+/**
+ * The partner lives where NCC does not work yet: keep their address, mark the
+ * application as waiting for that city, and tell Super Admins. Reminders stop
+ * until NCC starts there (or the partner picks a city NCC serves).
+ */
+export async function waitForCity(providerId, actor, { currentAddress }) {
+  const served = await activeCityFor(currentAddress);
+  if (served) throw new ApiError(409, `NCC already works in ${served.name}. Choose it as your working city.`);
+  let provider;
+  await runInTransaction(async session => {
+    const records = await ownRecords(providerId, session);
+    provider = records.provider;
+    const { app } = records, p = app.profile;
+    if (!EDITABLE_STATES.includes(app.state)) throw new ApiError(409, 'NCC is reviewing your application. You can change it only if NCC asks for a correction.');
+    if (provider.city) throw new ApiError(409, `Your working city is ${provider.serviceCityName}. Contact NCC support to change it.`);
+    p.currentAddress = currentAddress;
+    if (p.sameAsCurrent !== false) { p.sameAsCurrent = true; p.permanentAddress = currentAddress; }
+    p.waitingForCity = { city: currentAddress.city, state: currentAddress.state, at: new Date() };
+    app.events.push({ action: 'city.waitlist', at: new Date(), actor: actor.id, actorRole: actor.role, message: `Asked for NCC in ${currentAddress.city}, ${currentAddress.state}` });
+    await app.save({ session });
+  });
+  await recordInterest({ kind: 'partner', user: provider.user, serviceProvider: provider._id, name: /^New partner d{4}$/.test(provider.name) ? '' : provider.name, phone: provider.phone, address: currentAddress });
+  return getOwnApplication(providerId);
+}
+
 // ── Steps 2–5 and documents (the applicant) ─────────────────────────────────
 async function ownRecords(providerId, session = null) {
   const provider = await ServiceProvider.findById(providerId).session(session);
@@ -197,6 +224,7 @@ export async function saveStep(providerId, actor, step, body) {
       p.currentAddress = body.currentAddress; p.sameAsCurrent = body.sameAsCurrent;
       p.permanentAddress = body.sameAsCurrent ? body.currentAddress : body.permanentAddress;
       provider.city = city._id; provider.serviceCityName = city.name; provider.serviceStateName = city.state || '';
+      if (p.waitingForCity?.city) { p.waitingForCity = undefined; await CityInterest.deleteOne({ user: provider.user, kind: 'partner' }, { session }); }
       if (body.addressProofType !== app.documents.addressProof.details?.proofType) {
         app.documents.addressProof.details = { ...(app.documents.addressProof.details || {}), proofType: body.addressProofType };
         reopenDocument(app, 'addressProof', 'Address proof type changed by the applicant', actor);
@@ -718,7 +746,7 @@ async function rowsFor(docs) {
     const docs_ = app?.documents || {};
     return {
       id: String(d._id), partnerId: ['Active', 'Inactive'].includes(d.partnerStatus) ? d.humanId : null, humanId: d.humanId, applicationId: app?.applicationId || null,
-      name: d.name, phone: d.phone, email: d.email, city: d.serviceCityName, district: app?.profile?.currentAddress?.district || '', state: d.serviceStateName, pincode: app?.profile?.currentAddress?.pincode || '',
+      name: d.name, phone: d.phone, email: d.email, city: d.serviceCityName || (app?.profile?.waitingForCity?.city ? `${app.profile.waitingForCity.city} (coming soon)` : ''), waitingForCity: app?.profile?.waitingForCity?.city ? { city: app.profile.waitingForCity.city, state: app.profile.waitingForCity.state || '' } : null, district: app?.profile?.currentAddress?.district || '', state: d.serviceStateName, pincode: app?.profile?.currentAddress?.pincode || '',
       categories: categories.length ? categories : d.specs || [], asm: asmByCity.get(idOf(d.city)) || null, registeredAt: d.registeredAt,
       partnerStatus: d.partnerStatus, stage: app ? STATE_LABELS[app.state] : null, availability: d.availability,
       kycStatus: app ? kycStatus(app) : (d.verification?.aadharStatus || 'Not submitted'),
@@ -930,7 +958,7 @@ export async function assistedContactVerify(id, actor, body) { const { provider 
 export async function runEkycReminders(now = new Date()) {
   const day = 864e5;
   // Applications started before E-KYC existed have no ekyc block at all, so match a missing count too.
-  const due = await ProviderOnboarding.find({ state: 'DRAFT', 'ekyc.requestCount': { $not: { $gte: 3 } }, $or: [{ 'ekyc.lastRequestAt': null }, { 'ekyc.lastRequestAt': { $lte: new Date(now - 3 * day) } }] }).limit(500);
+  const due = await ProviderOnboarding.find({ state: 'DRAFT', 'profile.waitingForCity.city': null, 'ekyc.requestCount': { $not: { $gte: 3 } }, $or: [{ 'ekyc.lastRequestAt': null }, { 'ekyc.lastRequestAt': { $lte: new Date(now - 3 * day) } }] }).limit(500);
   let sent = 0, flagged = 0;
   for (const app of due) {
     const count = (app.ekyc?.requestCount || 0) + 1;

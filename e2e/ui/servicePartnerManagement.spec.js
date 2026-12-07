@@ -168,6 +168,60 @@ test('a partner joins with mobile and OTP, completes the five E-KYC screens, and
   expect(errors).toEqual([]);
 });
 
+test('a partner outside NCC cities sees "coming soon", asks to be told, and Super Admin sees the request', async ({ browser, page, request }) => {
+  test.setTimeout(120_000);
+  const w = await world(request), phone = uniquePhone(), town = `Navgaon ${w.tag.replace(/[0-9]/g, d => 'abcdefghij'[d])}`;
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/service-provider/apply');
+  await page.getByLabel('Mobile number').fill(phone);
+  await page.getByRole('button', { name: 'Send OTP' }).click();
+  await expect(page.getByRole('heading', { name: 'Enter OTP' })).toBeVisible();
+  await page.getByLabel('OTP digit 1').fill(await lastOtp(request, phone));
+  await page.getByRole('button', { name: 'Verify & Continue' }).click();
+  await expect(page.getByText('1 of 5')).toBeVisible();
+  await page.getByLabel(/^Full Name/).fill('Kamal Singh');
+  await page.getByLabel(/^Date of Birth/).fill('1993-05-05');
+  await page.getByLabel(/^Gender/).selectOption('Male');
+  await page.getByRole('button', { name: 'Save & Continue' }).click();
+
+  // Screen 2: an address NCC does not serve.
+  await expect(page.getByText('2 of 5')).toBeVisible();
+  await page.getByLabel(/^Village \/ City/).first().fill(town);
+  await page.getByLabel(/^District/).first().fill('Satna');
+  await page.getByLabel(/^PIN Code/).first().fill('485001');
+  await page.getByLabel(/^State/).first().selectOption('Madhya Pradesh');
+  await expect(page.getByRole('heading', { name: `NCC is coming soon to ${town}!` })).toBeVisible();
+  // Continuing without a city NCC serves is explained, not a dead end.
+  await page.getByLabel(/^Working city/).selectOption('My city is not in this list');
+  await page.getByRole('button', { name: 'Save & Continue' }).click();
+  await expect(page.getByRole('alert')).toContainText('NCC does not work in your city yet');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/coming-soon-1.png`, fullPage: true, style: SHOT_CSS });
+  await page.getByRole('button', { name: `Notify me when NCC starts in ${town}` }).click();
+  await expect(page.getByRole('heading', { name: `You are on the list for ${town}` })).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/coming-soon-2.png`, fullPage: true, style: SHOT_CSS });
+  await page.goto('/service-provider/onboarding');
+  await expect(page.getByRole('heading', { name: `NCC is coming soon to ${town}` })).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/coming-soon-3-dashboard.png`, fullPage: true, style: SHOT_CSS });
+
+  // Super Admin: told in notifications, and the Cities page lists the request.
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 950 } }), admin = await ctx.newPage();
+  admin.on('pageerror', e => errors.push(e.message));
+  await signIn(admin, w.admin, 'super_admin');
+  await admin.goto('/super-admin/cities');
+  const panel = admin.locator('section').filter({ has: admin.getByRole('heading', { name: 'Requests from other cities' }) });
+  const row = panel.getByRole('row').filter({ hasText: town });
+  await expect(row).toContainText('Madhya Pradesh');
+  await row.getByRole('button', { name: 'People' }).click();
+  await expect(panel.getByText('Kamal Singh')).toBeVisible();
+  await expect(panel.getByText(phone)).toBeVisible();
+  if (SHOTS) await admin.screenshot({ path: `${SHOTS}/coming-soon-4-admin.png`, fullPage: true });
+  const notes = await call(request, 'get', '/notifications', w.admin.accessToken);
+  expect(JSON.stringify(notes)).toContain(`wants NCC in ${town}`);
+  expect(errors).toEqual([]);
+  await ctx.close();
+});
+
 test('an onboarding executive follows up and fills in E-KYC for a partner', async ({ browser, request }) => {
   test.setTimeout(120_000);
   const w = await world(request);
