@@ -35,7 +35,8 @@ const documentSchema = new mongoose.Schema({
   history: [docEvent],
 }, { _id: false });
 
-const checkSchema = new mongoose.Schema({ status: { type: String, enum: ['Pending', 'Verified', 'Rejected'], default: 'Pending' }, note: String, by: { type: O, ref: 'User' }, byName: String, at: Date }, { _id: false });
+// `auto`: set by the system from verified documents (see syncAutoChecks), not by an officer.
+const checkSchema = new mongoose.Schema({ status: { type: String, enum: ['Pending', 'Verified', 'Rejected'], default: 'Pending' }, note: String, by: { type: O, ref: 'User' }, byName: String, at: Date, auto: Boolean }, { _id: false });
 const address = new mongoose.Schema({ house: String, street: String, village: String, district: String, city: String, state: String, pincode: String, landmark: String }, { _id: false });
 
 const schema = new mongoose.Schema({

@@ -82,8 +82,7 @@ export async function verifyAll(server, token, providerId, { approveCategories }
     const details = { holderName: key === 'bankProof' ? profile.application.profile.bank.holderName : profile.account.name, ...(['aadhaar', 'pan', 'drivingLicence'].includes(key) ? { dob: '1992-04-10' } : {}), ...(key === 'drivingLicence' ? { vehicleClass: 'MCWG', expiryDate: '2035-01-01' } : {}) };
     await call('post', `/${providerId}/documents/${key}`, { action: 'verify', source: SOURCES[key], authenticity: 'Genuine', details }).expect(200);
   }
-  await call('post', `/${providerId}/checks/personal`, { action: 'verify' }).expect(200);
-  await call('post', `/${providerId}/checks/address`, { action: 'verify' }).expect(200);
+  // Personal details and Address are verified automatically from those documents.
   profile = (await call('get', `/${providerId}`).expect(200)).body.data;
   const approve = approveCategories || profile.application.requestedCategories.map(c => c.id);
   await call('post', `/${providerId}/skills`, { categoryDecisions: profile.application.requestedCategories.map(c => ({ category: c.id, approved: approve.includes(c.id), reason: approve.includes(c.id) ? 'Practical test passed' : 'Needs training' })) }).expect(200);

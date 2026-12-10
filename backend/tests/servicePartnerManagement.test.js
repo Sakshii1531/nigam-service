@@ -92,6 +92,35 @@ describe('short registration and E-KYC', () => {
     expect(await User.countDocuments({ role: 'service_provider', phone })).toBe(1);
   });
 
+  it('verifies personal details and address automatically from the documents that prove them', async () => {
+    const w = await world({ withAsm: false });
+    const { id, data } = await applicant(w);
+    const call = adminApi(server, w.admin.accessToken);
+    const verify = (key, details = {}, extra = {}) => call('post', `/${id}/documents/${key}`, { action: 'verify', authenticity: 'Genuine', ...extra, details, source: { selfie: 'Compared with ID photo', aadhaar: 'UIDAI Secure QR (scanned with the official Aadhaar QR Scanner app)', pan: 'Income Tax e-filing PAN verification', addressProof: 'Original seen in person' }[key] }).expect(200).then(r => r.body.data);
+    const status = p => [p.application.checks.personal.status, p.application.checks.address.status];
+    const name = data.provider.name;
+
+    // A PAN accepted despite a different name does not prove the personal details.
+    await verify('selfie');
+    let p = await verify('pan', { holderName: 'Someone Else', dob: '1992-04-10' }, { remarks: 'Married name, checked by phone' });
+    expect(status(p)).toEqual(['Pending', 'Pending']);
+    // Selfie + Aadhaar with matching name and date of birth do.
+    p = await verify('aadhaar', { holderName: name, dob: '1992-04-10' });
+    expect(p.application.checks.personal).toMatchObject({ status: 'Verified', auto: true });
+    expect(p.checks.find(c => c.key === 'personal').done).toBe(true);
+    p = await verify('addressProof');
+    expect(status(p)).toEqual(['Verified', 'Verified']);
+    expect(p.application.events.filter(e => e.action === 'check.auto').map(e => e.message)).toEqual(['Personal details verified automatically', 'Address verified automatically']);
+
+    // When a proving document fails, the automatic tick is withdrawn.
+    p = (await call('post', `/${id}/documents/aadhaar`, { action: 'reupload', partnerMessage: 'Blurred photo' }).expect(200)).body.data;
+    expect(status(p)).toEqual(['Pending', 'Verified']);
+    // An officer's own decision is never overridden.
+    p = (await call('post', `/${id}/checks/address`, { action: 'reject', note: 'Address is a shop, not a home' }).expect(200)).body.data;
+    p = (await call('post', `/${id}/documents/addressProof`, { action: 'reupload', partnerMessage: 'Upload a home address proof' }).expect(200)).body.data;
+    expect(p.application.checks.address.status).toBe('Rejected');
+  });
+
   it('registers with basic details only, opens the app and leaves E-KYC pending', async () => {
     const w = await world();
     const phone = '9712345601';

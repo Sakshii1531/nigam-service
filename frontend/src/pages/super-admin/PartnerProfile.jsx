@@ -117,7 +117,7 @@ function CheckReview({ id, check, keyName, title, revision, canManage, onSaved }
   </div>;
 }
 
-function SkillsReview({ id, app, canManage, onSaved }) {
+export function SkillsReview({ id, app, canManage, onSaved }) {
   const [rows, setRows] = useState(app.requestedCategories.map(c => { const d = app.categoryDecisions.find(x => x.category === c.id); return { category: c.id, name: c.name, approved: d?.approved ?? false, reason: d?.reason || '' }; }));
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   async function save() { setBusy(true); setError(''); try { onSaved(await apiRequest(`/super-admin/service-partners/${id}/skills`, { method: 'POST', auth: true, body: { revision: app.revision, categoryDecisions: rows.map(({ category, approved, reason }) => ({ category, approved, reason })) } })); } catch (e) { setError(e.message); } finally { setBusy(false); } }
@@ -134,7 +134,7 @@ function SkillsReview({ id, app, canManage, onSaved }) {
   </div>;
 }
 
-function Decision({ id, data, isSuper, canManage, onSaved }) {
+export function Decision({ id, data, isSuper, canManage, onSaved }) {
   const app = data.application;
   const [action, setAction] = useState(''), [reason, setReason] = useState(''), [cats, setCats] = useState(app.approvedCategories.map(c => c.id)), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const allDone = data.checks.every(c => c.done);
@@ -284,6 +284,7 @@ export default function PartnerProfile() {
         <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h1 className="text-2xl font-extrabold tracking-tight">{acc.name}</h1><span className="rounded-md bg-[#FFD100] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#0D47A1]">{acc.partnerStatus === 'Incomplete' ? 'E-KYC pending' : acc.partnerStatus}</span></div>
           <p className="mt-1 text-xs text-blue-100">{acc.partnerId ? <>Partner ID <strong className="text-white">{acc.partnerId}</strong> · </> : null}{app?.applicationId ? <>Application <strong className="text-white">{app.applicationId}</strong> · </> : null}{app?.stateLabel || (acc.legacyExemption ? 'Joined before applications' : '')}</p>
           <p className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-blue-100"><span><MapPin size={12} className="mr-1 inline" />{acc.city || 'No city'}</span><span>Assigned to: <strong className="text-white">{data.asm ? `${data.asm.name} (ASM)` : 'Super Admin queue'}</strong></span><span>Applied {date(app?.submittedAt || acc.createdAt)}</span></p></div>
+        {canManage && app && REVIEW.includes(app.state) && <Link to={`/super-admin/service-partners/${id}/review`} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#FFD100] px-4 py-2.5 text-sm font-extrabold text-[#0D47A1] shadow hover:bg-yellow-300"><ClipboardCheck size={16} />Review application</Link>}
       </div>
       {data.duplicates?.length > 0 && <div className="flex gap-2 border-t border-red-100 bg-red-50 px-5 py-3 text-sm text-red-800"><AlertTriangle size={17} className="shrink-0" /><span>Possible duplicate: {data.duplicates.map((d, i) => <span key={i}>{i > 0 && '; '}{d.label} as <Link className="font-bold underline" to={`/super-admin/service-partners/${d.id}`}>{d.name} ({d.applicationId || 'partner'})</Link></span>)}</span></div>}
       <nav className="flex gap-1 overflow-x-auto border-t border-slate-100 px-3" role="tablist">{visibleTabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`shrink-0 border-b-2 px-3 py-3 text-xs font-bold ${tab === k ? 'border-[#0D47A1] text-[#0D47A1]' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>{l}</button>)}</nav>

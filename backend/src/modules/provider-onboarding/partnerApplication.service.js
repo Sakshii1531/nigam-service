@@ -205,6 +205,35 @@ function reopenDocument(app, key, why, actor) {
 }
 function reopenCheck(app, key, why) { if (app.checks[key]?.status !== 'Pending') app.checks[key] = { status: 'Pending', note: why }; }
 
+/**
+ * Personal details and Address follow the documents that prove them, so the
+ * officer does not verify them separately: Personal is verified once the
+ * selfie and the Aadhaar or PAN are verified with the name and date of birth
+ * matching; Address once the address proof is verified. If one of those
+ * documents fails later, an automatic tick is withdrawn. A check an officer
+ * set by hand is left alone.
+ */
+function syncAutoChecks(app) {
+  const docs = app.documents, ok = k => docs[k]?.status === 'Verified';
+  const matched = k => ok(k) && docs[k].nameMatch === 'Match' && docs[k].dobMatch === 'Match';
+  const rules = {
+    personal: [ok('selfie') && (matched('aadhaar') || matched('pan')), `Automatically: selfie and ${matched('aadhaar') ? 'Aadhaar' : 'PAN'} verified, name and date of birth match`],
+    address: [ok('addressProof'), 'Automatically: address proof verified'],
+  };
+  const changes = [];
+  for (const [key, [proven, note]] of Object.entries(rules)) {
+    const check = app.checks[key] || {};
+    if (proven && (check.status || 'Pending') === 'Pending') {
+      app.checks[key] = { status: 'Verified', note, auto: true, byName: 'NCC system', at: new Date() };
+      changes.push(`${key === 'personal' ? 'Personal details' : 'Address'} verified automatically`);
+    } else if (!proven && check.auto && check.status === 'Verified') {
+      app.checks[key] = { status: 'Pending', note: 'A document behind the automatic check is no longer verified' };
+      changes.push(`${key === 'personal' ? 'Personal details' : 'Address'} check reopened`);
+    }
+  }
+  for (const message of changes) app.events.push({ action: 'check.auto', actorName: 'NCC system', message });
+}
+
 export async function saveStep(providerId, actor, step, body) {
   await runInTransaction(async session => {
     const { provider, app } = await ownRecords(providerId, session);
@@ -549,6 +578,7 @@ export async function reviewDocument(id, actor, key, input) {
     doc.history.push({ status, note: input.action === 'remark' ? `Remark: ${input.remarks}` : note, by: actor.id, byName, byRole: actor.role });
     if (key === 'aadhaar') provider.set('verification.aadharStatus', status === 'Verified' ? 'Verified' : ['Rejected', 'Re-upload Required'].includes(status) ? 'Rejected' : 'Pending');
     if (key === 'pan') provider.set('verification.panStatus', status === 'Verified' ? 'Verified' : ['Rejected', 'Re-upload Required'].includes(status) ? 'Rejected' : 'Pending');
+    syncAutoChecks(app);
     // A verified area manager recommendation no longer stands once a document fails.
     if (app.state === 'SUPER_ADMIN_REVIEW' && ['Rejected', 'Re-upload Required'].includes(status)) app.state = 'ASM_REVIEW';
     app.revision++;

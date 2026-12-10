@@ -151,6 +151,7 @@ const SuperAdminUsers = lazy(() => import("./pages/super-admin/Users"));
 const SuperAdminServicePartners = lazy(() => import("./pages/super-admin/ServicePartners"));
 const SuperAdminPartnerProfile = lazy(() => import("./pages/super-admin/PartnerProfile"));
 const SuperAdminAssistedEkyc = lazy(() => import("./pages/super-admin/AssistedEkyc"));
+const SuperAdminPartnerReview = lazy(() => import("./pages/super-admin/PartnerReview"));
 const SuperAdminOnboardingExecutives = lazy(() => import("./pages/super-admin/OnboardingExecutives"));
 const SuperAdminCityChangeRequests = lazy(() => import("./pages/super-admin/CityChangeRequests"));
 const SuperAdminBrands = lazy(() => import("./pages/super-admin/Brands"));
@@ -1159,6 +1160,7 @@ function App() {
                           <Route path="/super-admin/service-partners" element={<SuperAdminServicePartners />} />
                           <Route path="/super-admin/service-partners/:id" element={<SuperAdminPartnerProfile />} />
                           <Route path="/super-admin/service-partners/:id/ekyc" element={<SuperAdminAssistedEkyc />} />
+                          <Route path="/super-admin/service-partners/:id/review" element={<SuperAdminPartnerReview />} />
                           <Route path="/super-admin/onboarding-executives" element={<SuperAdminOnboardingExecutives />} />
                           <Route path="/super-admin/provider-kits" element={<AdminProviderKits />} />
                           <Route path="/super-admin/provider-kit-orders" element={<AdminProviderKitOrders />} />

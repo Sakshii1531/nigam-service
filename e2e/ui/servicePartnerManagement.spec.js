@@ -297,6 +297,74 @@ test('an onboarding executive follows up and fills in E-KYC for a partner', asyn
   await ctx.close();
 });
 
+test('an officer reviews an application one document at a time and approves it', async ({ browser, request }) => {
+  test.setTimeout(150_000);
+  const w = await world(request);
+  const session = await startApplicant(request, { name: 'Meera Joshi', city: w.city, categories: w.categories });
+  const id = (await completeApplicant(request, session, { city: w.city, categories: w.categories })).provider.id;
+  await request.post(`${API}/_dev/certify-partner/${id}`);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } }), page = await context.newPage();
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await signIn(page, w.admin, 'super_admin');
+
+  // From Pending Applications straight into the review.
+  await page.goto(`/super-admin/service-partners?tab=pending&search=${session.phone}`);
+  await page.locator('tbody tr').filter({ hasText: 'Meera Joshi' }).getByRole('link', { name: 'Review' }).click();
+  await expect(page).toHaveURL(new RegExp(`/super-admin/service-partners/${id}/review$`));
+  const steps = page.getByRole('navigation', { name: 'Review steps' });
+  await expect(steps.getByRole('button')).toHaveText([/Live selfie/, /Aadhaar/, /PAN card/, /Address proof/, /Driving licence/, /Bank proof/, /Skills/, /Decision/]);
+
+  // Each document: look, tick genuine, pick how it was checked, Verified → the next one opens.
+  async function verify(title, method, { copy = false } = {}) {
+    await expect(page.getByRole('heading', { name: title, level: 2 })).toBeVisible();
+    await expect(page.locator('figure img, figure iframe').first()).toBeVisible();
+    if (copy) await page.getByRole('button', { name: 'Copy what the partner entered' }).click();
+    await page.getByRole('button', { name: 'Genuine', exact: true }).click();
+    await page.getByRole('button', { name: method, exact: true }).click();
+    if (SHOTS && title === 'Aadhaar') await page.screenshot({ path: `${SHOTS}/review-aadhaar.png` });
+    await page.getByRole('button', { name: 'Verified, next' }).click();
+  }
+  await verify('Live selfie', 'Compared with ID photo');
+  // Aadhaar: a photo alone is refused, the official check is accepted.
+  await expect(page.getByRole('heading', { name: 'Aadhaar', level: 2 })).toBeVisible();
+  await page.getByRole('button', { name: 'Copy what the partner entered' }).click();
+  await expect(page.getByText('Name matches')).toBeVisible();
+  await expect(page.getByText('Date of birth matches')).toBeVisible();
+  await page.getByRole('button', { name: 'Genuine', exact: true }).click();
+  await page.getByRole('button', { name: 'Verified, next' }).click();
+  await expect(page.getByRole('alert')).toContainText('A photo of the card is not enough');
+  await verify('Aadhaar', 'UIDAI Secure QR (scanned with the official Aadhaar QR Scanner app)');
+  // The re-upload panel offers ready reasons; cancel and verify instead.
+  await expect(page.getByRole('heading', { name: 'PAN card', level: 2 })).toBeVisible();
+  await page.getByRole('button', { name: 'Ask to re-upload' }).click();
+  await page.getByRole('button', { name: 'The photo is blurred' }).click();
+  await expect(page.getByLabel('Message to the partner')).toHaveValue('The photo is blurred. Please upload a clear photo.');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await verify('PAN card', 'Income Tax e-filing PAN verification', { copy: true });
+  await verify('Address proof', 'Original seen in person');
+  await verify('Driving licence', 'Parivahan Sarathi DL status check', { copy: true });
+  await verify('Bank proof', 'Penny drop (₹1 test transfer)', { copy: true });
+
+  // Skills, then the decision. Personal details and Address were ticked automatically.
+  await expect(page.getByRole('heading', { name: 'Skills and service categories' })).toBeVisible();
+  for (const c of w.categories) { await page.getByLabel(`${c.name} decision`).selectOption('Approved'); await page.getByLabel(`${c.name} reason`).fill('Practical test passed'); }
+  await page.getByRole('button', { name: 'Save skill review' }).click();
+  await expect(steps.getByRole('button', { name: /Skills/ }).locator('svg')).toBeVisible();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByText('12 of 12 checks done')).toBeVisible();
+  await expect(page.getByText(/Personal details and Address are verified automatically/)).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/review-decision.png` });
+  await page.getByRole('radio', { name: /Approve application/ }).check();
+  await page.getByLabel('Approval note (sent to the partner)').fill('Welcome to NCC');
+  await page.getByRole('button', { name: /Confirm: Approve application/ }).click();
+  await expect(page.getByText(/^Approved on/)).toBeVisible();
+  const profile = await call(request, 'get', `/super-admin/service-partners/${id}`, w.admin.accessToken);
+  expect(profile.application.checks.personal).toMatchObject({ status: 'Verified', auto: true });
+  expect(profile.application.checks.address).toMatchObject({ status: 'Verified', auto: true });
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
 test('an officer verifies each document, approval waits for every check, and the export matches the filters', async ({ browser, request }) => {
   test.setTimeout(150_000);
   const w = await world(request);
