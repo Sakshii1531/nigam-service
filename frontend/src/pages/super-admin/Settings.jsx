@@ -1,4 +1,5 @@
 import CustomerInvoiceSettings from '../../components/super-admin/CustomerInvoiceSettings';
+import SidebarLayoutEditor from '../../components/super-admin/SidebarLayoutEditor';
 import { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import Sidebar from '../../components/super-admin/Sidebar';
@@ -18,6 +19,7 @@ import {
   RotateCcw,
   Loader2,
   BadgePercent,
+  PanelLeft,
 } from 'lucide-react';
 
 // Which settings fields each tab owns. Save sends only the active tab's fields
@@ -29,6 +31,8 @@ const TAB_FIELDS = {
   Payment: ['razorpayKeyId'],
   Commission: ['bookingAdvancePercent', 'visitFeeAmount'],
   Tax: ['defaultGstPercent'],
+  // Saved by its own editor (SidebarLayoutEditor), not the footer button.
+  Sidebar: [],
 };
 
 const Settings = () => {
@@ -125,6 +129,7 @@ const Settings = () => {
     { name: 'Payment', icon: <CreditCard size={16} /> },
     { name: 'Commission', icon: <BadgePercent size={16} /> },
     { name: 'Tax', icon: <Percent size={16} /> },
+    { name: 'Sidebar', icon: <PanelLeft size={16} /> },
   ];
 
   const handleFileUpload = async (e) => {
@@ -595,10 +600,12 @@ const Settings = () => {
                 </div>
               )}
 
+              {activeTab === 'Sidebar' && <SidebarLayoutEditor onToast={showToast} />}
+
             </div>
 
             {/* Footer */}
-            <div className="p-6 border-t border-[#E2E8F0] flex justify-end bg-[#F8FAFC]">
+            {activeTab !== 'Sidebar' && <div className="p-6 border-t border-[#E2E8F0] flex justify-end bg-[#F8FAFC]">
               <button
                 onClick={handleSave}
                 disabled={loading || saving}
@@ -606,7 +613,7 @@ const Settings = () => {
               >
                 <Save size={16} /> {saving ? 'Saving…' : activeTab === 'Tax' ? 'Save default GST rate' : 'Save Changes'}
               </button>
-            </div>
+            </div>}
           </div>
 
         </div>

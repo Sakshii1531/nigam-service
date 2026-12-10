@@ -29,3 +29,31 @@ export const updateSettingsSchema = z.object({
     })
     .optional(),
 });
+
+// Categories in order, each with the menu links (by path) it shows in order.
+export const sidebarLayoutSchema = z.object({
+  layout: z
+    .object({
+      sections: z
+        .array(z.object({
+          id: z.string().trim().regex(/^[a-z0-9-]{1,40}$/, 'Invalid category id'),
+          label: z.string().trim().max(40, 'Keep category names under 40 characters'),
+          items: z.array(z.string().trim().startsWith('/super-admin', 'Unknown menu link').max(200)).max(200),
+        }).strict())
+        .min(1)
+        .max(40, 'At most 40 categories')
+        .superRefine((sections, ctx) => {
+          const ids = new Set(), paths = new Set();
+          sections.forEach((s, i) => {
+            if (ids.has(s.id)) ctx.addIssue({ code: 'custom', path: [i, 'id'], message: 'Two categories have the same id' });
+            ids.add(s.id);
+            for (const p of s.items) {
+              if (paths.has(p)) ctx.addIssue({ code: 'custom', path: [i, 'items'], message: 'A menu link can be in only one category' });
+              paths.add(p);
+            }
+          });
+        }),
+    })
+    .strict()
+    .nullable(),
+}).strict();

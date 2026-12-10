@@ -57,3 +57,19 @@ export async function updateSettings(updates, actingUserId) {
   await logAudit({ user: actingUserId, action: `Updated platform settings: ${Object.keys(updates).join(', ')}`, type: 'System' });
   return settings;
 }
+
+// ── Super Admin sidebar layout (Settings → Sidebar) ──────────────────────────
+export async function getSidebarLayout() {
+  const settings = await getSettings();
+  return settings.adminSidebarLayout || null;
+}
+
+/** Saves the arrangement for every Super Admin; null goes back to the default menu. */
+export async function setSidebarLayout(layout, actingUserId) {
+  const settings = await getSettings();
+  settings.adminSidebarLayout = layout || undefined;
+  settings.markModified('adminSidebarLayout');
+  await settings.save();
+  await logAudit({ user: actingUserId, action: layout ? 'Sidebar menu rearranged' : 'Sidebar menu reset to default', type: 'System', entityType: 'PlatformSettings', entityId: settings._id, meta: layout ? { categories: layout.sections.map((s) => s.label || '(no heading)') } : null });
+  return settings.adminSidebarLayout || null;
+}

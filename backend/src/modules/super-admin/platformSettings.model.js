@@ -42,6 +42,10 @@ const platformSettingsSchema = new mongoose.Schema(
     // or was unavailable for. 0 disables the payment entirely.
     visitFeeAmount: { type: Number, default: 150 },
 
+    // Super Admin sidebar arrangement chosen in Settings → Sidebar:
+    // { sections: [{ id, label, items: [menu path, ...] }] }. Unset = default menu.
+    adminSidebarLayout: { type: mongoose.Schema.Types.Mixed, default: undefined },
+
     // Partner warranty stage deadlines in hours (docs/partner-warranty
     // Phase 9) — platform defaults; a brand's own warrantySla overrides them.
     warrantySla: {

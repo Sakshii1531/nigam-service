@@ -1,6 +1,11 @@
-import { useRef, useEffect, useState } from "react";
+import {
+  useRef,
+  useEffect,
+  useState } from "react";
 import { createPortal } from "react-dom";
-import { NavLink, useNavigate, useLocation } from "react-router-dom";
+import { NavLink,
+  useNavigate,
+  useLocation } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useAdminSidebar } from "../../context/AdminSidebarContext";
 import { apiRequest } from "../../lib/apiClient";
@@ -10,44 +15,20 @@ import {
   UserCheck,
   UserX,
   XCircle,
-  Building,
   ClipboardList,
-  UserPlus,
   MapPin,
-  Package,
-  Truck,
-  AlertTriangle,
   Headphones,
-  UserCog,
-  Bell,
-  Lock,
-  Settings,
   Clock,
   ChevronDown,
   ChevronRight,
-  Shield,
-  CheckCircle,
-  Video,
-  Megaphone,
-  TrendingUp,
-  FileText,
-  LayoutGrid,
-  ListOrdered,
-  Wrench,
-  DollarSign,
-  Image,
   LogOut,
-  Coins,
-  Ticket,
-  Award,
   RefreshCw,
   Search,
-  Star,
   User,
-  Layers,
   ClipboardCheck,
 } from "lucide-react";
 import logo from "../../assets/nigam-care.png";
+import { applySidebarLayout, flattenSidebar, cachedSidebarLayout, rememberSidebarLayout, LAYOUT_EVENT } from "./sidebarMenu";
 
 const Sidebar = () => {
   const navigate = useNavigate();
@@ -154,6 +135,21 @@ const Sidebar = () => {
 
   const [searchQuery, setSearchQuery] = useState("");
 
+  // Super Admins see the menu as arranged in Settings → Sidebar. The last
+  // layout is cached so the menu does not jump while the server answers.
+  const isSuperAdmin = user?.role === "super_admin";
+  const [sidebarLayout, setSidebarLayout] = useState(() => (isSuperAdmin ? cachedSidebarLayout() : null));
+  useEffect(() => {
+    if (!isSuperAdmin) return undefined;
+    let alive = true;
+    apiRequest("/super-admin/settings/sidebar-layout", { auth: true, silentError: true })
+      .then((layout) => { if (alive) { setSidebarLayout(layout || null); rememberSidebarLayout(layout || null); } })
+      .catch(() => {});
+    const onChange = (e) => setSidebarLayout(e.detail || null);
+    window.addEventListener(LAYOUT_EVENT, onChange);
+    return () => { alive = false; window.removeEventListener(LAYOUT_EVENT, onChange); };
+  }, [isSuperAdmin]);
+
   // An ASM's role-scoped access to this panel (not a separate portal — see
   // App.jsx's route guard) shows only what they can actually do, all scoped
   // server-side to their own zone (city). Everything else below this array
@@ -176,100 +172,9 @@ const Sidebar = () => {
     { type: "link", label: "My Profile", path: "/super-admin/profile", icon: <User size={18} /> },
   ];
 
-  // Grouped the way the work flows: day-to-day operations first, then the
-  // people and catalogue behind them, then what customers and partners see,
-  // then money and system settings.
-  const fullMenuSections = [
-    { type: "link", label: "Dashboard", path: "/super-admin/dashboard", icon: <LayoutDashboard size={18} /> },
-
-    { type: "header", label: "OPERATIONS" },
-    { type: "link", label: "Service Requests", path: "/super-admin/requests", icon: <ClipboardList size={18} /> },
-    { type: "link", label: "Job Assignment", path: "/super-admin/assignment", icon: <ClipboardCheck size={18} /> },
-    { type: "link", label: "Live Tracking", path: "/super-admin/tracking", icon: <MapPin size={18} /> },
-    { type: "link", label: "Escalations", path: "/super-admin/complaints", icon: <AlertTriangle size={18} /> },
-    { type: "link", label: "Escalation Desk", path: "/super-admin/escalation-desk", icon: <Headphones size={18} /> },
-
-    { type: "header", label: "SERVICE PARTNER MANAGEMENT" },
-    { type: "link", label: "All Service Partners", path: "/super-admin/service-partners", icon: <Users size={18} /> },
-    { type: "link", label: "Pending Applications", path: "/super-admin/service-partners?tab=pending", icon: <Clock size={18} />, badgeKey: "pendingServiceProviders" },
-    { type: "link", label: "Active Partners", path: "/super-admin/service-partners?tab=active", icon: <UserCheck size={18} /> },
-    { type: "link", label: "Inactive Partners", path: "/super-admin/service-partners?tab=inactive", icon: <UserX size={18} /> },
-    { type: "link", label: "Rejected Applications", path: "/super-admin/service-partners?tab=rejected", icon: <XCircle size={18} /> },
-    { type: "link", label: "E-KYC Pending & Follow-ups", path: "/super-admin/service-partners?tab=incomplete", icon: <Headphones size={18} />, badgeKey: "ekycFollowUps" },
-    { type: "link", label: "Onboarding Executives", path: "/super-admin/onboarding-executives", icon: <UserCog size={18} /> },
-    { type: "link", label: "City Change Requests", path: "/super-admin/city-change-requests", icon: <RefreshCw size={18} />, badgeKey: "pendingCityChanges" },
-    { type: "link", label: "ASM Management", path: "/super-admin/asm", icon: <Users size={18} /> },
-    { type: "link", label: "Partner Growth & Welfare", path: "/super-admin/partner-growth", icon: <Award size={18} /> },
-    { type: "link", label: "Partner Kit Catalog", path: "/super-admin/provider-kits", icon: <Package size={18} /> },
-    { type: "link", label: "Kit Payments & Delivery", path: "/super-admin/provider-kit-orders", icon: <Truck size={18} /> },
-    { type: "link", label: "Payouts & Advance", path: "/super-admin/settings?tab=commission", icon: <Coins size={18} /> },
-
-    { type: "header", label: "CATALOGUE & STORE" },
-    { type: "link", label: "Master Catalogue", path: "/super-admin/service-catalog", icon: <LayoutGrid size={18} /> },
-    { type: "link", label: "Categories & Brands", path: "/super-admin/product-categories", icon: <Layers size={18} /> },
-    { type: "link", label: "NCC Products", path: "/super-admin/products", icon: <Package size={18} /> },
-    { type: "link", label: "Orders & Returns", path: "/super-admin/orders", icon: <Truck size={18} /> },
-    { type: "link", label: "Inventory Management", path: "/super-admin/inventory", icon: <Package size={18} /> },
-    { type: "link", label: "Part Requests", path: "/super-admin/part-requests", icon: <Wrench size={18} /> },
-
-    { type: "header", label: "PLANS & CLAIMS" },
-    { type: "link", label: "NCC AMC", path: "/super-admin/amc", icon: <ClipboardList size={18} /> },
-    { type: "link", label: "AMC Plans", path: "/super-admin/plans?tab=amc", icon: <Award size={18} /> },
-    { type: "link", label: "NCC Shield Plans", path: "/super-admin/plans?tab=warranty", icon: <Shield size={18} /> },
-    { type: "link", label: "Parts Claims", path: "/super-admin/warranty", icon: <Shield size={18} /> },
-
-    { type: "header", label: "CUSTOMER APP" },
-    { type: "link", label: "Customers", path: "/super-admin/users", icon: <Users size={18} /> },
-    { type: "link", label: "Home Layout", path: "/super-admin/customer-app-customization?tab=layout", icon: <ListOrdered size={18} /> },
-    { type: "link", label: "Category Customization", path: "/super-admin/customer-app-customization?tab=categories", icon: <LayoutGrid size={18} /> },
-    { type: "link", label: "Home Page Banners", path: "/super-admin/customer-app-customization?tab=banners", icon: <Image size={18} /> },
-    { type: "link", label: "Brands & Offers", path: "/super-admin/customer-app-customization?tab=brands", icon: <Building size={18} /> },
-    { type: "link", label: "Most Booked Services", path: "/super-admin/customer-app-customization?tab=mostbooked", icon: <TrendingUp size={18} /> },
-    { type: "link", label: "Appliance Repair & Service", path: "/super-admin/customer-app-customization?tab=applianceservices", icon: <Wrench size={18} /> },
-    { type: "link", label: "Stories Customization", path: "/super-admin/customer-app-customization?tab=stories", icon: <FileText size={18} /> },
-    { type: "link", label: "Reviews Customization", path: "/super-admin/reviews-customization", icon: <Star size={18} /> },
-
-    { type: "header", label: "PARTNER APP" },
-    { type: "link", label: "Partner App Banners", path: "/super-admin/service-provider-app-customization?tab=banners", icon: <Image size={18} /> },
-    { type: "link", label: "Partner Training & Videos", path: "/super-admin/service-provider-app-customization?tab=training", icon: <Video size={18} /> },
-    { type: "link", label: "Partner Announcements", path: "/super-admin/service-provider-app-customization?tab=announcements", icon: <Bell size={18} /> },
-    { type: "link", label: "Partner Skills & Certs", path: "/super-admin/service-provider-app-customization?tab=skills", icon: <Award size={18} /> },
-    { type: "link", label: "Partner App Settings", path: "/super-admin/service-provider-app-customization?tab=settings", icon: <Settings size={18} /> },
-
-    { type: "header", label: "MARKETING & REWARDS" },
-    { type: "link", label: "Push Notifications", path: "/super-admin/notifications", icon: <Bell size={18} /> },
-    { type: "link", label: "Advertisements", path: "/super-admin/advertisements", icon: <Megaphone size={18} /> },
-    { type: "link", label: "Rewards Program & Spin Wheel", path: "/super-admin/loyalty-program?tab=rewards", icon: <Coins size={18} /> },
-    { type: "link", label: "Referrals Program", path: "/super-admin/loyalty-program?tab=referrals", icon: <Users size={18} /> },
-    { type: "link", label: "Coupon Codes", path: "/super-admin/loyalty-program?tab=coupons", icon: <Ticket size={18} /> },
-
-    { type: "header", label: "BRANDS PANEL" },
-    { type: "link", label: "Brand Partners", path: "/super-admin/brands", icon: <Building size={18} /> },
-    { type: "link", label: "Brand Administrators", path: "/super-admin/brand-administrators", icon: <UserPlus size={18} /> },
-    { type: "link", label: "Brand Rates", path: "/super-admin/brand-rates", icon: <DollarSign size={18} /> },
-    { type: "link", label: "Plan Verification", path: "/super-admin/warranty-verification", icon: <CheckCircle size={18} /> },
-
-    { type: "header", label: "PARTNER WARRANTY" },
-    { type: "link", label: "Brand Tickets", path: "/super-admin/partner-warranty/claims", icon: <ClipboardList size={18} />, badgeKey: "warrantyNoPartner" },
-    { type: "link", label: "Warranty SLA", path: "/super-admin/partner-warranty/sla", icon: <Clock size={18} /> },
-    { type: "link", label: "Warranty Catalogue", path: "/super-admin/partner-warranty/catalogue", icon: <Layers size={18} /> },
-    { type: "link", label: "Partner Eligibility", path: "/super-admin/partner-warranty/partners", icon: <UserCheck size={18} /> },
-    { type: "link", label: "B2B2C Payouts", path: "/super-admin/partner-warranty/payouts", icon: <DollarSign size={18} /> },
-    { type: "link", label: "Brand Webhook Log", path: "/super-admin/partner-warranty/webhooks", icon: <RefreshCw size={18} /> },
-
-    { type: "header", label: "FINANCE" },
-    { type: "link", label: "Revenue Dashboard", path: "/super-admin/revenue", icon: <TrendingUp size={18} /> },
-    { type: "link", label: "Invoices & GST", path: "/super-admin/billing", icon: <FileText size={18} /> },
-    { type: "link", label: "Brand Billing", path: "/super-admin/brand-billing", icon: <FileText size={18} /> },
-    { type: "link", label: "Transactions", path: "/super-admin/transactions", icon: <DollarSign size={18} /> },
-
-    { type: "header", label: "SYSTEM" },
-    { type: "link", label: "Roles & Permissions", path: "/super-admin/roles", icon: <Lock size={18} /> },
-    { type: "link", label: "Cities & Territories", path: "/super-admin/cities", icon: <MapPin size={18} /> },
-    { type: "link", label: "CMS & Pages", path: "/super-admin/cms", icon: <FileText size={18} /> },
-    { type: "link", label: "Audit Logs", path: "/super-admin/logs", icon: <Clock size={18} /> },
-    { type: "link", label: "Settings", path: "/super-admin/settings", icon: <Settings size={18} /> },
-  ];
+  // The full Super Admin menu, arranged as saved in Settings → Sidebar
+  // (see sidebarMenu.jsx); without a saved arrangement it is the default order.
+  const fullMenuSections = flattenSidebar(applySidebarLayout(sidebarLayout));
 
   // Onboarding executives: registered partners and E-KYC follow-up only.
   const executiveMenuSections = [
@@ -383,7 +288,7 @@ const Sidebar = () => {
               return (
                 <div
                   key={idx}
-                  className="px-6 pt-5 pb-1 text-[10px] font-black text-[#8A95A5] tracking-widest">
+                  className="px-6 pt-5 pb-1 text-[10px] font-black uppercase text-[#8A95A5] tracking-widest">
                   {item.label}
                 </div>
               );
@@ -490,7 +395,7 @@ const Sidebar = () => {
                     : "text-[#5F6368] hover:text-[#1E293B] hover:bg-[#EAEFF9]"
                 }
               `}>
-                <span className="shrink-0">{item.icon}</span>
+                <span className="shrink-0">{item.icon || (item.Icon && <item.Icon size={18} />)}</span>
                 <span className="truncate flex-1">{item.label}</span>
                 {badgeCount > 0 && (
                   <span
