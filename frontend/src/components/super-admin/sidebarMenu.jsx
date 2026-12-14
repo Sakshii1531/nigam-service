@@ -43,10 +43,14 @@ export const DEFAULT_SIDEBAR = [
     link('Inventory Management', '/super-admin/inventory', Package),
     link('Part Requests', '/super-admin/part-requests', Wrench),
   ] },
-  { id: 'plans', label: 'PLANS & CLAIMS', items: [
-    link('NCC AMC', '/super-admin/amc', ClipboardList),
-    link('AMC Plans', '/super-admin/plans?tab=amc', Award),
+  // AMC is its own section, separate from NCC Shield (client Buy Section brief).
+  { id: 'amc', label: 'AMC', items: [
+    link('AMC Orders & Visits', '/super-admin/amc/orders', ClipboardList, 'amcRefunds'),
+    link('AMC Plans', '/super-admin/amc/plans', Award),
+  ] },
+  { id: 'plans', label: 'NCC SHIELD & CLAIMS', items: [
     link('NCC Shield Plans', '/super-admin/plans?tab=warranty', Shield),
+    link('NCC Shield Verification', '/super-admin/warranty-verification', CheckCircle),
     link('Parts Claims', '/super-admin/warranty', Shield),
   ] },
   { id: 'customer-app', label: 'CUSTOMER APP', items: [
@@ -78,7 +82,6 @@ export const DEFAULT_SIDEBAR = [
     link('Brand Partners', '/super-admin/brands', Building),
     link('Brand Administrators', '/super-admin/brand-administrators', UserPlus),
     link('Brand Rates', '/super-admin/brand-rates', DollarSign),
-    link('Plan Verification', '/super-admin/warranty-verification', CheckCircle),
   ] },
   { id: 'warranty', label: 'PARTNER WARRANTY', items: [
     link('Brand Tickets', '/super-admin/partner-warranty/claims', ClipboardList, 'warrantyNoPartner'),

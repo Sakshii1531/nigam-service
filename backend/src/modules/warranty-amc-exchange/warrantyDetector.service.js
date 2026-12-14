@@ -94,8 +94,13 @@ export async function detectWarrantyForAppliance({
   const now = new Date();
   let [amcCandidates, ewCandidates] = await Promise.all([
     AMCSubscription.find({
-      user: userId, paid: true, status: { $in: ['Active', 'Expiring Soon'] },
-      visitsRemaining: { $gt: 0 }, expiryDate: { $gt: now },
+      user: userId, paid: true, visitsRemaining: { $gt: 0 },
+      $or: [
+        { status: { $in: ['Active', 'Expiring Soon'] }, expiryDate: { $gt: now } },
+        // An AMC from the AMC journey covers its first visit, where the
+        // technician checks the appliance and the cover starts (modules/amc).
+        { status: 'Pending Activation', 'inspection.required': true, 'inspection.status': 'Due' },
+      ],
     }).populate('plan').sort({ createdAt: -1 }),
     ExtendedWarrantyOrder.find({
       user: userId, paid: true, status: 'Active', verificationStatus: { $ne: 'Rejected' },
@@ -114,7 +119,8 @@ export async function detectWarrantyForAppliance({
     inFlightUse('amcSubscription', amcCandidates.map((s) => s._id)),
     inFlightUse('extendedWarrantyOrder', ewCandidates.map((o) => o._id)),
   ]);
-  amcCandidates = amcCandidates.filter((s) => s.visitsRemaining > (amcBusy.get(String(s._id)) || 0));
+  // Until its first-visit check is done, an AMC covers one open booking: that visit.
+  amcCandidates = amcCandidates.filter((s) => s.visitsRemaining > (amcBusy.get(String(s._id)) || 0) && !(s.inspection?.status === 'Due' && amcBusy.get(String(s._id))));
   ewCandidates = ewCandidates.filter((o) => o.claimsRemaining > (ewBusy.get(String(o._id)) || 0));
   let amcSubscription = amcCandidates.find((sub) => sub.plan && matchesAppliance(
     sub, sub.applianceCategory || sub.plan.applianceCategory, sub.model,

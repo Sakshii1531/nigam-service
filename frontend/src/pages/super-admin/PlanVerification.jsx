@@ -12,7 +12,9 @@ import { Modal, ErrorNote, PrimaryButton, SecondaryButton } from '../../componen
 // AMC purchases wait here after payment. Approving activates the plan and
 // issues its certificate; rejecting cancels it and asks for a refund decision.
 
-const KINDS = [{ id: 'extended-warranty', label: 'NCC Shield' }, { id: 'amc', label: 'AMC plans' }];
+// AMC has its own section (Super Admin → AMC); only AMCs bought the older way, with photos
+// before activation, still finish their verification here.
+const KINDS = [{ id: 'extended-warranty', label: 'NCC Shield' }, { id: 'amc', label: 'Older AMC' }];
 const STATUSES = ['Under Review', 'More Info Needed', 'Awaiting Documents', 'Approved', 'Rejected', 'Refund to decide'];
 const DOC_LABELS = { invoice: 'Purchase invoice', product: 'Product photo', serial: 'Serial / IMEI label', other: 'Other document' };
 const AGE = { under2: 'Less than 2 years', from2to5: '2 to 5 years', over5: 'More than 5 years' };
@@ -123,14 +125,16 @@ export default function PlanVerification() {
     return () => { alive = false; };
   }, [kind, status, search, revision]);
   const count = (k, s) => (s === 'Refund to decide' ? summary?.[k]?.refundsToDecide : summary?.[k]?.[s]) ?? 0;
+  const olderAmc = kind === 'amc' || STATUSES.some((st) => !['Approved', 'Rejected'].includes(st) && count('amc', st) > 0);
+  const kinds = KINDS.filter((k) => k.id !== 'amc' || olderAmc);
 
   return <div className="min-h-screen bg-[#F8FAFC] flex text-slate-800">
     <Sidebar />
     <div className="flex-1 ml-64 min-h-screen flex flex-col">
-      <Topbar title="Plan Verification" subtitle="NCC Shield and AMC purchases activate only after you verify the invoice, product photos and serial number" />
+      <Topbar title="Plan Verification" subtitle="NCC Shield purchases activate only after you verify the invoice, product photos and serial number. AMCs are checked by the technician on the first visit (Super Admin → AMC)." />
       <div className="p-6 space-y-5 flex-1">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div role="tablist" aria-label="Plan type" className="flex gap-1 bg-slate-100 p-1 rounded-xl">{KINDS.map((k) => <button key={k.id} type="button" role="tab" aria-selected={kind === k.id} onClick={() => setParams({ kind: k.id, status })} className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer ${kind === k.id ? 'bg-white text-[#0D47A1] shadow-sm' : 'text-slate-500'}`}>{k.label} ({count(k.id, 'Under Review')} to review)</button>)}</div>
+          <div role="tablist" aria-label="Plan type" className="flex gap-1 bg-slate-100 p-1 rounded-xl">{kinds.map((k) => <button key={k.id} type="button" role="tab" aria-selected={kind === k.id} onClick={() => setParams({ kind: k.id, status })} className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer ${kind === k.id ? 'bg-white text-[#0D47A1] shadow-sm' : 'text-slate-500'}`}>{k.label} ({count(k.id, 'Under Review')} to review)</button>)}</div>
           <button type="button" onClick={() => navigate('/super-admin/warranty-registrations')} className="text-xs font-bold text-[#0D47A1] underline cursor-pointer">Older warranty registrations</button>
         </div>
         <div className="flex flex-wrap gap-2">{STATUSES.map((s) => <button key={s} type="button" aria-pressed={status === s} onClick={() => setParams({ kind, status: s })} className={`rounded-full border px-3 py-1.5 text-xs font-bold cursor-pointer ${status === s ? 'border-[#0D47A1] bg-[#0D47A1] text-white' : 'border-slate-200 bg-white text-slate-600'}`}>{s} ({count(kind, s)})</button>)}</div>

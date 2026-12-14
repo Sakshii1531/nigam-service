@@ -32,17 +32,17 @@ test('a Super Admin rearranges the sidebar into their own categories and can res
   const daily = page.getByRole('region', { name: 'Category Daily work' });
   await expect(daily.getByText('Empty: drag links here')).toBeVisible();
   // Move the new category up to just below the top one.
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 30; i++) {
     const up = daily.getByRole('button', { name: 'Move category up' });
     if (await up.isDisabled()) break;
     await up.click();
   }
   await expect(page.getByRole('region').nth(0)).toHaveAccessibleName('Category Daily work');
   await daily.getByRole('button', { name: 'Move category down' }).click();
-  await page.getByLabel('Move Plan Verification to').selectOption({ label: 'Daily work' });
-  await expect(daily.getByText('Plan Verification')).toBeVisible();
-  await page.getByRole('listitem').filter({ hasText: 'Service Requests' }).dragTo(daily.getByRole('listitem').filter({ hasText: 'Plan Verification' }));
-  await expect(daily.getByRole('listitem')).toHaveText([/Service Requests/, /Plan Verification/]);
+  await page.getByLabel('Move NCC Shield Verification to').selectOption({ label: 'Daily work' });
+  await expect(daily.getByText('NCC Shield Verification')).toBeVisible();
+  await page.getByRole('listitem').filter({ hasText: 'Service Requests' }).dragTo(daily.getByRole('listitem').filter({ hasText: 'NCC Shield Verification' }));
+  await expect(daily.getByRole('listitem')).toHaveText([/Service Requests/, /NCC Shield Verification/]);
   // Rename a category.
   await page.getByRole('region', { name: 'Category OPERATIONS' }).getByLabel('Category name').fill('Field operations');
   // Only the first category may stay without a heading.
@@ -53,15 +53,15 @@ test('a Super Admin rearranges the sidebar into their own categories and can res
 
   const menu = await menuText(page);
   expect(menu.indexOf('Daily work')).toBeGreaterThan(-1);
-  expect(menu.slice(menu.indexOf('Daily work'), menu.indexOf('Daily work') + 3)).toEqual(['Daily work', 'Service Requests', 'Plan Verification']);
+  expect(menu.slice(menu.indexOf('Daily work'), menu.indexOf('Daily work') + 3)).toEqual(['Daily work', 'Service Requests', 'NCC Shield Verification']);
   expect(menu).toContain('Field operations');
   expect(menu).not.toContain('OPERATIONS');
-  expect(menu.filter(t => t === 'Plan Verification')).toHaveLength(1);
+  expect(menu.filter(t => t === 'NCC Shield Verification')).toHaveLength(1);
 
   // Saved on the server: a fresh page load shows the same menu.
   await page.goto('/super-admin/cities');
   expect((await menuText(page)).slice(0, 5)).toEqual(menu.slice(0, 5));
-  await page.locator('div.overflow-y-auto').first().getByRole('link', { name: 'Plan Verification' }).click();
+  await page.locator('div.overflow-y-auto').first().getByRole('link', { name: 'NCC Shield Verification' }).click();
   await expect(page).toHaveURL(/warranty-verification/);
 
   // Reset to default.

@@ -174,6 +174,24 @@ const EVENT_TEMPLATES = {
     cta: { label: 'Open My Plan', route: `/protection-plans/${p.kind}/${p.id}` },
     smsBody: `Nigam Care: ${p.message}`,
   }),
+  // To the CUSTOMER: their AMC (simple AMC journey) changed.
+  'amc.update': (p) => ({
+    recipient: p.user,
+    type: 'service',
+    title: p.title,
+    message: p.message,
+    cta: { label: 'Open My AMC', route: `/amc/my/${p.id}` },
+    smsBody: `Nigam Care: ${p.message}`,
+  }),
+  // To SUPER ADMINS: something on an AMC needs a decision (e.g. a failed first-visit check).
+  'amc.admin': (p) => ({
+    recipient: p.user,
+    type: 'claims',
+    title: p.title,
+    message: p.message,
+    cta: { label: 'Open AMC orders', route: `/super-admin/amc/orders?id=${p.id}` },
+    priority: 'High',
+  }),
   // To SUPER ADMINS: a purchase is waiting for product verification.
   'protection.review_admin': (p) => ({
     recipient: p.user,

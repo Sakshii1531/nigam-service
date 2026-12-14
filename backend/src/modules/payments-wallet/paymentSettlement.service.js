@@ -4,6 +4,8 @@ import { settleBookingAdvance } from '../booking/booking.service.js';
 import { settleOrderPayment } from '../buy-commerce/order.service.js';
 import { settleJobPayment } from '../service-provider/job.service.js';
 import { reconcileProtectionPayment } from '../warranty-amc-exchange/protectionCheckout.service.js';
+import { reconcilePayment as reconcileAmcPayment } from '../amc/amc.service.js';
+import { AMCSubscription } from '../warranty-amc-exchange/amcSubscription.model.js';
 
 /**
  * Safety net for "the customer paid but our app never heard about it".
@@ -25,7 +27,8 @@ async function settleByTarget(payment, razorpayPaymentId, method) {
     case 'booking': return settleBookingAdvance(payment, razorpayPaymentId, { method });
     case 'order': return settleOrderPayment(payment, razorpayPaymentId, { method });
     case 'job': return settleJobPayment(payment, razorpayPaymentId, { method });
-    case 'amc':
+    // AMCs bought through the AMC journey settle there; older ones through the shared checkout.
+    case 'amc': return (await AMCSubscription.exists({ _id: payment.targetId, 'inspection.required': true })) ? reconcileAmcPayment(payment) : reconcileProtectionPayment(payment);
     case 'extended_warranty': return reconcileProtectionPayment(payment);
     default: return null;
   }

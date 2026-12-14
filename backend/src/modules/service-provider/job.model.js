@@ -18,6 +18,9 @@ const amcMetaSchema = new mongoose.Schema(
     visitNumber: Number,
     planExpiry: Date,
     planType: String,
+    // The first visit of an AMC bought through the simple journey: the technician
+    // checks the product before the visit can be billed (modules/amc).
+    inspectionDue: Boolean,
   },
   { _id: false },
 );

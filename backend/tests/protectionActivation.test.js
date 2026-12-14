@@ -12,11 +12,8 @@ import { User } from '../src/modules/auth/user.model.js';
 import { CatalogueBrand } from '../src/modules/catalog/catalogueBrand.model.js';
 import { Category } from '../src/modules/catalog/category.model.js';
 import { OwnedAppliance } from '../src/modules/service-requests/ownedAppliance.model.js';
-import { AMCPlan } from '../src/modules/warranty-amc-exchange/amcPlan.model.js';
-import { AMCSubscription } from '../src/modules/warranty-amc-exchange/amcSubscription.model.js';
 import { ExtendedWarrantyPlan } from '../src/modules/warranty-amc-exchange/extendedWarrantyPlan.model.js';
 import { ExtendedWarrantyOrder } from '../src/modules/warranty-amc-exchange/extendedWarrantyOrder.model.js';
-import { Payment } from '../src/modules/payments-wallet/payment.model.js';
 import { Notification } from '../src/modules/notifications/notification.model.js';
 import { signForTesting } from '../src/modules/payments-wallet/paymentGateway.js';
 import { detectWarrantyForAppliance } from '../src/modules/warranty-amc-exchange/warrantyDetector.service.js';
@@ -142,7 +139,6 @@ it('a purchase started under the old rules but paid for now also waits for verif
 
   // Through the older direct purchase routes.
   for (const [kind, path, Model, oldPlan] of [
-    ['amc', 'amc/subscriptions', AMCSubscription, await AMCPlan.create({ name: 'Old AMC', applianceCategory: 'AC', price: 500, visitsTotal: 2, durationMonths: 12 })],
     ['extended-warranty', 'extended-warranty/orders', ExtendedWarrantyOrder, plan],
   ]) {
     const base = `/api/v1/warranty-amc/${path}`;
@@ -171,63 +167,4 @@ it('NCC Shield refuses devices past the age limit with the client wording', asyn
   expect(res.body.error.message).toBe('Your device is not eligible for NCC Shield. You can explore our AMC plans for continued product support.');
 });
 
-it('AMC: priced by age and units, needs photos before payment, goes to review on payment; rejection leads to a refund decision', async () => {
-  const c = await setup({ ageDays: 3 * 365 });
-  const plan = await AMCPlan.create({ name: 'Gold Comprehensive AMC', tier: 'Gold', applianceCategory: 'AC', price: 2999, visitsTotal: 3, durationMonths: 12, gasServices: 2, partsCovered: true, agePrices: { under2: 2499, from2to5: 3499, over5: 4499 }, maxUnits: 3, covered: ['Gas top-up'], notCovered: ['Compressor'] });
-  const base = { kind: 'amc', plan: plan.id, appliance: c.appliance.id, pincode: '452001', units: 2, condition: 'Working well', contact, address };
-  // No product photo and no serial number yet.
-  expect((await request(app).post(`${checkouts}/eligibility`).set(c.auth).send(base).expect(400)).body.error.message).toMatch(/photo of the product/);
-  await request(app).post(`/api/v1/appliances/${c.appliance.id}/documents`).set(c.auth).field('kind', 'photo').attach('file', await testPng(), { filename: 'ac.png', contentType: 'image/png' }).expect(201);
-  expect((await request(app).post(`${checkouts}/eligibility`).set(c.auth).send(base).expect(400)).body.error.message).toMatch(/serial number/);
-  await OwnedAppliance.updateOne({ _id: c.appliance._id }, { $set: { serialNumber: 'AC-SER-9' } });
-  const quote = (await request(app).post(`${checkouts}/eligibility`).set(c.auth).send(base).expect(200)).body.data;
-  expect(quote).toMatchObject({ ageBand: 'from2to5', unitPrice: 3499, total: 6998 });
-  await request(app).post(`${checkouts}/eligibility`).set(c.auth).send({ ...base, units: 4 }).expect(400); // above the plan's limit
-
-  const key = randomUUID();
-  await request(app).post(checkouts).set(c.auth).send({ ...base, key, expectedPrice: 2999 }).expect(409); // base price is not what they pay
-  const prepared = (await request(app).post(checkouts).set(c.auth).send({ ...base, key, expectedPrice: 6998 }).expect(200)).body.data;
-  expect(prepared.amount).toBe(6998);
-  expect(prepared.purchase).toMatchObject({ units: 2, ageBand: 'from2to5', condition: 'Working well', visitsTotal: 6, visitsRemaining: 6, status: 'Pending Activation' });
-  expect(prepared.purchase.activation.documents.map((d) => [d.kind, d.source])).toEqual([['product', 'appliance']]);
-  const id = prepared.purchase.id;
-
-  await pay(c, key);
-  const saved = await AMCSubscription.findById(id);
-  expect(saved.activation.status).toBe('Under Review'); // photos were added before paying
-  expect(saved.status).toBe('Pending Activation');
-  expect((await detectWarrantyForAppliance({ userId: c.user._id, category: 'AC', brandName: 'Cool Brand', applianceId: c.appliance.id })).amcSubscriptionId).toBeNull();
-
-  const admin = await superAdminAuth();
-  await request(app).post(`${queue}/amc/${id}/decision`).set(admin).send({ action: 'reject' }).expect(400); // needs a reason
-  const rejected = (await request(app).post(`${queue}/amc/${id}/decision`).set(admin).send({ action: 'reject', note: 'The photo shows a different appliance.' }).expect(200)).body.data;
-  expect(rejected.purchase).toMatchObject({ status: 'Cancelled', activation: { status: 'Rejected', refund: { status: 'To decide', amount: 6998 } } });
-  expect((await request(app).get(`/api/v1/warranty-amc/amc/subscriptions/${id}`).set(c.auth).expect(200)).body.data.state).toBe('Verification rejected');
-  expect((await request(app).get(`${queue}?kind=amc&status=Refund to decide`).set(admin).expect(200)).body.data).toHaveLength(1);
-
-  const refunded = (await request(app).post(`${queue}/amc/${id}/refund`).set(admin).send({ action: 'refund' }).expect(200)).body.data;
-  expect(refunded.purchase.activation.refund).toMatchObject({ status: 'Refunded', amount: 6998 });
-  expect(refunded.purchase.activation.refund.reference).toMatch(/^rfnd_/);
-  expect((await Payment.findOne({ targetId: id })).status).toBe('Refunded');
-  await request(app).post(`${queue}/amc/${id}/refund`).set(admin).send({ action: 'refund' }).expect(409);
-});
-
-it('AMC approval runs the full term from approval and covers the appliance', async () => {
-  const c = await setup({ ageDays: 100 });
-  const plan = await AMCPlan.create({ name: 'Silver AMC', tier: 'Silver', applianceCategory: 'AC', price: 1499, visitsTotal: 2, durationMonths: 12 });
-  await OwnedAppliance.updateOne({ _id: c.appliance._id }, { $set: { serialNumber: 'AC-SER-1' } });
-  await request(app).post(`/api/v1/appliances/${c.appliance.id}/documents`).set(c.auth).field('kind', 'photo').attach('file', await testPng(), { filename: 'ac.png', contentType: 'image/png' }).expect(201);
-  const key = randomUUID();
-  const prepared = (await request(app).post(checkouts).set(c.auth).send({ key, kind: 'amc', plan: plan.id, appliance: c.appliance.id, pincode: '452001', expectedPrice: 1499, condition: 'Needs minor repair' }).expect(200)).body.data;
-  await pay(c, key);
-  const admin = await superAdminAuth();
-  const approved = (await request(app).post(`${queue}/amc/${prepared.purchase.id}/decision`).set(admin).send({ action: 'approve' }).expect(200)).body.data;
-  expect(approved.purchase.status).toBe('Active');
-  expect(approved.purchase.activation.certificateNumber).toMatch(/^NCC-AMC-/);
-  expect(new Date(approved.purchase.expiryDate).getTime()).toBeGreaterThan(Date.now() + 360 * 864e5);
-  const covered = await detectWarrantyForAppliance({ userId: c.user._id, category: 'AC', brandName: 'Cool Brand', applianceId: c.appliance.id });
-  expect(String(covered.amcSubscriptionId)).toBe(prepared.purchase.id);
-  // Plans sold before verification existed keep working as before.
-  const legacy = await ExtendedWarrantyOrder.create({ user: c.user._id, applianceCategory: 'AC', brand: 'Cool Brand', price: 999, paid: true, claimsTotal: 1, claimsRemaining: 1, validTill: new Date(Date.now() + 864e7) });
-  expect((await request(app).get(`/api/v1/warranty-amc/extended-warranty/orders/${legacy.id}`).set(c.auth).expect(200)).body.data.state).toBe('Active');
-});
+// AMC's own journey (first-visit check by the technician, refunds) is tested in amcJourney.test.js.

@@ -51,6 +51,7 @@ import screwdriverImg from "../../assets/screwdriver_tool.png";
 import allenKeyImg from "../../assets/allen_key_tool.png";
 import AMCHistoryDrawer from "./job-flows/AMCHistoryDrawer";
 import AMCOverview from "./job-flows/AMCOverview";
+import AmcFirstVisitCheck from "./job-flows/AmcFirstVisitCheck";
 import BrandWarrantyOverview from "./job-flows/BrandWarrantyOverview";
 import ExtendedWarrantyOverview from "./job-flows/ExtendedWarrantyOverview";
 import { PartnerWarrantyDetails, WarrantyVisitScheduler } from "./job-flows/PartnerWarrantyJob";
@@ -242,6 +243,8 @@ const ActiveJob = () => {
   // POST /api/v1/calls/initiate tells the backend to ring the customer via our
   // Twilio virtual number — neither party's real number is exposed to the other.
   const [callLoading, setCallLoading] = useState(false);
+  // AMC first-visit check recorded on this screen (job.amc.inspectionDue refreshes on reload).
+  const [amcCheckDone, setAmcCheckDone] = useState(false);
 
   const handleCallCustomer = async () => {
     if (!activeJob?.serviceRequestId && !activeJob?.id) return;
@@ -2713,7 +2716,9 @@ const ActiveJob = () => {
                                     setSpareParts={setSpareParts}
                                     setShowAddPartsModal={setShowAddPartsModal}
                                   />
-                                  <div className="flex gap-3.5 mt-2 mb-2">
+                                  {activeJob?.amc?.inspectionDue && !amcCheckDone ? (
+                                    <AmcFirstVisitCheck job={activeJob} onDone={() => setAmcCheckDone(true)} />
+                                  ) : <div className="flex gap-3.5 mt-2 mb-2">
                                     {hasSpareParts ? (
                                       <button
                                         onClick={() =>
@@ -2741,7 +2746,7 @@ const ActiveJob = () => {
                                         </button>
                                       </>
                                     )}
-                                  </div>
+                                  </div>}
                                 </div>
                               );
                             }

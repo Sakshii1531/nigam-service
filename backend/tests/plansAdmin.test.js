@@ -8,6 +8,7 @@ import { ensureIndexes } from '../src/config/db.js';
 import { User } from '../src/modules/auth/user.model.js';
 import { ProductType } from '../src/modules/catalog/productType.model.js';
 import { Category } from '../src/modules/catalog/category.model.js';
+import { CatalogueBrand } from '../src/modules/catalog/catalogueBrand.model.js';
 import { AMCPlan } from '../src/modules/warranty-amc-exchange/amcPlan.model.js';
 import { AMCSubscription } from '../src/modules/warranty-amc-exchange/amcSubscription.model.js';
 import { ExtendedWarrantyPlan } from '../src/modules/warranty-amc-exchange/extendedWarrantyPlan.model.js';
@@ -125,19 +126,15 @@ describe('customer AMC page reads exactly what the admin set', () => {
   it('buying a plan gives its visits and its validity', async () => {
     const plan = await AMCPlan.create({ ...acGold, durationMonths: 6 });
     const cust = await flow.customer();
-    const res = await request(app)
-      .post('/api/v1/warranty-amc/amc/subscriptions')
-      .set('Authorization', `Bearer ${cust.token}`)
-      .send({ plan: plan.id, brand: 'LG', model: 'X' })
-      .expect(201);
-    const sub = res.body.data.subscription;
+    await CatalogueBrand.create({ name: 'LG', categories: ['AC'] });
+    const body = { key: `k-${Date.now()}`, appliance: 'AC', plan: plan.id, ageBand: 'under2', units: 1, brand: 'LG', condition: 'Working', contact: { name: 'Plan Buyer', phone: '9876543210' }, address: { line: '12 MG Road, Vijay Nagar', city: 'Indore', state: 'Madhya Pradesh', pincode: '452001' }, acceptTerms: true, expectedPrice: plan.price };
+    const sub = (await request(app).post('/api/v1/amc/orders').set('Authorization', `Bearer ${cust.token}`).send(body).expect(201)).body.data;
     expect(sub.visitsTotal).toBe(3);
-    const months = (new Date(sub.expiryDate) - Date.now()) / (30.4 * 86400000);
-    expect(months).toBeGreaterThan(5.5);
-    expect(months).toBeLessThan(6.5);
+    // The 6-month validity runs from the technician's first-visit check (amcJourney.test.js).
+    expect(sub.plan.durationMonths).toBe(6);
 
     await AMCPlan.updateOne({ _id: plan._id }, { isActive: false });
-    await request(app).post('/api/v1/warranty-amc/amc/subscriptions').set('Authorization', `Bearer ${cust.token}`).send({ plan: plan.id }).expect(404);
+    await request(app).post('/api/v1/amc/quote').send({ plan: plan.id, ageBand: 'under2', units: 1 }).expect(404);
   });
 
   it('membership is gone — its routes 404', async () => {
@@ -198,7 +195,8 @@ describe('extended-warranty packs (Phase 13)', () => {
 
 
 describe('customer purchase to covered service regression', () => {
-  it.each(['amc', 'extended-warranty'])('%s covers a catalogue-only brand after verified payment, with the same zero price at quote and booking', async (kind) => {
+  // AMC's own journey has the same regression in amcWarrantyJourney.test.js.
+  it.each(['extended-warranty'])('%s covers a catalogue-only brand after verified payment, with the same zero price at quote and booking', async (kind) => {
     await clearCatalogue();
     const offering = await seedSimpleOffering({ categoryKey: 'AC', code: 'AMC-REGRESSION', price: 500 });
     const cust = await flow.customer();
@@ -245,9 +243,8 @@ describe('customer purchase to covered service regression', () => {
   it('rejects buying a category-specific plan for another appliance', async () => {
     const cust = await flow.customer();
     const plan = await AMCPlan.create(acGold);
-    await request(app).post('/api/v1/warranty-amc/amc/subscriptions')
-      .set('Authorization', `Bearer ${cust.token}`)
-      .send({ plan: plan.id, category: 'Refrigerator', brand: 'LG' }).expect(400);
+    await request(app).post('/api/v1/amc/orders').set('Authorization', `Bearer ${cust.token}`)
+      .send({ key: `k-${Date.now()}`, appliance: 'Refrigerator', plan: plan.id, ageBand: 'under2', units: 1, brand: 'LG', condition: 'Working', contact: { name: 'Plan Buyer', phone: '9876543210' }, address: { line: '12 MG Road, Vijay Nagar', city: 'Indore', state: 'Madhya Pradesh', pincode: '452001' }, acceptTerms: true, expectedPrice: plan.price }).expect(400);
   });
 });
 

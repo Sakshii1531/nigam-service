@@ -4,6 +4,30 @@ import { ID_PREFIXES } from '../../config/constants.js';
 import { Brand } from '../super-admin/brand.model.js';
 import { activationSchema, addressSchema, contactSchema } from './protectionActivation.js';
 
+// AMC bought through the simple AMC journey (modules/amc): no photos before
+// paying; the technician checks the product on the first visit, and the cover
+// starts that day. `required` is absent on plans bought the older way.
+const inspectionSchema = new mongoose.Schema({
+  required: { type: Boolean, default: false },
+  status: { type: String, enum: ['Due', 'Passed', 'Failed'], default: 'Due' },
+  at: Date,
+  by: { type: mongoose.Schema.Types.ObjectId, ref: 'ServiceProvider' },
+  byName: String,
+  job: { type: mongoose.Schema.Types.ObjectId, ref: 'Job' },
+  serialNumber: String,
+  model: String,
+  condition: String,
+  note: String,
+  productPhotoUrl: String,
+  serialPhotoUrl: String,
+}, { _id: false });
+const refundSchema = new mongoose.Schema({
+  status: { type: String, enum: ['To decide', 'Refunded', 'Not refunded'] },
+  note: String, amount: Number, at: Date,
+  by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  razorpayRefundId: String,
+}, { _id: false });
+
 const amcSubscriptionSchema = new mongoose.Schema(
   {
     checkoutKey: String,
@@ -28,6 +52,11 @@ const amcSubscriptionSchema = new mongoose.Schema(
     contact: { type: contactSchema, default: undefined },
     address: { type: addressSchema, default: undefined },
     activation: { type: activationSchema, default: undefined },
+    inspection: { type: inspectionSchema, default: undefined },
+    refund: { type: refundSchema, default: undefined },
+    // When the cover actually began (the first-visit check for the simple journey).
+    startDate: Date,
+    termsAcceptedAt: Date,
     // Same reasoning as ExtendedWarrantyOrder.paid — a subscription was granted
     // its full visit allowance without a rupee changing hands.
     paid: { type: Boolean, default: false, index: true },

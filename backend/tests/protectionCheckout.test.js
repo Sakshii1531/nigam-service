@@ -13,12 +13,11 @@ import { CatalogueBrand } from '../src/modules/catalog/catalogueBrand.model.js';
 import { Category } from '../src/modules/catalog/category.model.js';
 import { OwnedAppliance } from '../src/modules/service-requests/ownedAppliance.model.js';
 import { AMCPlan } from '../src/modules/warranty-amc-exchange/amcPlan.model.js';
-import { AMCSubscription } from '../src/modules/warranty-amc-exchange/amcSubscription.model.js';
+import { ExtendedWarrantyOrder } from '../src/modules/warranty-amc-exchange/extendedWarrantyOrder.model.js';
 import { ExtendedWarrantyPlan } from '../src/modules/warranty-amc-exchange/extendedWarrantyPlan.model.js';
 import { ProtectionCheckout } from '../src/modules/warranty-amc-exchange/protectionCheckout.model.js';
 import { Payment } from '../src/modules/payments-wallet/payment.model.js';
 import { signForTesting } from '../src/modules/payments-wallet/paymentGateway.js';
-import { listSubscriptions, getSummary } from '../src/modules/super-admin/adminAmc.service.js';
 import { testPng } from './helpers/protection.js';
 let app,phone=9461260000;
 const root='/api/v1/warranty-amc/checkouts';
@@ -26,7 +25,8 @@ beforeAll(async()=>{await registerAllModels();await mongoose.connect(testDbUri('
 afterAll(async()=>{await closeServer(app);await mongoose.connection.dropDatabase();await mongoose.disconnect();});
 beforeEach(async()=>{await Promise.all(Object.values(mongoose.models).map(m=>m.deleteMany({})));});
 async function actor(role='customer'){const user=await User.create({name:'Real Customer',phone:String(++phone),email:`p${phone}@test.invalid`,role,passwordHash:'test-only'});return {user,auth:{Authorization:`Bearer ${signAccessToken({sub:user.id,role})}`}};}
-async function fixture(kind='amc'){
+// This checkout is NCC Shield's now; AMC has its own journey (amcJourney.test.js).
+async function fixture(kind='extended-warranty'){
  const c=await actor();await Category.create({key:'AC',name:'Air conditioning'});await CatalogueBrand.create({name:'Admin Brand Only',categories:['AC']});
  const appliance=await OwnedAppliance.create({user:c.user._id,category:'AC',brand:'Admin Brand Only',modelNumber:'MODEL-42',serialNumber:'SER-42',purchaseDate:new Date(Date.now()-86400000*30)});
  const plan=kind==='amc'?await AMCPlan.create({name:'Admin Silver',price:699,visitsTotal:3,durationMonths:18,applianceCategory:'AC',benefits:['Admin benefit'],requiresInvoice:false}):await ExtendedWarrantyPlan.create({name:'Admin Shield',price:899,durationYears:2,claimsTotal:3,applianceCategory:'AC',features:['Admin cover'],requiresInvoice:true,maxApplianceAgeMonths:12});
@@ -46,43 +46,40 @@ it('validates brands, age, invoice requirements and records all saved product/co
  await CatalogueBrand.updateOne({nameKey:'admin brand only'},{$set:{isActive:false}});await request(app).post(root).set(c.auth).send({...c.body,key:randomUUID()}).expect(400);
  await CatalogueBrand.updateOne({nameKey:'admin brand only'},{$set:{isActive:true,categories:['Refrigerator']}});await request(app).post(root).set(c.auth).send({...c.body,key:randomUUID()}).expect(400);
 });
+const plain=async()=>{const c=await fixture();await ExtendedWarrantyPlan.updateOne({_id:c.plan._id},{$set:{requiresInvoice:false,maxApplianceAgeMonths:null}});return c;};
 it('uses admin eligibility settings, refuses forged data, changed price, empty allowance and future dates',async()=>{
- const c=await fixture();
+ const c=await plain();
  await request(app).post(root).set(c.auth).send({...c.body,expectedPrice:1}).expect(409);
  await request(app).post(root).set(c.auth).send({...c.body,paid:true}).expect(400);
- await AMCPlan.updateOne({_id:c.plan._id},{$set:{maxApplianceAgeMonths:0}});await request(app).post(root).set(c.auth).send(c.body).expect(400);
- await AMCPlan.updateOne({_id:c.plan._id},{$set:{maxApplianceAgeMonths:null,visitsTotal:0}});await request(app).post(root).set(c.auth).send(c.body).expect(400);
- await AMCPlan.updateOne({_id:c.plan._id},{$set:{visitsTotal:3}});await OwnedAppliance.updateOne({_id:c.appliance._id},{$set:{purchaseDate:new Date(Date.now()+86400000)}});await request(app).post(root).set(c.auth).send(c.body).expect(400);
- expect(await AMCSubscription.countDocuments()).toBe(0);
+ await ExtendedWarrantyPlan.updateOne({_id:c.plan._id},{$set:{maxApplianceAgeMonths:0}});await request(app).post(root).set(c.auth).send(c.body).expect(400);
+ await ExtendedWarrantyPlan.updateOne({_id:c.plan._id},{$set:{maxApplianceAgeMonths:null,claimsTotal:0}});await request(app).post(root).set(c.auth).send(c.body).expect(400);
+ await ExtendedWarrantyPlan.updateOne({_id:c.plan._id},{$set:{claimsTotal:3}});await OwnedAppliance.updateOne({_id:c.appliance._id},{$set:{purchaseDate:new Date(Date.now()+86400000)}});await request(app).post(root).set(c.auth).send(c.body).expect(400);
+ expect(await ExtendedWarrantyOrder.countDocuments()).toBe(0);
 });
 it('creates one purchase for repeated/concurrent attempts and one resumable gateway order',async()=>{
- const c=await fixture();const responses=await Promise.all([1,2,3].map(()=>request(app).post(root).set(c.auth).send(c.body)));
+ const c=await plain();const responses=await Promise.all([1,2,3].map(()=>request(app).post(root).set(c.auth).send(c.body)));
  for(const r of responses)expect([200,409]).toContain(r.status);
- const current=(await request(app).post(root).set(c.auth).send(c.body).expect(200)).body.data;expect(await AMCSubscription.countDocuments()).toBe(1);expect(await ProtectionCheckout.countDocuments()).toBe(1);
- expect(await getSummary()).toMatchObject({totalSales:0,activeContracts:0,mostSoldPlan:null});
+ const current=(await request(app).post(root).set(c.auth).send(c.body).expect(200)).body.data;expect(await ExtendedWarrantyOrder.countDocuments()).toBe(1);expect(await ProtectionCheckout.countDocuments()).toBe(1);
  await request(app).post(root).set(c.auth).send({...c.body,pincode:'110001'}).expect(409);
  const payments=await Promise.all([1,2,3].map(()=>request(app).post(`${root}/${current.key}/payment`).set(c.auth)));
  for(const r of payments)expect([200,409]).toContain(r.status);
  const payment=(await request(app).post(`${root}/${current.key}/payment`).set(c.auth).expect(200)).body.data;
- expect(await Payment.countDocuments()).toBe(1);expect(payment.razorpay.amount).toBe(69900);expect(payment.purchase.paid).toBe(false);
+ expect(await Payment.countDocuments()).toBe(1);expect(payment.razorpay.amount).toBe(89900);expect(payment.purchase.paid).toBe(false);
  const again=(await request(app).post(`${root}/${current.key}/payment`).set(c.auth).expect(200)).body.data;expect(again.razorpay.orderId).toBe(payment.razorpay.orderId);
 });
 it('activates only after signature verification, preserves purchased terms and cannot extend a paid purchase by replaying payment',async()=>{
- const c=await fixture();await request(app).post(root).set(c.auth).send(c.body).expect(200);
+ const c=await plain();await request(app).post(root).set(c.auth).send(c.body).expect(200);
  const started=(await request(app).post(`${root}/${c.body.key}/payment`).set(c.auth).expect(200)).body.data;
  await request(app).post(`${root}/${c.body.key}/verify-payment`).set(c.auth).send({razorpayPaymentId:'pay_checkout',razorpaySignature:'forged'}).expect(400);
- expect((await AMCSubscription.findById(started.purchase.id)).paid).toBe(false);
+ expect((await ExtendedWarrantyOrder.findById(started.purchase.id)).paid).toBe(false);
  await request(app).post(`${root}/${c.body.key}/reconcile-payment`).set(c.auth).expect(409);
- await AMCPlan.updateOne({_id:c.plan._id},{$set:{name:'Revised Gold',price:1999,visitsTotal:9,durationMonths:3,benefits:['New benefit']}});
+ await ExtendedWarrantyPlan.updateOne({_id:c.plan._id},{$set:{name:'Revised Shield',price:1999,claimsTotal:9,durationYears:1,features:['New cover']}});
  const data={razorpayPaymentId:'pay_checkout',razorpaySignature:signForTesting({orderId:started.razorpay.orderId,paymentId:'pay_checkout'})};
  const paid=(await request(app).post(`${root}/${c.body.key}/verify-payment`).set(c.auth).send(data).expect(200)).body.data;
- expect(paid.purchase.paid).toBe(true);expect(paid.purchase.planSnapshot).toMatchObject({name:'Admin Silver',price:699,durationMonths:18,visitsTotal:3});
- expect(paid.purchase.plan.name).toBe('Admin Silver');
- const replay=(await request(app).post(`${root}/${c.body.key}/verify-payment`).set(c.auth).send(data).expect(200)).body.data;expect(replay.purchase.expiryDate).toBe(paid.purchase.expiryDate);
- expect((await request(app).get(`/api/v1/warranty-amc/amc/subscriptions/${paid.purchase.id}`).set(c.auth)).body.data.purchase.plan.name).toBe('Admin Silver');
- expect((await request(app).get('/api/v1/warranty-amc/amc/subscriptions').set(c.auth)).body.data[0].plan.name).toBe('Admin Silver');
- expect((await listSubscriptions()).items[0].plan.name).toBe('Admin Silver');
- expect(await getSummary()).toMatchObject({totalSales:699,mostSoldPlan:'Admin Silver'});
+ expect(paid.purchase.paid).toBe(true);expect(paid.purchase.planSnapshot).toMatchObject({name:'Admin Shield',price:899,durationYears:2,claimsTotal:3});
+ expect(paid.purchase.planName).toBe('Admin Shield');
+ const replay=(await request(app).post(`${root}/${c.body.key}/verify-payment`).set(c.auth).send(data).expect(200)).body.data;expect(replay.purchase.validTill).toBe(paid.purchase.validTill);
+ expect((await request(app).get(`/api/v1/warranty-amc/extended-warranty/orders/${paid.purchase.id}`).set(c.auth)).body.data.purchase.planName).toBe('Admin Shield');
  await request(app).post(`${root}/${c.body.key}/verify-payment`).set(c.auth).send({...data,razorpayPaymentId:'different'}).expect(409);
  expect((await Payment.findOne({targetId:paid.purchase.id})).status).toBe('Success');
 });
@@ -96,8 +93,8 @@ it('keeps invoice evidence private and available for authorized verification eve
  await request(app).post(root).send(c.body).expect(401);await request(app).post(root).set(admin.auth).send(c.body).expect(403);
 });
 it('confirms an admin-priced free plan without fabricating a gateway payment',async()=>{
- const c=await fixture();await AMCPlan.updateOne({_id:c.plan._id},{$set:{price:0}});
+ const c=await plain();await ExtendedWarrantyPlan.updateOne({_id:c.plan._id},{$set:{price:0}});
  const result=(await request(app).post(root).set(c.auth).send({...c.body,expectedPrice:0}).expect(200)).body.data;
- expect(result.purchase.paid).toBe(true);expect(result.purchase.visitsRemaining).toBe(3);expect(await Payment.countDocuments()).toBe(0);
+ expect(result.purchase.paid).toBe(true);expect(result.purchase.claimsRemaining).toBe(3);expect(await Payment.countDocuments()).toBe(0);
  expect((await request(app).get(`${root}/${c.body.key}`).set(c.auth)).body.data.purchase.paid).toBe(true);
 });

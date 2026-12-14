@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import Sidebar from '../../components/super-admin/Sidebar';
 import Topbar from '../../components/super-admin/Topbar';
-import AmcPlansTab from '../../components/super-admin/plans/AmcPlansTab';
 import EwPlansTab from '../../components/super-admin/plans/EwPlansTab';
 import { apiRequest } from '../../lib/apiClient';
 
@@ -10,14 +9,14 @@ import { apiRequest } from '../../lib/apiClient';
 // customer can buy besides a service booking — AMC plans (membership merged
 // in) and extended-warranty packs. No price for these lives in app code.
 
+// AMC plans have their own page in the AMC section (pages/super-admin/amc).
 const TABS = [
-  { id: 'amc', label: 'AMC Plans' },
   { id: 'warranty', label: 'NCC Shield' },
 ];
 
 export default function Plans() {
   const [params, setParams] = useSearchParams();
-  const tab = TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'amc';
+  const tab = 'warranty';
   const [categories, setCategories] = useState([]);
 
   useEffect(() => {
@@ -30,11 +29,12 @@ export default function Plans() {
     };
   }, []);
 
+  if (params.get('tab') === 'amc') return <Navigate to="/super-admin/amc/plans" replace />;
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex text-slate-800">
       <Sidebar />
       <div className="flex-1 ml-64 min-h-screen flex flex-col">
-        <Topbar title="Plans" subtitle="AMC plans and warranty packs customers can buy — prices, visits and benefits" />
+        <Topbar title="NCC Shield Plans" subtitle="Extended warranty packs customers can buy: prices, claims and benefits" />
         <div className="p-6 space-y-6 flex-1">
           <div role="tablist" aria-label="Plan types" className="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit">
             {TABS.map((t) => (
@@ -50,7 +50,6 @@ export default function Plans() {
               </button>
             ))}
           </div>
-          {tab === 'amc' && <AmcPlansTab categories={categories} />}
           {tab === 'warranty' && <EwPlansTab categories={categories} />}
         </div>
       </div>

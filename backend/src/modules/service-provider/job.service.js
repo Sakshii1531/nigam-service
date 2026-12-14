@@ -17,6 +17,7 @@ import { findAvailableServiceProvider } from '../shared/assignmentEngine.js';
 import { INSTANT_ROOM } from '../../sockets/instantBooking.gateway.js';
 import { AMCSubscription } from '../warranty-amc-exchange/amcSubscription.model.js';
 import { AMCVisit } from '../warranty-amc-exchange/amcVisit.model.js';
+import { inspectionBlocksBilling } from '../amc/amc.service.js';
 import { ExtendedWarrantyPlan } from '../warranty-amc-exchange/extendedWarrantyPlan.model.js';
 import { ExtendedWarrantyOrder } from '../warranty-amc-exchange/extendedWarrantyOrder.model.js';
 import { Payment } from '../payments-wallet/payment.model.js';
@@ -801,6 +802,7 @@ export async function acceptJob(serviceProviderId, serviceRequestId, { type, amc
       visitNumber: subscription.visitNumber,
       planExpiry: subscription.expiryDate,
       planType: subscription.planSnapshot?.tier || (subscription.plan ? subscription.plan.tier : undefined),
+      inspectionDue: Boolean(subscription.inspection?.required && subscription.inspection.status === 'Due'),
     };
   }
 
@@ -1477,6 +1479,7 @@ export async function generateBilling(serviceProviderId, jobId) {
   const billingStep = job.activeStep === 'revisit_complete' ? 'revisit_billing' : 'billing';
   ensureTransition(job, billingStep);
   assertNoPendingExtraParts(job);
+  if (await inspectionBlocksBilling(job)) throw new ApiError(409, 'Do the AMC first-visit check before billing: photograph the appliance and its serial label, then pass or fail it.');
 
   const serviceRequest = await ServiceRequest.findById(job.serviceRequest).populate('booking');
   job.billingEstimate = computeJobBilling(job, serviceRequest?.booking);

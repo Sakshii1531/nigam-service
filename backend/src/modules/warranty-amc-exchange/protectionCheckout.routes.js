@@ -22,8 +22,10 @@ protectionCheckoutRouter.get('/:key/invoice',byKey,requireRole('customer','super
   }catch(e){next(e);}
 });
 protectionCheckoutRouter.use(requireRole('customer'));
-protectionCheckoutRouter.post('/eligibility',validate(prepare.omit({key:true,expectedPrice:true})),handle(async req=>{const r=await service.assess(req.body.kind,req.body.plan,req.user.id,req.body.appliance,req.body.invoiceFileId,{ageBand:req.body.ageBand,units:req.body.units||1});return {eligible:true,plan:r.plan,ageBand:r.band,unitPrice:r.unitPrice,total:r.total};}));
-protectionCheckoutRouter.post('/',validate(prepare),handle(req=>service.prepareCheckout(req.user.id,req.body)));
+// AMC has its own purchase journey now (/api/v1/amc); this checkout is NCC Shield's. Earlier AMC checkouts still load and settle.
+const notAmc=(req,_res,next)=>req.body?.kind==='amc'?next(new ApiError(410,'AMC plans are bought from the AMC section now. Please start again there.')):next();
+protectionCheckoutRouter.post('/eligibility',notAmc,validate(prepare.omit({key:true,expectedPrice:true})),handle(async req=>{const r=await service.assess(req.body.kind,req.body.plan,req.user.id,req.body.appliance,req.body.invoiceFileId,{ageBand:req.body.ageBand,units:req.body.units||1});return {eligible:true,plan:r.plan,ageBand:r.band,unitPrice:r.unitPrice,total:r.total};}));
+protectionCheckoutRouter.post('/',notAmc,validate(prepare),handle(req=>service.prepareCheckout(req.user.id,req.body)));
 protectionCheckoutRouter.get('/:key',byKey,handle(req=>service.inspectCheckout(req.user.id,req.params.key)));
 protectionCheckoutRouter.post('/:key/payment',byKey,handle(req=>service.initiatePayment(req.user.id,req.params.key)));
 protectionCheckoutRouter.post('/:key/verify-payment',byKey,validate(z.object({razorpayPaymentId:z.string().min(1),razorpaySignature:z.string().min(1)}).strict()),handle(req=>service.confirmCheckout(req.user.id,req.params.key,req.body)));

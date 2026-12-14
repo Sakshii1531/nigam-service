@@ -1,22 +1,22 @@
 import { useState } from 'react';
 import { CheckCircle, AlertTriangle, Plus, Package } from 'lucide-react';
 
+// A general service checklist for any appliance (the visit's own record).
 const INITIAL_CHECKLIST = [
-  { id: 'carbon', label: 'Carbon Filter Check', note: '', done: false, type: 'due', urgent: false },
-  { id: 'tds', label: 'TDS Level Check', note: '', done: false, type: 'due', urgent: false },
-  { id: 'waterflow', label: 'Verify Water Flow', note: '', done: false, type: 'followup', urgent: true, followupNote: 'Follow-up from Apr unscheduled visit' },
+  { id: 'clean', label: 'Clean and service the appliance', note: '', done: false, type: 'due', urgent: false },
+  { id: 'performance', label: 'Check it works properly (cooling, flow, spin…)', note: '', done: false, type: 'due', urgent: false },
+  { id: 'issues', label: 'Note anything that needs a repair or part', note: '', done: false, type: 'due', urgent: false },
 ];
 
 const AMCOverview = ({ job, additionalServices, setAdditionalServices, setShowAddServicesModal, spareParts, setSpareParts, setShowAddPartsModal }) => {
   const [checklist, setChecklist] = useState(INITIAL_CHECKLIST);
 
   // Months remaining calc
-  const expiryDate = job?.amcPlanExpiry ? new Date(job.amcPlanExpiry) : new Date('2027-01-15');
+  const amc = job?.amc || {};
+  const expiryRaw = amc.planExpiry || job?.amcPlanExpiry;
+  const expiryDate = expiryRaw ? new Date(expiryRaw) : null;
   const now = new Date();
-  const monthsLeft = Math.max(
-    0,
-    (expiryDate.getFullYear() - now.getFullYear()) * 12 + (expiryDate.getMonth() - now.getMonth())
-  );
+  const monthsLeft = expiryDate ? Math.max(0, (expiryDate.getFullYear() - now.getFullYear()) * 12 + (expiryDate.getMonth() - now.getMonth())) : null;
 
   const additionalServicesTotal = additionalServices.filter(s => s.checked).reduce((sum, s) => sum + s.price, 0);
   const toggleTask = (id) => {
@@ -32,15 +32,15 @@ const AMCOverview = ({ job, additionalServices, setAdditionalServices, setShowAd
       {/* AMC Plan Info Card */}
       <div className="bg-amber-50 border border-amber-200 rounded-3xl p-4 flex justify-between items-center">
         <div className="flex flex-col gap-0.5">
-          <span className="text-[10px] text-amber-700 font-bold uppercase tracking-wider">{job?.amcPlanName || 'AMC Gold Plan'}</span>
-          <span className="text-xs text-amber-800 font-normal">ID: {job?.amcId || 'NCCAMC289412'}</span>
+          <span className="text-[10px] text-amber-700 font-bold uppercase tracking-wider">{amc.planName || job?.amcPlanName || 'AMC plan'}</span>
+          <span className="text-xs text-amber-800 font-normal">{amc.planType ? `${amc.planType} tier` : 'Annual maintenance'}</span>
         </div>
         <div className="text-right">
           <span className="text-[10px] font-bold text-amber-700 block">
-            Visit {job?.amcVisitNumber || 2} of {job?.amcVisitsTotal || 4}
+            {amc.inspectionDue ? 'First visit' : `Visit ${amc.visitNumber ?? job?.amcVisitNumber ?? '—'} of ${amc.visitsTotal ?? job?.amcVisitsTotal ?? '—'}`}
           </span>
           <span className="text-[10px] text-amber-600 font-normal block mt-0.5">
-            {job?.amcVisitsRemaining ?? 3} visits · {monthsLeft}m remaining
+            {amc.inspectionDue ? 'AMC starts after your check' : `${amc.visitsRemaining ?? job?.amcVisitsRemaining ?? '—'} visits left${monthsLeft != null ? ` · ${monthsLeft}m remaining` : ''}`}
           </span>
         </div>
       </div>
@@ -53,7 +53,7 @@ const AMCOverview = ({ job, additionalServices, setAdditionalServices, setShowAd
             <Package className="w-7 h-7 text-slate-400" aria-hidden="true" />
           </div>
           <div className="text-left flex-1">
-            <h5 className="text-sm font-medium text-[#052355]">{job?.brand} {job?.model || 'Front Load 8kg'}</h5>
+            <h5 className="text-sm font-medium text-[#052355]">{job?.brand} {job?.model || ''}</h5>
             <p className="text-xs text-slate-600 font-normal mt-0.5">S/N: {job?.serialNo}</p>
             <p className="text-xs text-slate-500 font-normal mt-0.5">Installed: {job?.installDate}</p>
           </div>

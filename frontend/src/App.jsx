@@ -47,7 +47,10 @@ const Buy = lazy(() => import("./pages/Buy"));
 const ProtectionPurchase = lazy(() => import("./pages/ProtectionPurchase"));
 const ProtectionPlans = lazy(() => import("./pages/ProtectionPlans"));
 const ProtectionCertificate = lazy(() => import("./pages/ProtectionCertificate"));
-const AMC = lazy(() => import("./pages/AMC"));
+const AmcBuy = lazy(() => import("./pages/amc/AmcBuy"));
+const MyAmc = lazy(() => import("./pages/amc/MyAmc"));
+// Plans bought before AMC had its own section open in My AMC.
+function LegacyAmcPlan() { const { id } = useParams(); return <Navigate to={`/amc/my/${id}`} replace />; }
 const Exchange = lazy(() => import("./pages/Exchange"));
 const BuyNew = lazy(() => import("./pages/BuyNew"));
 
@@ -178,7 +181,8 @@ const CustomerAppCustomization = lazy(() => import("./pages/super-admin/Customer
 const SuperAdminExchangeOffers = lazy(() => import("./pages/super-admin/ExchangeOffers"));
 const SuperAdminASM = lazy(() => import("./pages/super-admin/ASM"));
 const SuperAdminASMDetail = lazy(() => import("./pages/super-admin/ASMDetail"));
-const SuperAdminAMC = lazy(() => import("./pages/super-admin/AMC"));
+const SuperAdminAmcOrders = lazy(() => import("./pages/super-admin/amc/AmcOrders"));
+const SuperAdminAmcPlans = lazy(() => import("./pages/super-admin/amc/AmcPlansPage"));
 const SuperAdminProducts = lazy(() => import("./pages/super-admin/Products"));
 const SuperAdminProductDetail = lazy(() => import("./pages/super-admin/ProductDetail"));
 const SuperAdminProductEditor = lazy(() => import("./pages/super-admin/ProductEditor"));
@@ -785,36 +789,22 @@ function App() {
                             path="/buy/warranty-details"
                             element={<Navigate to="/protection-plans?kind=extended-warranty" replace />}
                           />
-                          <Route path="/buy/amc-details" element={<Navigate to="/protection-plans?kind=amc" replace />} />
+                          <Route path="/buy/amc-details" element={<Navigate to="/amc/my" replace />} />
                           <Route path="/buy/file-claim" element={<Navigate to="/protection-plans" replace />} />
                           <Route path="/buy/claim-success" element={<Navigate to="/protection-plans" replace />} />
                           <Route path="/buy/all-appliances" element={<Buy />} />
                           <Route path="/buy/accessories" element={<Buy />} />
-                          <Route path="/buy/amc" element={<AMC />} />
-                          <Route
-                            path="/buy/amc/select-appliance"
-                            element={<AMC />}
-                          />
-                          <Route
-                            path="/buy/amc/plans/:appliance"
-                            element={<AMC />}
-                          />
-                          <Route
-                            path="/buy/amc/enter-details/:appliance/:planIndex"
-                            element={<AMC />}
-                          />
-                          <Route
-                            path="/buy/amc/review/:appliance/:planIndex"
-                            element={<AMC />}
-                          />
-                          <Route
-                            path="/buy/amc/payment/:appliance/:planIndex"
-                            element={<AMC />}
-                          />
-                          <Route
-                            path="/buy/amc/success/:appliance/:planIndex"
-                            element={<AMC />}
-                          />
+                          {/* AMC is its own section (pages/amc), separate from NCC Shield. */}
+                          <Route path="/amc" element={<AmcBuy />} />
+                          <Route path="/amc/my" element={<MyAmc />} />
+                          <Route path="/amc/my/:id" element={<MyAmc />} />
+                          <Route path="/amc/my/:id/certificate" element={<MyAmc />} />
+                          <Route path="/amc/order/:id" element={<AmcBuy />} />
+                          <Route path="/amc/:appliance" element={<AmcBuy />} />
+                          <Route path="/amc/:appliance/checkout" element={<AmcBuy />} />
+                          <Route path="/buy/amc/*" element={<Navigate to="/amc" replace />} />
+                          <Route path="/buy/amc" element={<Navigate to="/amc" replace />} />
+                          <Route path="/protection-plans/amc/:id" element={<LegacyAmcPlan />} />
                           <Route path="/buy/exchange" element={<Exchange />} />
                           <Route
                             path="/buy/exchange/product/:category"
@@ -1414,10 +1404,10 @@ function App() {
                             path="/super-admin/asm/:id"
                             element={<SuperAdminASMDetail />}
                           />
-                          <Route
-                            path="/super-admin/amc"
-                            element={<SuperAdminAMC />}
-                          />
+                          {/* AMC section (separate from NCC Shield): plans and the order desk. */}
+                          <Route path="/super-admin/amc" element={<Navigate to="/super-admin/amc/orders" replace />} />
+                          <Route path="/super-admin/amc/orders" element={<SuperAdminAmcOrders />} />
+                          <Route path="/super-admin/amc/plans" element={<SuperAdminAmcPlans />} />
                           <Route
                             path="/super-admin/products"
                             element={<SuperAdminProducts />}

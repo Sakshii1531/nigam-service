@@ -4,7 +4,9 @@ import { apiRequest } from '../../../lib/apiClient';
 import { formatINR } from '../../../lib/catalogueAdminApi';
 import { Modal, Field, inputClass, ErrorNote, PrimaryButton, SecondaryButton, StatusPill, Toggle } from '../catalogue/ui';
 
-// AMC plans (membership merged in, docs/master-catalogue Phase 12). What a
+// AMC plans (membership merged in, docs/master-catalogue Phase 12). Age limit,
+// invoice and serial-photo settings are no longer asked here: the technician
+// checks the appliance on the first visit (modules/amc). What a
 // customer sees on the AMC page — which appliances, "from" prices, plan cards,
 // benefits — is exactly this list.
 
@@ -126,7 +128,7 @@ function PlanEditor({ plan, categories, onClose, onSaved }) {
               ))}
             </select>
           </Field>
-          <Field label="Tier label" hint="Shown as a badge, e.g. Silver / Gold / Platinum.">
+          <Field label="Tier label" hint="Customers compare plans side by side by tier, e.g. Silver (basic) and Gold (comprehensive, with parts).">
             <input value={form.tier} onChange={set('tier')} className={inputClass} placeholder="Gold" />
           </Field>
           <Field label="Base price per unit (₹)" hint="Including GST.">
@@ -138,7 +140,6 @@ function PlanEditor({ plan, categories, onClose, onSaved }) {
           <Field label="Validity (months)">
             <input required type="number" min="1" max="60" step="1" value={form.durationMonths} onChange={set('durationMonths')} className={inputClass} />
           </Field>
-          <Field label="Maximum appliance age (months)" hint="Leave blank for no age limit."><input type="number" min="0" max="1200" step="1" value={form.maxApplianceAgeMonths ?? ''} onChange={set('maxApplianceAgeMonths')} className={inputClass} /></Field>
           <Field label="Display order" hint="Lower shows first.">
             <input type="number" step="1" value={form.displayOrder} onChange={set('displayOrder')} className={inputClass} />
           </Field>
@@ -169,8 +170,6 @@ function PlanEditor({ plan, categories, onClose, onSaved }) {
         <div className="flex flex-wrap gap-5">
           <Toggle checked={form.labourCovered} onChange={(v) => setForm((f) => ({ ...f, labourCovered: v }))} label="Labour covered" />
           <Toggle checked={form.partsCovered} onChange={(v) => setForm((f) => ({ ...f, partsCovered: v }))} label="Spare parts covered (comprehensive)" />
-          <Toggle checked={form.requiresSerialPhoto} onChange={(v) => setForm((f) => ({ ...f, requiresSerialPhoto: v }))} label="Serial label photo required" />
-          <Toggle checked={form.requiresInvoice} onChange={(v) => setForm((f) => ({ ...f, requiresInvoice:v }))} label="Purchase invoice required" />
           <Toggle checked={form.isPopular} onChange={(v) => setForm((f) => ({ ...f, isPopular: v }))} label="Mark as most popular" />
           <Toggle checked={form.isActive} onChange={(v) => setForm((f) => ({ ...f, isActive: v }))} label="Live (customers can buy it)" />
         </div>

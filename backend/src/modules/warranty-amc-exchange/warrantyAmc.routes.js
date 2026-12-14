@@ -292,72 +292,7 @@ router.post('/extended-warranty/orders', async (req, res) => {
  * @route   POST /api/v1/warranty-amc/amc/subscriptions
  * @desc    Subscribe to an AMC Plan
  */
-router.post('/amc/subscriptions', async (req, res) => {
-  try {
-    const { plan, planName, brand, model, appliance, category, installationDate, pincode, invoiceFileUrl } = req.body;
-
-    // A subscription must reference a real AMCPlan — the plan is what defines
-    // how many visits it carries. Accept an id, or resolve the plan by name for
-    // callers that only know the label the customer picked.
-    const amcPlan = plan
-      ? await AMCPlan.findById(plan)
-      : await AMCPlan.findOne({ name: planName || 'Annual Protection Plan', isActive: true });
-
-    if (!amcPlan) {
-      return res.status(404).json({ error: { message: 'AMC plan not found' } });
-    }
-
-    if (!amcPlan.isActive) {
-      return res.status(404).json({ error: { message: 'AMC plan not found' } });
-    }
-
-    const applianceCategory = category || amcPlan.applianceCategory;
-    if (!applianceCategory || (amcPlan.applianceCategory && amcPlan.applianceCategory !== applianceCategory)) {
-      return res.status(400).json({ error: { message: 'Plan does not cover this appliance category' } });
-    }
-    let applianceId = null;
-    if (appliance) {
-      const owned = await OwnedAppliance.findOne({ _id: appliance, deletedAt: null, user: req.user.id, category: applianceCategory });
-      if (!owned || owned.brand !== brand) return res.status(400).json({ error: { message: 'Appliance does not match this purchase' } });
-      applianceId = owned._id;
-    }
-
-    // Validity comes from the plan (admin-set), not a fixed year.
-    const expiryDate = new Date();
-    expiryDate.setMonth(expiryDate.getMonth() + (amcPlan.durationMonths || 12));
-
-    const subscription = await AMCSubscription.create({
-      user: req.user.id,
-      plan: amcPlan._id,
-      appliance: applianceId,
-      applianceCategory,
-      paid: amcPlan.price === 0,
-      brand,
-      model,
-      installationDate,
-      pincode,
-      invoiceFileUrl,
-      expiryDate,
-      ...pendingActivation(req.user.id),
-      planSnapshot: { name: amcPlan.name, tier: amcPlan.tier, description: amcPlan.description, durationMonths: amcPlan.durationMonths || 12, visitsTotal: amcPlan.visitsTotal, price: amcPlan.price, benefits: amcPlan.benefits, requiresSerialPhoto: amcPlan.requiresSerialPhoto, preventiveServices: amcPlan.preventiveServices, gasServices: amcPlan.gasServices, filterChanges: amcPlan.filterChanges, breakdownVisits: amcPlan.breakdownVisits, labourCovered: amcPlan.labourCovered, partsCovered: amcPlan.partsCovered, covered: amcPlan.covered, notCovered: amcPlan.notCovered, terms: amcPlan.terms },
-      // Visit allowance comes from the plan, not from a hardcoded constant.
-      visitsTotal: amcPlan.visitsTotal,
-      visitsRemaining: amcPlan.visitsTotal,
-    });
-
-    const razorpay = await startPayment({
-      userId: req.user.id,
-      targetType: 'amc',
-      targetId: subscription._id,
-      amount: amcPlan.price,
-      receipt: `amc_${subscription.id}`,
-    });
-
-    return res.status(201).json({ data: { subscription: await subscription.populate('plan'), razorpay } });
-  } catch (err) {
-    return res.status(500).json({ error: { message: err.message } });
-  }
-});
+router.post('/amc/subscriptions', (_req, res) => res.status(410).json({ data: null, error: { message: 'AMC plans are bought from the AMC section now. Please start again there.' }, meta: {} }));
 
 /**
  * @route   GET /api/v1/warranty-amc/extended-warranty/orders

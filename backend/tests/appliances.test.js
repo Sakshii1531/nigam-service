@@ -700,30 +700,7 @@ describe('warranty and AMC purchases are charged', () => {
     expect((await Payment.findOne({ targetType: 'extended_warranty' })).status).toBe('Success');
   });
 
-  it('charges an AMC subscription at the plan price', async () => {
-    const { token } = await seedCustomer();
-    const auth = { Authorization: `Bearer ${token}` };
-    const plan = await AMCPlan.create({ name: 'Annual Protection Plan', tier: 'Gold', price: 2499, visitsTotal: 4 });
-
-    const res = await request(app)
-      .post('/api/v1/warranty-amc/amc/subscriptions')
-      .set(auth)
-      .send({ plan: plan.id, category: 'Refrigerator', brand: 'LG', model: 'Double Door' })
-      .expect(201);
-
-    const { subscription, razorpay } = res.body.data;
-    expect(subscription.paid).toBe(false);
-    expect(razorpay.amount).toBe(2499 * 100);
-
-    const signature = signForTesting({ orderId: razorpay.orderId, paymentId: 'pay_amc' });
-    await request(app)
-      .post(`/api/v1/warranty-amc/amc/subscriptions/${subscription.id}/verify-payment`)
-      .set(auth)
-      .send({ razorpayPaymentId: 'pay_amc', razorpaySignature: signature })
-      .expect(200);
-
-    expect((await AMCSubscription.findById(subscription.id)).paid).toBe(true);
-  });
+  // AMC payment is tested with its own journey (amcJourney.test.js).
 
   it("refuses to verify another customer's policy payment", async () => {
     const owner = await seedCustomer();
@@ -859,15 +836,9 @@ describe('AMC plan catalogue', () => {
     // Only live plans are offered.
     expect(listed.body.data.map((p) => p.name)).toEqual(['Gold AMC']);
 
-    const res = await request(app)
-      .post('/api/v1/warranty-amc/amc/subscriptions')
-      .set(auth)
-      .send({ plan: plan.id, category: 'AC', brand: 'LG' })
-      .expect(201);
-
-    // The visit allowance and the charge both come from the plan.
-    expect(res.body.data.subscription.visitsTotal).toBe(4);
-    expect(res.body.data.razorpay.amount).toBe(2499 * 100);
+    // The charge comes from the plan (AMC journey quote; no age prices set = the base price).
+    const res = await request(app).post('/api/v1/amc/quote').send({ plan: plan.id, ageBand: 'over5', units: 2 }).expect(200);
+    expect(res.body.data).toEqual({ unitPrice: 2499, units: 2, total: 4998 });
   });
 });
 

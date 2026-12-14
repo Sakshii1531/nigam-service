@@ -128,7 +128,7 @@ export default function BuyHome({ user, currentLocation, openLocationModal, stor
   const [amcAppliances, setAmcAppliances] = useState(null);
 
   useEffect(() => {
-    apiRequest('/warranty-amc/amc/appliances').then((rows) => setAmcAppliances(Array.isArray(rows) ? rows : [])).catch(() => setAmcAppliances([]));
+    apiRequest('/amc/appliances').then((rows) => setAmcAppliances(Array.isArray(rows) ? rows : [])).catch(() => setAmcAppliances([]));
   }, []);
 
   const pickTab = (id) => {
@@ -158,7 +158,7 @@ export default function BuyHome({ user, currentLocation, openLocationModal, stor
         title: a.name,
         sub: Number(a.fromPrice) > 0 ? `from ${rupees(a.fromPrice)}/yr` : null,
         img: a.imageUrl ? resolveMediaUrl(a.imageUrl) : applianceIcon(a.name),
-        onClick: () => navigate(`/buy/amc/plans/${encodeURIComponent(a.appliance)}`),
+        onClick: () => navigate(`/amc/${encodeURIComponent(a.appliance)}`),
       }));
     }
     return storeCategories.map((c) => ({
@@ -198,7 +198,8 @@ export default function BuyHome({ user, currentLocation, openLocationModal, stor
   };
 
   const quick = [
-    { title: 'My Plans', sub: 'Warranty & AMC', img: iconCalendar, to: '/protection-plans' },
+    { title: 'My NCC Shield', sub: 'Extended warranty', img: iconCalendar, to: '/protection-plans' },
+    { title: 'My AMC', sub: 'Visits & service', img: iconWrench, to: '/amc/my' },
     { title: 'My Orders', sub: 'Track deliveries', img: iconCart, to: '/my-orders' },
     { title: 'My Appliances', sub: 'Bills & coverage', img: iconHome, to: '/my-appliances' },
     { title: 'Spare Parts', sub: 'Filters & more', img: iconWrench, to: '/buy/accessories' },
@@ -295,7 +296,7 @@ export default function BuyHome({ user, currentLocation, openLocationModal, stor
                     title="View all"
                     sub={`${filtered.length} options`}
                     img={iconWrench}
-                    onClick={() => (tabId === 'new' ? navigate('/buy-new') : tabId === 'amc' ? navigate('/buy/amc/select-appliance') : navigate('/buy/all-appliances'))}
+                    onClick={() => (tabId === 'new' ? navigate('/buy-new') : tabId === 'amc' ? navigate('/amc') : navigate('/buy/all-appliances'))}
                   />
                 )}
               </div>
@@ -329,7 +330,7 @@ export default function BuyHome({ user, currentLocation, openLocationModal, stor
           <h3 id="buy-quick" className="text-lg font-black text-slate-900 shrink-0">Manage your purchases</h3>
           <span className="h-px flex-1 bg-slate-200" />
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
           {quick.map((item, i) => (
             <motion.button
               key={item.title}

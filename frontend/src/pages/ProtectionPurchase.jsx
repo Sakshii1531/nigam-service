@@ -44,7 +44,7 @@ export default function ProtectionPurchase({ kind = 'extended-warranty' }) {
   const defaultAddress = user?.addresses?.find((a) => a.isDefault) || user?.addresses?.[0];
   const [form, setForm] = useState(null), [pincode, setPincode] = useState(() => params.get('pin') || defaultAddress?.pincode || ''), [invoiceId, setInvoiceId] = useState(() => params.get('invoice') || '');
   const [details, setDetails] = useState(() => ({
-    name: user?.name || '', phone: String(user?.phone || '').replace(/^\+?91/, '').slice(-10), email: user?.email || '',
+    name: user?.name || '', phone: String(user?.phone || '').replace(/\D/g, '').slice(-10), email: user?.email || '',
     line: [defaultAddress?.house, defaultAddress?.landmark].filter(Boolean).join(', '),
     city: defaultAddress?.city || '', state: defaultAddress?.state || '',
     invoiceValue: '', units: 1, condition: '', ageBand: '',

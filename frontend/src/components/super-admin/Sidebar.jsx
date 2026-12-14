@@ -62,7 +62,7 @@ const Sidebar = () => {
     let cancelled = false;
     const loadBadgeCounts = async () => {
       try {
-        const [providers, cityChanges, warrantyNoPartner] = await Promise.all([
+        const [providers, cityChanges, warrantyNoPartner, amcRefunds] = await Promise.all([
           // Submitted applications waiting for verification or approval
           // (zone-scoped for an ASM). Drafts and rejected ones are not counted.
           apiRequest("/super-admin/service-partners/summary", { auth: true }).catch(() => null),
@@ -77,6 +77,8 @@ const Sidebar = () => {
             auth: true,
             envelope: true,
           }).catch(() => null),
+          // AMCs whose first-visit check failed and wait for a refund decision (super-admin only).
+          apiRequest("/super-admin/amc/orders?stage=Refund%20to%20decide&limit=1", { auth: true, envelope: true }).catch(() => null),
         ]);
         if (!cancelled) {
           setBadgeCounts((prev) => ({
@@ -86,6 +88,7 @@ const Sidebar = () => {
             assignedToMe: providers?.assignedToMe || 0,
             pendingCityChanges: cityChanges?.meta?.total || 0,
             warrantyNoPartner: warrantyNoPartner?.meta?.total || 0,
+            amcRefunds: amcRefunds?.meta?.total || 0,
           }));
         }
       } catch {

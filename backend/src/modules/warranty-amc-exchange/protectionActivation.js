@@ -167,6 +167,11 @@ export function protectionState(kind, purchase, now = new Date()) {
   const isAmc = kind === 'amc';
   if (!purchase.paid) return 'Payment pending';
   if (isAmc && !purchase.plan) return 'Plan unavailable';
+  // AMC from the AMC journey (modules/amc): the cover starts at the first-visit check.
+  if (isAmc && purchase.inspection?.required) {
+    if (purchase.inspection.status === 'Failed' || purchase.status === 'Cancelled') return 'Not accepted';
+    if (purchase.inspection.status !== 'Passed') return 'First visit pending';
+  }
   const activation = purchase.activation;
   if (activation?.required) {
     if (activation.status === 'Rejected') return 'Verification rejected';

@@ -15,7 +15,9 @@ import { seedSimpleOffering } from './helpers/catalogue.js';
 import { jobFlow } from './helpers/jobFlow.js';
 import { testDbUri } from './helpers/testDb.js';
 import { awaitPendingDeliveries } from '../src/modules/notifications/notification.service.js';
-import { verifyAndApprove } from './helpers/protection.js';
+import { verifyAndApprove, testPng } from './helpers/protection.js';
+import { CatalogueBrand } from '../src/modules/catalog/catalogueBrand.model.js';
+import { randomUUID } from 'node:crypto';
 
 let app;
 const flow = jobFlow(() => app, { phoneStart: 9381700000 });
@@ -38,7 +40,60 @@ beforeEach(async () => {
 });
 
 describe('paid AMC and extended-warranty lifecycle', () => {
-  it.each(['amc', 'extended-warranty'])('%s: purchase, payment, coverage, two completed visits, history, and allowance exhaustion', async kind => {
+  // AMC has its own journey (modules/amc): bought without product details, the
+  // first visit is covered and checked by the technician before it can be billed.
+  it('amc: purchase, payment, first visit with the technician check, second visit, history, and allowance exhaustion', async () => {
+    const offering = await seedSimpleOffering({ categoryKey: 'AC', price: 500 });
+    await CatalogueBrand.create({ name: 'Catalogue Manufacturer', categories: ['AC'] });
+    const customer = await flow.customer();
+    const partner = await flow.partner(['AC']);
+    const plan = await AMCPlan.create({ name: 'AC Silver', tier: 'Silver', applianceCategory: 'AC', price: 999, visitsTotal: 2, durationMonths: 6 });
+    const order = (await call('post', '/amc/orders', customer.token, {
+      key: randomUUID(), appliance: 'AC', plan: plan.id, ageBand: 'from2to5', units: 1, brand: 'Catalogue Manufacturer', condition: 'Working',
+      contact: { name: 'Asha Verma', phone: '9876500000' }, address: { line: '12 MG Road, Vijay Nagar', city: 'Indore', state: 'Madhya Pradesh', pincode: '452001' },
+      acceptTerms: true, expectedPrice: 999,
+    }).expect(201)).body.data;
+    const quoteBody = { lines: [{ offeringId: offering.id, quantity: 1 }], warranty: { brand: 'Catalogue Manufacturer', applianceId: order.appliance } };
+    const quote = async () => (await call('post', '/catalog/quote', customer.token, quoteBody).expect(200)).body.data;
+    expect((await quote()).totals.final).toBe(500);
+    const started = (await call('post', `/amc/orders/${order.id}/payment`, customer.token).expect(200)).body.data;
+    expect(started.razorpay.amount).toBe(99900);
+    const verifyBody = { razorpayPaymentId: 'pay_amc', razorpaySignature: signForTesting({ orderId: started.razorpay.orderId, paymentId: 'pay_amc' }) };
+    await call('post', `/amc/orders/${order.id}/verify-payment`, customer.token, verifyBody).expect(200);
+    await call('post', `/amc/orders/${order.id}/verify-payment`, customer.token, verifyBody).expect(200);
+    // Paid: the first visit is covered, before the AMC starts.
+    expect((await quote()).totals.final).toBe(0);
+    const remaining = async () => (await AMCSubscription.findById(order.id)).visitsRemaining;
+    const png = await testPng();
+    for (let visit = 1; visit <= 2; visit += 1) {
+      const bookingResult = (await call('post', '/bookings', customer.token, { offeringId: offering.id, quantity: 1, expectedFinalAmount: 0, brand: 'Catalogue Manufacturer', applianceId: order.appliance, paymentMode: 'after' }).expect(201)).body.data;
+      const { booking, serviceRequest } = bookingResult;
+      expect(booking.totalPrice).toBe(0);
+      const job = (await call('post', `/service-provider/jobs/accept/${serviceRequest.id}`, partner.token, {}).expect(200)).body.data;
+      expect(job.type).toBe('AMC Visit');
+      expect(Boolean(job.amc.inspectionDue)).toBe(visit === 1);
+      for (const action of ['start-travel', 'arrive']) await call('post', `/service-provider/jobs/${job.id}/${action}`, partner.token, {}).expect(200);
+      await call('post', `/service-provider/jobs/${job.id}/diagnosis`, partner.token, { photos: { product: 'https://example.test/product.jpg', serial: 'https://example.test/serial.jpg' }, notes: 'Scheduled covered service' }).expect(200);
+      await call('post', `/service-provider/jobs/${job.id}/repair-complete`, partner.token, {}).expect(200);
+      if (visit === 1) {
+        expect((await call('post', `/service-provider/jobs/${job.id}/billing`, partner.token, {}).expect(409)).body.error.message).toMatch(/first-visit check/);
+        const checked = await request(app).post(`/api/v1/amc/partner/jobs/${job.id}/inspection`).set('Authorization', `Bearer ${partner.token}`)
+          .field('result', 'Passed').field('serialNumber', 'SERIAL-1').field('model', 'UNIT-1').attach('product', png, 'ac.png').attach('serial', png, 'serial.png').expect(200);
+        expect(checked.body.data.stage).toBe('Active');
+      }
+      const billing = (await call('post', `/service-provider/jobs/${job.id}/billing`, partner.token, {}).expect(200)).body.data.billingEstimate;
+      expect(billing.total).toBe(0);
+      await call('post', `/service-provider/jobs/${job.id}/collect-payment`, partner.token, { otp: booking.completionOtp, paymentMethod: 'Cash' }).expect(200);
+      expect(await remaining()).toBe(2 - visit);
+      const history = (await call('get', `/service-provider/jobs/${job.id}/amc-history`, partner.token).expect(200)).body.data;
+      expect(history.visits).toHaveLength(visit);
+    }
+    const mine = (await call('get', `/amc/mine/${order.id}`, customer.token).expect(200)).body.data;
+    expect(mine).toMatchObject({ stage: 'Visits used', serialNumber: 'SERIAL-1', model: 'UNIT-1' });
+    expect((await quote()).totals.final).toBe(500);
+  });
+
+  it.each(['extended-warranty'])('%s: purchase, payment, coverage, two completed visits, history, and allowance exhaustion', async kind => {
     const offering = await seedSimpleOffering({ categoryKey: 'AC', price: 500 });
     const customer = await flow.customer();
     const partner = await flow.partner(['AC']);

@@ -31,9 +31,11 @@ const pill = state => state === 'Active' ? 'bg-emerald-50 text-emerald-700' : st
 const panel = 'rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6';
 const label = 'text-[10px] font-bold uppercase tracking-wide text-slate-500';
 export default function ProtectionPlans() {
-  const navigate = useNavigate(), { kind, id } = useParams(), [params,setParams] = useSearchParams(), { user } = useAuth();
+  const navigate = useNavigate(), { kind, id } = useParams(), [params] = useSearchParams(), { user } = useAuth();
   const owner = user?.id || user?._id;
-  const tab = params.get('kind') === 'amc' ? 'amc' : 'extended-warranty';
+  const tab = 'extended-warranty';
+  // AMC lives in its own section; old links land there.
+  useEffect(() => { if (params.get('kind') === 'amc') navigate('/amc/my', { replace:true }); }, [params, navigate]);
   const [plans,setPlans] = useState([]), [details,setDetails] = useState(null), [loading,setLoading] = useState(true), [error,setError] = useState('');
   const [query,setQuery] = useState(''), [filter,setFilter] = useState('All'), [issue,setIssue] = useState(''), [busy,setBusy] = useState(false);
   const [revision,setRevision] = useState(0);
@@ -73,7 +75,8 @@ export default function ProtectionPlans() {
     {!owner ? <section className={`${panel} mt-5`}><p className="text-sm text-slate-600">Sign in to view your protection plans.</p><button onClick={() => navigate('/login')} className="mt-4 rounded-xl bg-blue-900 px-5 py-3 text-sm font-bold text-white">Sign in</button></section> : <>
     {error && <div role="alert" className="mt-5 rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}<button onClick={() => setRevision(n => n+1)} className="ml-3 font-bold underline">Retry</button></div>}
     {loading ? <div role="status" className={`${panel} mt-5 text-sm text-slate-500`}>Loading your protection plans…</div> : !id ? <>
-      <div className="mt-5 grid grid-cols-2 gap-1 rounded-2xl border border-slate-200 bg-white p-1.5" role="group" aria-label="Protection type">{[['extended-warranty','NCC Shield'],['amc','AMC plans']].map(([key,text]) => <button key={key} aria-pressed={tab === key} onClick={() => { setParams({ kind:key });setFilter('All'); }} className={`min-h-11 rounded-xl px-2 text-xs font-bold sm:text-sm ${tab === key ? 'bg-blue-900 text-white shadow-sm' : 'text-slate-500'}`}>{text} ({plans.filter(p => p.kind === key).length})</button>)}</div>
+      {/* AMC has its own section now (My AMC); this page is NCC Shield. */}
+      <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-3 text-sm text-slate-600">Looking for your AMC? <button onClick={() => navigate('/amc/my')} className="font-bold text-blue-800 underline">Open My AMC</button></p>
       <div className="mt-4 flex flex-wrap gap-3"><label className="relative min-w-0 flex-1 basis-full sm:basis-0"><Search size={18} className="absolute left-3 top-3.5 text-slate-400" /><input aria-label="Search protection plans" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search plan, brand or order ID" className="min-h-11 w-full rounded-xl border border-slate-200 bg-white py-3 pl-10 pr-3 text-[16px] sm:text-sm" /></label><select aria-label="Plan status" value={filter} onChange={e => setFilter(e.target.value)} className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="All">All statuses</option>{['Active','Verification needed','Under review','More information needed','Allowance used','Expired','Payment pending','Plan unavailable','Verification rejected','Starts after brand warranty'].map(s => <option key={s}>{s}</option>)}</select></div>
       {!visible.length ? <section className={`${panel} mt-5 py-12 text-center`}><ShieldCheck size={40} className="mx-auto text-blue-700" /><h2 className="mt-4 font-bold text-slate-900">No matching protection plans</h2><p className="mt-2 text-sm text-slate-500">Try another filter or browse available plans.</p><button onClick={() => navigate(tab === 'amc' ? '/buy/amc/select-appliance' : '/buy/select-appliance')} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-yellow-400 px-5 text-sm font-bold text-blue-950"><Plus size={16} />Browse plans</button></section> : <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{visible.map(a => {
         const count = allowance(a,a.kind), state = stateOf(a,a.kind);

@@ -35,6 +35,7 @@ import { walletRouter } from './modules/payments-wallet/wallet.routes.js';
 import warrantyAmcRouter from './modules/warranty-amc-exchange/warrantyAmc.routes.js';
 import { protectionCheckoutRouter } from './modules/warranty-amc-exchange/protectionCheckout.routes.js';
 import { protectionActivationRouter } from './modules/warranty-amc-exchange/protectionActivation.routes.js';
+import { amcRouter, amcPartnerRouter, amcAdminRouter } from './modules/amc/amc.routes.js';
 import { protectionVerificationRouter } from './modules/super-admin/protectionVerification.routes.js';
 import { City } from './modules/super-admin/city.model.js';
 import { serviceProviderRouter } from './modules/service-provider/serviceProvider.routes.js';
@@ -295,6 +296,8 @@ export function createApp() {
   app.use('/api/v1/super-admin/warranty-registrations', warrantyRegistrationRouter);
   app.use('/api/v1/super-admin/protection-verification', protectionVerificationRouter);
   app.use('/api/v1/super-admin/analytics', analyticsRouter);
+  // AMC has its own journey (modules/amc); its order desk sits beside the older AMC console.
+  app.use('/api/v1/super-admin/amc/orders', amcAdminRouter);
   app.use('/api/v1/super-admin/amc', adminAmcRouter);
   app.use('/api/v1/super-admin/revenue', revenueRouter);
   app.use('/api/v1/super-admin/reports', reportsRouter);
@@ -306,6 +309,8 @@ export function createApp() {
   app.use('/api/v1/super-admin/orders', adminOrderRouter);
   app.use('/api/v1/uploads', uploadRouter);
   app.use('/api/v1/super-admin/exchange-requests', superAdminExchangeRequestRouter);
+  app.use('/api/v1/amc/partner', amcPartnerRouter);
+  app.use('/api/v1/amc', amcRouter);
   app.use('/api/v1/warranty-amc/checkouts', protectionCheckoutRouter);
   app.use('/api/v1/warranty-amc/activation', protectionActivationRouter);
   app.use('/api/v1/warranty-amc', warrantyAmcRouter);
