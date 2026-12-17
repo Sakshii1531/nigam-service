@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import { requireBrandPermissionIfBrand } from '../brand-crm/brandPermission.middleware.js';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAsmPermission, requireAsmAnyPermission } from '../../middleware/auth.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import { ServiceProvider } from '../service-provider/serviceProvider.model.js';
-import { getAsmByUserId } from '../super-admin/asm.service.js';
+import { areaOfUser } from '../super-admin/asmArea.js';
 import * as serviceRequestService from './serviceRequest.service.js';
 import {
   transitionSchema,
@@ -32,8 +32,8 @@ async function requestingServiceProviderId(reqUser) {
 async function resolveAsmZone(reqUser) {
   if (reqUser.role !== ROLES.ASM) return null;
   try {
-    const asm = await getAsmByUserId(reqUser.id);
-    return asm.city?.name || null;
+    const area = await areaOfUser(reqUser.id);
+    return area?.names.length ? area.names : null;
   } catch {
     return null;
   }
@@ -44,11 +44,14 @@ async function resolveAsmZone(reqUser) {
  * City ref), so an exact string match would miss legitimate casing/spacing
  * variance between how it got typed in at booking time and the City doc's
  * canonical name. */
-function zoneMatches(requestZone, asmZone) {
-  if (!requestZone || !asmZone) return false;
+function zoneMatches(requestZone, asmZones) {
+  if (!requestZone || !asmZones?.length) return false;
   const a = requestZone.trim().toLowerCase();
-  const b = asmZone.trim().toLowerCase();
-  return a === b || a.includes(b) || b.includes(a);
+  // Every city in the manager's area: the base city and each zone.
+  return asmZones.some((zone) => {
+    const b = zone.trim().toLowerCase();
+    return a === b || a.includes(b) || b.includes(a);
+  });
 }
 
 function isBrandMatch(serviceRequest, reqUser) {
@@ -80,7 +83,9 @@ function canTransition(serviceRequest, reqUser, serviceProviderId) {
   return false;
 }
 
-serviceRequestRouter.get('/', requireBrandPermissionIfBrand('tickets:view'), validate(listServiceRequestsQuerySchema, 'query'), async (req, res, next) => {
+// An area manager needs the bookings module (view, or assign which includes seeing them).
+const asmSeesBookings = requireAsmAnyPermission('bookings:view', 'bookings:assign');
+serviceRequestRouter.get('/', requireBrandPermissionIfBrand('tickets:view'), asmSeesBookings, validate(listServiceRequestsQuerySchema, 'query'), async (req, res, next) => {
   try {
     const filters = { ...req.query };
     if (req.user.role === ROLES.CUSTOMER) filters.user = req.user.id;
@@ -101,7 +106,7 @@ serviceRequestRouter.get('/', requireBrandPermissionIfBrand('tickets:view'), val
 // ServiceRequest — the NCC job — is created only when the ticket is approved
 // (docs/brand-crm README D4).
 
-serviceRequestRouter.get('/:id', requireBrandPermissionIfBrand('tickets:view'), validate(idParamSchema, 'params'), async (req, res, next) => {
+serviceRequestRouter.get('/:id', requireBrandPermissionIfBrand('tickets:view'), asmSeesBookings, validate(idParamSchema, 'params'), async (req, res, next) => {
   try {
     const serviceRequest = await serviceRequestService.getServiceRequest(req.params.id);
     const serviceProviderId = await requestingServiceProviderId(req.user);
@@ -149,6 +154,7 @@ async function assertAsmOwnsRequest(req) {
 serviceRequestRouter.get(
   '/:id/service-provider-suggestions',
   requireRole(ROLES.SUPER_ADMIN, ROLES.ASM),
+  requireAsmPermission('bookings:assign'),
   validate(idParamSchema, 'params'),
   async (req, res, next) => {
     try {
@@ -164,6 +170,7 @@ serviceRequestRouter.get(
 serviceRequestRouter.get(
   '/:id/assignment-check',
   requireRole(ROLES.SUPER_ADMIN, ROLES.ASM),
+  requireAsmPermission('bookings:assign'),
   validate(idParamSchema, 'params'),
   async (req, res, next) => {
     try {
@@ -178,6 +185,7 @@ serviceRequestRouter.get(
 serviceRequestRouter.patch(
   '/:id/assign',
   requireRole(ROLES.SUPER_ADMIN, ROLES.ASM),
+  requireAsmPermission('bookings:assign'),
   validate(idParamSchema, 'params'),
   validate(assignSchema),
   async (req, res, next) => {

@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { randomUUID, createHmac } from 'node:crypto';
 import { startApplicant, completeApplicant, verifyAll } from '../helpers/partnerApplicant.js';
 const API = 'http://localhost:4111/api/v1';
+const SHOTS = process.env.SPM_SHOTS;
 async function call(request, method, path, token, data) {
   const response = await request[method](`${API}${path}`, { headers: { Authorization: `Bearer ${token || ''}` }, ...(data ? { data } : {}) });
   const result = await response.json(); expect(response.ok(), JSON.stringify(result.error)).toBe(true); return result.data;
@@ -15,7 +16,7 @@ async function session(request, role, identifier) {
 async function signIn(page, value, portal) {
   await page.addInitScript(({ value, portal }) => { localStorage.setItem(`ncc_access_token_${portal}`, value.accessToken); localStorage.setItem(`ncc_refresh_token_${portal}`, value.refreshToken); localStorage.setItem(`ncc_user_${portal}`, JSON.stringify(value.user)); }, { value, portal });
 }
-test('approval of a category subset, kit payment, shipping and parcel code unlock jobs', async ({ browser, request }) => {
+test('E-KYC, kit payment, shipping and parcel code, then approval of a category subset unlocks jobs', async ({ browser, request }) => {
   test.setTimeout(120000);
   const tag = randomUUID().slice(0, 8), adminEmail = `onboarding-admin-${tag}@e2e.test`;
   await request.post(`${API}/_dev/test-user`, { data: { role: 'super_admin', email: adminEmail, password: 'password123' } });
@@ -33,13 +34,13 @@ test('approval of a category subset, kit payment, shipping and parcel code unloc
   const adminContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } }), adminPage = await adminContext.newPage();
   adminPage.on('pageerror', error => console.log('Admin page error:', error.message));
   await signIn(adminPage, admin, 'super_admin');
+  // Everything is verified except the kit, so approval is still closed.
   await adminPage.goto(`/super-admin/provider-onboarding?provider=${application.id}`);
   await expect(adminPage).toHaveURL(new RegExp(`/super-admin/service-partners/${application.id}$`));
-  await adminPage.getByRole('radio', { name: /Approve application/ }).check();
-  await adminPage.getByLabel('Approval note (sent to the partner)').fill('Final review completed');
-  await adminPage.getByRole('button', { name: /Confirm: Approve application/ }).click();
-  await expect(adminPage.getByText(/^Approved on/)).toBeVisible();
+  await expect(adminPage.getByText('12 of 13 done')).toBeVisible();
+  await expect(adminPage.getByRole('radio', { name: /Approve application/ })).toBeDisabled();
   await providerPage.reload(); await expect(providerPage.getByRole('link', { name: 'Order partner kit' })).toBeVisible();
+  if (SHOTS) await providerPage.screenshot({ path: `${SHOTS}/steps-1-order-kit.png`, fullPage: true });
   await expect(providerPage.getByRole('button', { name: 'Go Online', exact: true })).toHaveCount(0);
   await adminPage.goto('/super-admin/provider-kits'); await adminPage.getByRole('button', { name: 'Create kit', exact: true }).click();
   await adminPage.getByLabel('SKU', { exact: true }).fill(`E2E-ONBOARD-${tag}`); await adminPage.getByLabel('Kit name', { exact: true }).fill(`Starter Kit ${tag}`); await adminPage.getByLabel('Selling price (INR, tax inclusive)').fill('799'); await adminPage.getByLabel('Shipping per kit (INR)').fill('50'); await adminPage.getByLabel('Available stock', { exact: true }).fill('5'); await adminPage.getByRole('button', { name: 'Save kit', exact: true }).click();
@@ -68,9 +69,20 @@ test('approval of a category subset, kit payment, shipping and parcel code unloc
   await adminPage.screenshot({ path: '/tmp/onboarding-kit-fulfillment.png', fullPage: true });
   await providerPage.reload(); const ownOrder = providerPage.locator('article').filter({ hasText: order.humanId });
   await ownOrder.getByLabel('Receipt code inside your parcel').fill(code); await ownOrder.getByRole('button', { name: 'Verify received kit' }).click();
-  await expect(ownOrder.getByText('Receipt verified. Check My onboarding for job eligibility.')).toBeVisible();
-  await providerPage.getByRole('link', { name: 'My onboarding', exact: true }).click(); await expect(providerPage.getByRole('button', { name: 'Go Online', exact: true })).toBeVisible();
+  await expect(ownOrder.getByText('Receipt verified. See My onboarding for your next step.')).toBeVisible();
+  await providerPage.getByRole('link', { name: 'My onboarding', exact: true }).click();
+  await expect(providerPage.getByRole('heading', { name: 'Waiting for final approval' })).toBeVisible();
+  if (SHOTS) await providerPage.screenshot({ path: `${SHOTS}/steps-2-waiting.png`, fullPage: true });
+  await expect(providerPage.getByRole('button', { name: 'Go Online', exact: true })).toHaveCount(0);
+  await adminPage.goto(`/super-admin/service-partners/${application.id}`);
+  await expect(adminPage.getByText('13 of 13 done')).toBeVisible();
+  await adminPage.getByRole('radio', { name: /Approve application/ }).check();
+  await adminPage.getByLabel('Approval note (sent to the partner)').fill('Final review completed');
+  await adminPage.getByRole('button', { name: /Confirm: Approve application/ }).click();
+  await expect(adminPage.getByText(/^Approved on/)).toBeVisible();
+  await providerPage.reload(); await expect(providerPage.getByRole('button', { name: 'Go Online', exact: true })).toBeVisible();
   await providerPage.screenshot({ path: '/tmp/nigam-onboarding-provider-ready.png', fullPage: true });
+  if (SHOTS) await providerPage.screenshot({ path: `${SHOTS}/steps-3-active.png`, fullPage: true });
   await providerPage.getByRole('button', { name: 'Go Online', exact: true }).click(); await expect(providerPage).toHaveURL(/\/service-provider\/dashboard$/);
   const profile = await call(request, 'get', '/service-provider/profile/profile', provider.accessToken); expect(profile.specs.sort()).toEqual(selectedCategories.slice(0, 2).map(c => c.key).sort()); expect(profile.availability).toBe('Available');
   await providerContext.close(); await adminContext.close();

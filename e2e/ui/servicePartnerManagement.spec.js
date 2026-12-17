@@ -140,12 +140,12 @@ test('a partner joins with mobile and OTP, completes the five E-KYC screens, and
   await expect(page.getByRole('heading', { name: /Submitted Successfully/ })).toBeVisible();
   await expect(page.getByText('Your application is now under NCC verification.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'What happens next?' })).toBeVisible();
-  for (const next of ['Document verification', 'Skill assessment & interview', 'Final approval', 'Toolkit purchase & onboarding', 'Partner activation & job access']) await expect(page.getByText(next, { exact: true })).toBeVisible();
+  for (const next of ['E-KYC check', 'Partner kit', 'Verification', 'Final approval & activation']) await expect(page.getByText(next, { exact: true })).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/join-8-success.png`, fullPage: true, style: SHOT_CSS });
   await page.getByRole('link', { name: 'Go to Dashboard' }).click();
   await expect(page).toHaveURL(/\/service-provider\/onboarding$/);
   await expect(page.getByRole('heading', { name: 'Hi, Ravi' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'NCC is verifying your E-KYC. Meanwhile, get certified' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'NCC is verifying your E-KYC' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Go Online', exact: true })).toHaveCount(0);
   await page.goto('/service-provider/earnings');
   await expect(page).toHaveURL(/\/service-provider\/onboarding$/);
@@ -312,7 +312,7 @@ test('an officer reviews an application one document at a time and approves it',
   await page.locator('tbody tr').filter({ hasText: 'Meera Joshi' }).getByRole('link', { name: 'Review' }).click();
   await expect(page).toHaveURL(new RegExp(`/super-admin/service-partners/${id}/review$`));
   const steps = page.getByRole('navigation', { name: 'Review steps' });
-  await expect(steps.getByRole('button')).toHaveText([/Live selfie/, /Aadhaar/, /PAN card/, /Address proof/, /Driving licence/, /Bank proof/, /Skills/, /Decision/]);
+  await expect(steps.getByRole('button')).toHaveText([/Live selfie/, /Aadhaar/, /PAN card/, /Address proof/, /Driving licence/, /Bank proof/, /Partner kit/, /Skills/, /Decision/]);
 
   // Each document: look, tick genuine, pick how it was checked, Verified → the next one opens.
   async function verify(title, method, { copy = false } = {}) {
@@ -345,13 +345,26 @@ test('an officer reviews an application one document at a time and approves it',
   await verify('Driving licence', 'Parivahan Sarathi DL status check', { copy: true });
   await verify('Bank proof', 'Penny drop (₹1 test transfer)', { copy: true });
 
+  // The kit: the partner can order it now, and NCC waits for delivery.
+  await expect(page.getByRole('heading', { name: 'Partner kit', level: 3 })).toBeVisible();
+  await expect(page.getByText('No kit ordered yet. The partner can order it from their app.')).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/review-kit.png` });
+  await request.post(`${API}/_dev/deliver-partner-kit/${id}`);
+  await page.reload();
+
   // Skills, then the decision. Personal details and Address were ticked automatically.
   await expect(page.getByRole('heading', { name: 'Skills and service categories' })).toBeVisible();
   for (const c of w.categories) { await page.getByLabel(`${c.name} decision`).selectOption('Approved'); await page.getByLabel(`${c.name} reason`).fill('Practical test passed'); }
+  // NCC can give a category the partner did not ask for, and take it back before saving.
+  const extra = (await call(request, 'get', '/super-admin/catalogue/categories', w.admin.accessToken)).filter(c => c.isActive && !w.categories.some(x => x.id === c.id)).slice(0, 2);
+  for (const c of extra) await page.getByLabel('Add another category for this partner').selectOption(c.id);
+  await page.getByRole('button', { name: `Remove ${extra[1].name}`, exact: true }).click();
+  await expect(page.getByText('Added by NCC', { exact: true })).toHaveCount(1);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/review-skills-add.png`, fullPage: true });
   await page.getByRole('button', { name: 'Save skill review' }).click();
   await expect(steps.getByRole('button', { name: /Skills/ }).locator('svg')).toBeVisible();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(page.getByText('12 of 12 checks done')).toBeVisible();
+  await expect(page.getByText('13 of 13 checks done')).toBeVisible();
   await expect(page.getByText(/Personal details and Address are verified automatically/)).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/review-decision.png` });
   await page.getByRole('radio', { name: /Approve application/ }).check();
@@ -360,6 +373,25 @@ test('an officer reviews an application one document at a time and approves it',
   await expect(page.getByText(/^Approved on/)).toBeVisible();
   const profile = await call(request, 'get', `/super-admin/service-partners/${id}`, w.admin.accessToken);
   expect(profile.application.checks.personal).toMatchObject({ status: 'Verified', auto: true });
+  expect(profile.account.categories.map(c => c.name)).toEqual([...w.categories, extra[0]].map(c => c.name));
+
+  // After activation a Super Admin adds one and removes one from the partner's account.
+  await page.goto(`/super-admin/service-partners/${id}`);
+  await page.getByRole('tab', { name: 'Account & activity' }).click();
+  await page.getByRole('button', { name: 'Change categories' }).click();
+  const group = page.getByRole('group', { name: 'Service categories' });
+  await expect(page.getByRole('button', { name: 'Save categories' })).toBeDisabled();
+  await group.getByLabel(extra[1].name, { exact: true }).check();
+  await group.getByLabel(w.categories[0].name, { exact: true }).uncheck();
+  await expect(page.getByText(`Adding: ${extra[1].name}`)).toBeVisible();
+  await expect(page.getByText(new RegExp(`Removing: ${w.categories[0].name}`))).toBeVisible();
+  await page.getByLabel('Note (optional, kept in history)').fill('Training done');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/account-categories.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Save categories' }).click();
+  await expect(page.getByText(/^Saved. The partner has been told/)).toBeVisible();
+  const after = await call(request, 'get', `/super-admin/service-partners/${id}`, w.admin.accessToken);
+  expect(after.account.categories.map(c => c.name).sort()).toEqual([w.categories[1], ...extra].map(c => c.name).sort());
+  expect((await call(request, 'get', '/service-provider/profile/profile', session.accessToken)).specs.sort()).toEqual([w.categories[1], ...extra].map(c => c.key).sort());
   expect(profile.application.checks.address).toMatchObject({ status: 'Verified', auto: true });
   expect(errors).toEqual([]);
   await context.close();
@@ -389,7 +421,7 @@ test('an officer verifies each document, approval waits for every check, and the
 
   await expect(page).toHaveURL(new RegExp(`/super-admin/service-partners/${id}$`));
   await expect(page.getByRole('heading', { name: 'Suresh Patel' })).toBeVisible();
-  await expect(page.getByText(/^\d+ of 12 done$/)).toBeVisible();
+  await expect(page.getByText(/^\d+ of 13 done$/)).toBeVisible();
   // Approval is not offered while checks are open.
   await expect(page.getByRole('radio', { name: /Approve application/ })).toBeDisabled();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-profile-overview.png`, fullPage: true });
@@ -428,8 +460,9 @@ test('an officer verifies each document, approval waits for every check, and the
   await call(request, 'post', '/service-provider/application/submit', session.accessToken);
   await verifyAll(request, w.admin.accessToken, id, { approve: [w.categories[0].id] });
 
+  await request.post(`${API}/_dev/deliver-partner-kit/${id}`);
   await page.reload();
-  await expect(page.getByText('12 of 12 done')).toBeVisible();
+  await expect(page.getByText('13 of 13 done')).toBeVisible();
   await page.getByRole('radio', { name: /Approve application/ }).check();
   await page.getByLabel('Approval note (sent to the partner)').fill('Welcome to NCC');
   await page.getByRole('button', { name: /Confirm: Approve application/ }).click();
@@ -438,7 +471,7 @@ test('an officer verifies each document, approval waits for every check, and the
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-approved.png`, fullPage: true });
 
   await page.getByRole('tab', { name: 'Kit & activation' }).click();
-  await expect(page.getByText('Paid Kit Receipt Required')).toBeVisible();
+  await expect(page.getByText('Eligible for jobs')).toBeVisible();
 
   // Export: only this city, CSV, no Aadhaar digits or account number.
   await page.goto(`/super-admin/service-partners?tab=active&city=${encodeURIComponent(w.city.name)}`);

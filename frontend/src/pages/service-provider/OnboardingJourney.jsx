@@ -14,7 +14,7 @@ const ekycTone = { Verified: 'green', 'Correction needed': 'red', Rejected: 'red
 
 function Tracker({ steps }) {
   const current = steps.findIndex(s => !s.done);
-  return <ol aria-label="Onboarding progress" className="grid grid-cols-7 gap-1 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+  return <ol aria-label="Onboarding progress" className="grid grid-cols-5 gap-1 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
     {steps.map((s, i) => <li key={s.key} aria-current={i === current ? 'step' : undefined} className="flex min-w-0 flex-col items-center gap-1.5 text-center">
       <span className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold ${s.done ? 'bg-emerald-500 text-white' : i === current ? 'bg-[#0D47A1] text-white ring-4 ring-blue-100' : 'bg-slate-100 text-slate-400'}`}>{s.done ? <Check size={15} /> : i + 1}</span>
       <span className={`text-[10px] font-semibold leading-tight sm:text-[11px] ${s.done ? 'text-emerald-700' : i === current ? 'text-[#0D47A1]' : 'text-slate-400'}`}>{s.label}</span>
@@ -48,10 +48,10 @@ export default function OnboardingJourney() {
 
   const app = data?.application, ready = data?.eligibility?.eligible, ekyc = data?.ekyc?.status;
   const progress = data?.progress || [];
-  const done = key => progress.find(p => p.key === key)?.done;
   const rejected = REJECTED.includes(app?.state), approved = app?.state === 'APPROVED';
   async function online() { setBusy(true); try { await apiRequest('/service-provider/profile/availability', { method: 'PATCH', auth: true, body: { availability: 'Available' } }); navigate('/service-provider/dashboard'); } catch (e) { setError(e.message); } finally { setBusy(false); } }
 
+  const skillTest = <Link to="/service-provider/skills-certifications" className={buttonClass}><Award size={16} />Take a skill test</Link>;
   let next;
   if (!data) next = null;
   else if (ready) next = { title: 'You are ready for jobs', text: 'Choose Go Online when you want to receive jobs in your approved categories.', action: <button disabled={busy} onClick={online} className={buttonClass}>Go Online <ArrowRight size={15} /></button> };
@@ -60,10 +60,14 @@ export default function OnboardingJourney() {
   else if (app.profile?.waitingForCity?.city && app.state === 'DRAFT') next = { title: `NCC is coming soon to ${app.profile.waitingForCity.city}`, text: `You are on the list. We will send you a message the day NCC starts in ${app.profile.waitingForCity.city}, and you can finish your E-KYC then. Meanwhile, you can learn in the NCC Academy. If you can work in a city NCC already serves, choose it in your E-KYC.`, action: <Link to="/service-provider/ekyc" className={buttonClass}><ShieldCheck size={16} />Open E-KYC</Link> };
   else if (['Not started', 'In progress'].includes(ekyc)) next = { title: ekyc === 'Not started' ? 'Next: complete your E-KYC' : 'Continue your E-KYC', text: `Upload your selfie, Aadhaar, PAN, address and bank details so NCC can verify you. It takes about 10 minutes and saves as you go.${data.ekyc.assignedName ? ` ${data.ekyc.assignedName} from NCC can help you.` : ' Our team can also call and help you.'}`, action: <Link to="/service-provider/ekyc" className={buttonClass}><ShieldCheck size={16} />{ekyc === 'Not started' ? 'Start E-KYC' : 'Continue E-KYC'}</Link> };
   else if (ekyc === 'Correction needed') next = { title: 'NCC asked you to correct your E-KYC', text: app.decisionReason || 'Open your E-KYC to see what to change.', tone: 'red', action: <Link to="/service-provider/ekyc" className={buttonClass}>Correct E-KYC <ArrowRight size={15} /></Link> };
-  else if (!done('certification')) next = { title: ekyc === 'Verified' ? 'E-KYC verified. Next: get certified' : 'NCC is verifying your E-KYC. Meanwhile, get certified', text: 'Pass the skill test for your category to earn your NCC certificate. Learn in the NCC Academy first if you like.', action: <Link to="/service-provider/skills-certifications" className={buttonClass}><Award size={16} />Take a skill test</Link> };
-  else if (ekyc !== 'Verified') next = { title: 'NCC is verifying your E-KYC', text: 'You are certified. Your area manager is checking your documents. You will be told here if anything needs to change.' };
-  else if (!approved) next = { title: 'Waiting for final approval', text: 'Your E-KYC and certification are done. NCC will give the final approval soon.' };
-  else next = { title: 'Approved! Order your partner kit', text: `Your Partner ID is ${data.provider.humanId}. Buy your onboarding kit and confirm delivery with the code inside the parcel to start receiving jobs.`, action: <Link to="/service-provider/kits" className={buttonClass}><Package size={16} />Order partner kit</Link> };
+  else if (ekyc !== 'Verified') next = { title: 'NCC is verifying your E-KYC', text: `Our team is checking your documents. You will be told here if anything needs to change. After that you can order your partner kit.${data.certified ? '' : ' Meanwhile, you can take your skill test.'}`, action: data.certified ? null : skillTest };
+  else if (!data.kit?.paid) next = { title: approved ? 'Approved! Order your partner kit' : 'E-KYC verified. Next: order your partner kit', text: 'The kit has your tools and NCC ID card. Your onboarding continues once you have received it.', action: <Link to="/service-provider/kits" className={buttonClass}><Package size={16} />Order partner kit</Link> };
+  else if (!data.kit.received) next = { title: data.kit.status === 'Ordered' ? 'Your partner kit is being prepared' : 'Your partner kit is on the way', text: `When the parcel arrives, enter the code inside it to confirm delivery.${data.certified ? '' : ' Meanwhile, you can take your skill test.'}`, action: <><Link to="/service-provider/kits" className={buttonClass}><Package size={16} />Track kit and confirm delivery</Link>{!data.certified && <Link to="/service-provider/skills-certifications" className={secondaryButtonClass}><Award size={15} />Take a skill test</Link>}</> };
+  else if (approved) next = { title: 'Jobs are paused on your account', text: 'Please contact NCC support to open them again.' };
+  else if (!data.certified) next = data.testPassed
+    ? { title: 'Skill test passed. NCC is checking it', text: 'Your NCC certificate will be ready once our team approves your result.' }
+    : { title: 'Kit received. Next: get certified', text: 'Pass the skill test for your category to earn your NCC certificate. Learn in the NCC Academy first if you like.', action: skillTest };
+  else next = { title: 'Waiting for final approval', text: 'Your E-KYC, kit and certificate are done. NCC is completing the last checks. Jobs open as soon as you are approved.' };
   const attention = app && approved ? Object.values(app.documents).filter(d => d.status === 'Re-upload Required') : [];
 
   return <main className="min-h-screen bg-[#F5F7FB] text-slate-900">
@@ -77,13 +81,13 @@ export default function OnboardingJourney() {
         {attention.length > 0 && <div className="space-y-3"><h2 className="text-sm font-bold text-amber-800">Please upload again</h2>{attention.map(d => <DocumentCard key={d.key} doc={d} onUpload={async (key, body) => apply(await apiRequest(`/service-provider/application/documents/${key}`, { method: 'POST', auth: true, body }))} base="/service-provider/application/documents" />)}</div>}
         <section aria-label="Your app" className="grid gap-3 sm:grid-cols-2">
           <Tile to="/service-provider/ekyc" icon={ShieldCheck} title="E-KYC" text={ekyc === 'Verified' ? 'Your identity is verified.' : 'Identity, address and bank verification.'} badge={app && <StatusBadge tone={ekycTone[ekyc] || 'amber'}>{ekyc === 'Not started' || ekyc === 'In progress' ? `Pending · ${ekyc}` : ekyc}</StatusBadge>} />
-          <Tile to="/service-provider/skills-certifications" icon={Award} title="Skill & Certification" text="Take skill tests and earn NCC certificates." badge={done('certification') ? <StatusBadge tone="green">Certified</StatusBadge> : null} />
+          <Tile to="/service-provider/skills-certifications" icon={Award} title="Skill & Certification" text="Take skill tests and earn NCC certificates." badge={data.certified ? <StatusBadge tone="green">Certified</StatusBadge> : null} />
           <Tile to="/service-provider/academy" icon={BookOpen} title="NCC Academy" text="Training videos to prepare for your skill tests." />
           <Tile to="/service-provider/profile" icon={User} title="Profile" text="Your details, password and settings." />
           <Tile icon={Wrench} title="Jobs" text="Opens after activation." locked={!ready} to="/service-provider/dashboard" />
           <Tile icon={Wallet} title="Earnings & payouts" text="Opens after activation." locked={!ready} to="/service-provider/earnings" />
           <Tile icon={Boxes} title="Inventory & parts" text="Opens after activation." locked={!ready} to="/service-provider/inventory" />
-          <Tile icon={Package} title="Partner kit" text={data.canBuyKits ? 'Order your kit and track delivery.' : 'Opens after final approval.'} locked={!data.canBuyKits} to="/service-provider/kits" />
+          <Tile icon={Package} title="Partner kit" text={data.canBuyKits ? 'Order your kit and track delivery.' : 'Opens after your E-KYC is verified.'} locked={!data.canBuyKits} to="/service-provider/kits" />
         </section>
         {app && app.submittedAt && <div className="grid items-start gap-6 lg:grid-cols-2">
           <Panel title="E-KYC documents" description="Each one is checked on its own." icon={FileCheck2}><ul className="divide-y divide-slate-100">{Object.values(app.documents).filter(d => d.required || d.uploaded.length || d.status !== 'Not Submitted').map(d => <li key={d.key} className="flex items-center justify-between gap-3 py-2.5 first:pt-0"><span className="min-w-0 text-sm font-medium">{d.label}</span><DocStatus status={d.expired && d.status === 'Verified' ? 'Expired' : d.status} /></li>)}</ul></Panel>

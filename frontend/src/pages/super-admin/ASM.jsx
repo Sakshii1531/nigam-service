@@ -18,15 +18,7 @@ import {
   X
 } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
-
-// Mirrors the Permission keys seed.js upserts under the 'techs' domain —
-// asm.service.js's syncAsmRole resolves whichever of these are checked into
-// a dedicated per-ASM Role, so a view-only ASM and a full-management ASM are
-// just different checkbox states, not different code paths.
-const PERMISSION_OPTIONS = [
-  { key: 'techs:view', label: 'View Service Providers', description: "See this zone's service providers and their submitted KYC documents." },
-  { key: 'techs:manage', label: 'Manage Service Providers', description: 'Also approve, suspend, and reactivate service providers.' },
-];
+import AsmAreaFields, { DEFAULT_ASM_PERMISSIONS } from '../../components/super-admin/AsmAreaFields';
 
 function shape(asm) {
   return {
@@ -36,6 +28,7 @@ function shape(asm) {
     email: asm.email || '—',
     phone: asm.phone || '—',
     city: asm.city?.name || 'Unassigned',
+    zones: asm.zones || [],
     rating: asm.rating ?? 0,
     permissions: asm.permissions || [],
   };
@@ -64,7 +57,8 @@ const ASM = () => {
   const [newAsmPhone, setNewAsmPhone] = useState('');
   const [newAsmCity, setNewAsmCity] = useState('');
   const [newAsmPassword, setNewAsmPassword] = useState('');
-  const [newAsmPermissions, setNewAsmPermissions] = useState(['techs:view']);
+  const [newAsmZones, setNewAsmZones] = useState([]);
+  const [newAsmPermissions, setNewAsmPermissions] = useState(DEFAULT_ASM_PERMISSIONS);
 
   // Modal State for Edit
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -74,11 +68,11 @@ const ASM = () => {
   const [editAsmPhone, setEditAsmPhone] = useState('');
   const [editAsmCity, setEditAsmCity] = useState('');
   const [editAsmPassword, setEditAsmPassword] = useState('');
-  const [editAsmPermissions, setEditAsmPermissions] = useState(['techs:view']);
+  const [editAsmZones, setEditAsmZones] = useState([]);
+  const [editAsmPermissions, setEditAsmPermissions] = useState(DEFAULT_ASM_PERMISSIONS);
 
-  const togglePermission = (setter) => (key) => {
-    setter((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
-  };
+  // Which other manager each city belongs to, so it can't be given twice.
+  const ownersExcept = (id) => Object.fromEntries(asms.filter((a) => a.id !== id).flatMap((a) => [[a.rawCityId, a.name], ...a.zones.map((z) => [z.id || z._id, a.name])]));
 
   const showToast = (msg) => {
     setSuccessMessage(msg);
@@ -135,17 +129,18 @@ const ASM = () => {
       const created = await apiRequest('/super-admin/asms', {
         method: 'POST',
         auth: true,
-        body: { name: newAsmName, email: newAsmEmail, phone: newAsmPhone, city: newAsmCity, password: newAsmPassword, permissions: newAsmPermissions },
+        body: { name: newAsmName, email: newAsmEmail, phone: newAsmPhone, city: newAsmCity, zones: newAsmZones, password: newAsmPassword, permissions: newAsmPermissions },
       });
       const cityObj = cities.find(c => c.id === newAsmCity);
-      setAsms(prev => [...prev, shape({ ...created, city: cityObj })]);
+      setAsms(prev => [...prev, shape({ ...created, city: created.city?.name ? created.city : cityObj })]);
 
       setNewAsmName('');
       setNewAsmEmail('');
       setNewAsmPhone('');
       setNewAsmCity(cities[0]?.id || '');
       setNewAsmPassword('');
-      setNewAsmPermissions(['techs:view']);
+      setNewAsmZones([]);
+      setNewAsmPermissions(DEFAULT_ASM_PERMISSIONS);
       setIsModalOpen(false);
       setError('');
       showToast('New Area Service Manager added successfully!');
@@ -164,7 +159,8 @@ const ASM = () => {
     const matchedCity = cities.find(c => c.name === asm.city || c.id === asm.rawCityId);
     setEditAsmCity(matchedCity?.id || cities[0]?.id || '');
     setEditAsmPassword('');
-    setEditAsmPermissions(asm.permissions?.length ? asm.permissions : ['techs:view']);
+    setEditAsmZones(asm.zones.map((z) => z.id || z._id));
+    setEditAsmPermissions(asm.permissions || []);
     setIsEditModalOpen(true);
   };
 
@@ -205,6 +201,7 @@ const ASM = () => {
           email: editAsmEmail,
           phone: editAsmPhone,
           city: editAsmCity,
+          zones: editAsmZones,
           permissions: editAsmPermissions,
           // Only sent when the super-admin actually typed a new one — leaves
           // the ASM's existing password untouched otherwise. Also resets to
@@ -214,7 +211,7 @@ const ASM = () => {
         },
       });
       const cityObj = cities.find(c => c.id === editAsmCity);
-      setAsms(prev => prev.map(a => a.id === editingAsmId ? shape({ ...updated, city: cityObj }) : a));
+      setAsms(prev => prev.map(a => a.id === editingAsmId ? shape({ ...updated, city: updated.city?.name ? updated.city : cityObj }) : a));
       setIsEditModalOpen(false);
       showToast('ASM details updated successfully!');
     } catch (err) {
@@ -241,11 +238,11 @@ const ASM = () => {
   const q = searchQuery.toLowerCase();
   const filteredAsms = asms.filter(asm => {
     const matchesSearch = asm.name.toLowerCase().includes(q) || asm.email.toLowerCase().includes(q);
-    const matchesCity = selectedCity === 'All Cities' || asm.city === selectedCity;
+    const matchesCity = selectedCity === 'All Cities' || asm.city === selectedCity || asm.zones.some((z) => z.name === selectedCity);
     return matchesSearch && matchesCity;
   });
 
-  const activeCities = new Set(asms.map(a => a.city).filter(c => c !== 'Unassigned' && c !== '—')).size;
+  const activeCities = new Set(asms.flatMap(a => [a.city, ...a.zones.map(z => z.name)]).filter(c => c !== 'Unassigned' && c !== '—')).size;
   const avgRating = asms.length
     ? (asms.reduce((acc, a) => acc + a.rating, 0) / asms.length).toFixed(1)
     : '0.0';
@@ -396,6 +393,7 @@ const ASM = () => {
                           <MapPin size={12} className={asm.city !== 'Unassigned' && asm.city !== '—' ? 'text-[#0D47A1]' : 'text-slate-400'} /> 
                           {asm.city}
                         </span>
+                        {asm.zones.length > 0 && <p className="mt-1 text-[11px] text-slate-500">+ {asm.zones.map((z) => z.name).join(', ')}</p>}
                       </td>
 
                       {/* Rating / Performance */}
@@ -464,7 +462,7 @@ const ASM = () => {
       {/* Form Modal for Add ASM */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center z-50 animate-in fade-in duration-200 p-4 text-left">
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-2xl max-w-md w-full p-6 space-y-5 animate-in zoom-in-95 duration-200">
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-6 space-y-5 animate-in zoom-in-95 duration-200">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
               <div>
                 <h3 className="font-extrabold text-base text-slate-900">Add New Area Manager</h3>
@@ -515,19 +513,7 @@ const ASM = () => {
                 />
               </div>
               
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Assign City / Region *</label>
-                <select
-                  className="w-full border border-slate-200 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800 bg-white"
-                  value={newAsmCity}
-                  onChange={(e) => setNewAsmCity(e.target.value)}
-                >
-                  {cities.length === 0 && <option value="">No cities configured</option>}
-                  {cities.map(city => (
-                    <option key={city.id} value={city.id}>{city.name}</option>
-                  ))}
-                </select>
-              </div>
+              <AsmAreaFields cities={cities} city={newAsmCity} setCity={setNewAsmCity} zones={newAsmZones} setZones={setNewAsmZones} permissions={newAsmPermissions} setPermissions={setNewAsmPermissions} owners={ownersExcept(null)} />
 
               <div>
                 <label className="block text-xs font-bold text-slate-600 uppercase mb-1">One-Time Password *</label>
@@ -541,30 +527,6 @@ const ASM = () => {
                   onChange={(e) => setNewAsmPassword(e.target.value)}
                 />
                 <p className="text-[10px] text-slate-400 mt-1">Share this with the ASM directly. It only gets them in the door — first login forces them to set their own password, and only they'll know it after that.</p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Permissions</label>
-                <p className="text-[10px] text-slate-400 mb-2">What this ASM can do within their zone. Viewing documents is always included; managing (approve/suspend/reactivate) is optional.</p>
-                <div className="space-y-2">
-                  {PERMISSION_OPTIONS.map((perm) => (
-                    <label
-                      key={perm.key}
-                      className="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors"
-                    >
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 accent-[#0D47A1]"
-                        checked={newAsmPermissions.includes(perm.key)}
-                        onChange={() => togglePermission(setNewAsmPermissions)(perm.key)}
-                      />
-                      <span>
-                        <span className="block text-xs font-bold text-slate-800">{perm.label}</span>
-                        <span className="block text-[10px] text-slate-500 mt-0.5">{perm.description}</span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
@@ -591,7 +553,7 @@ const ASM = () => {
       {/* Form Modal for Edit ASM */}
       {isEditModalOpen && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center z-50 animate-in fade-in duration-200 p-4 text-left">
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-2xl max-w-md w-full p-6 space-y-5 animate-in zoom-in-95 duration-200">
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-6 space-y-5 animate-in zoom-in-95 duration-200">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
               <div>
                 <h3 className="font-extrabold text-base text-slate-900">Edit Area Manager</h3>
@@ -642,19 +604,7 @@ const ASM = () => {
                 />
               </div>
               
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Assign City / Region *</label>
-                <select 
-                  className="w-full border border-slate-200 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800 bg-white"
-                  value={editAsmCity}
-                  onChange={(e) => setEditAsmCity(e.target.value)}
-                >
-                  {cities.length === 0 && <option value="">No cities configured</option>}
-                  {cities.map(city => (
-                    <option key={city.id} value={city.id}>{city.name}</option>
-                  ))}
-                </select>
-              </div>
+              <AsmAreaFields cities={cities} city={editAsmCity} setCity={setEditAsmCity} zones={editAsmZones} setZones={setEditAsmZones} permissions={editAsmPermissions} setPermissions={setEditAsmPermissions} owners={ownersExcept(editingAsmId)} />
 
               <div>
                 <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Issue New One-Time Password (optional)</label>
@@ -667,30 +617,6 @@ const ASM = () => {
                   onChange={(e) => setEditAsmPassword(e.target.value)}
                 />
                 <p className="text-[10px] text-slate-400 mt-1">Setting this resets their login — they'll need this one-time password to sign in and will be asked to set their own again.</p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Permissions</label>
-                <p className="text-[10px] text-slate-400 mb-2">What this ASM can do within their zone. Viewing documents is always included; managing (approve/suspend/reactivate) is optional.</p>
-                <div className="space-y-2">
-                  {PERMISSION_OPTIONS.map((perm) => (
-                    <label
-                      key={perm.key}
-                      className="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors"
-                    >
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 accent-[#0D47A1]"
-                        checked={editAsmPermissions.includes(perm.key)}
-                        onChange={() => togglePermission(setEditAsmPermissions)(perm.key)}
-                      />
-                      <span>
-                        <span className="block text-xs font-bold text-slate-800">{perm.label}</span>
-                        <span className="block text-[10px] text-slate-500 mt-0.5">{perm.description}</span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">

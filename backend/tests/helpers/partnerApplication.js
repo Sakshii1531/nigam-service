@@ -3,6 +3,7 @@
 import request from 'supertest';
 import { readOtpCode } from './otp.js';
 import { ServiceProvider } from '../../src/modules/service-provider/serviceProvider.model.js';
+import { ProviderKitOrder } from '../../src/modules/provider-onboarding/kitOrder.model.js';
 
 export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const PDF = Buffer.from('%PDF-1.4\n%test document\n');
@@ -61,6 +62,12 @@ export async function completeApplicant(server, session, { city, categories, fie
 }
 
 export const adminApi = (server, token) => (method, path, body) => request(server)[method](`/api/v1/super-admin/service-partners${path}`).set('Authorization', `Bearer ${token}`).send(body);
+
+/** Step 3 done: a paid onboarding kit whose delivery the partner confirmed. */
+export async function receiveKit(providerId) {
+  const provider = await ServiceProvider.findById(providerId), n = seq++;
+  return ProviderKitOrder.create({ serviceProvider: provider._id, user: provider.user, checkoutKey: `test-kit-${n}`, humanId: `KIT-TEST-${Date.now()}-${n}`, items: [{ kit: provider._id, name: 'Onboarding Kit', price: 799, quantity: 1, qualifiesForOnboarding: true }], recipient: { name: provider.name, phone: provider.phone, house: '12 Test Street', city: 'Indore', state: 'Madhya Pradesh', pincode: '452001' }, total: 799, paymentStatus: 'Paid', status: 'ReceiptVerified', receiptVerifiedAt: new Date() });
+}
 
 const SOURCES = {
   selfie: 'Compared with ID photo',

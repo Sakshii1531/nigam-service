@@ -21,7 +21,7 @@ import { removePrivateKyc } from '../src/modules/provider-onboarding/kycStorage.
 import { readOtpCode } from './helpers/otp.js';
 import { testDbUri } from './helpers/testDb.js';
 import { listenOnLoopback, closeServer } from './helpers/loopbackServer.js';
-import { startApplicant, completeApplicant, partnerApi, adminApi, verifyAll, upload, PNG } from './helpers/partnerApplication.js';
+import { startApplicant, completeApplicant, partnerApi, adminApi, verifyAll, receiveKit, upload, PNG } from './helpers/partnerApplication.js';
 
 let server, seq = 0;
 async function login(role, identifier) {
@@ -142,7 +142,7 @@ describe('short registration and E-KYC', () => {
     expect(mine.application.profile.currentAddress).toMatchObject({ city: 'Indore', district: 'Indore District', pincode: '452001' });
     expect(mine.application.documents.selfie.status).toBe('Not Submitted');
     expect(mine.ekyc.status).toBe('Not started');
-    expect(mine.progress.map(p => [p.key, p.done])).toEqual([['registered', true], ['ekyc', false], ['assessment', false], ['certification', false], ['approval', false], ['kit', false], ['active', false]]);
+    expect(mine.progress.map(p => [p.key, p.done])).toEqual([['registered', true], ['ekyc', false], ['kit', false], ['verification', false], ['active', false]]);
     // Profile, skill tests and the Academy are open; work is locked.
     for (const path of ['/academy/courses', '/certifications']) expect((await request(server).get(`/api/v1/service-provider${path}`).set('Authorization', `Bearer ${session.accessToken}`)).status).not.toBe(409);
     await request(server).get('/api/v1/service-provider/earnings/summary').set('Authorization', `Bearer ${session.accessToken}`).expect(409);
@@ -269,6 +269,7 @@ describe('verification and approval', () => {
     expect(blocked.body.error.message).toMatch(/Aadhaar/);
     await officer('post', `/${a.id}/decision`, { action: 'recommend', reason: 'All good' }).expect(409);
 
+    await receiveKit(a.id);
     const profile = await verifyAll(server, w.asm.accessToken, a.id, { approveCategories: [String(w.categories[0]._id)] });
     expect(profile.checks.every(c => c.done)).toBe(true);
     expect(profile.application.documents.pan).toMatchObject({ status: 'Verified', nameMatch: 'Match', dobMatch: 'Match', verifiedByName: 'Indore Manager' });
@@ -284,8 +285,8 @@ describe('verification and approval', () => {
     const provider = await ServiceProvider.findById(a.id).select('+payoutMethods.accountNo');
     expect(provider.specs).toEqual(['AC']);
     expect(provider.payoutMethods[0]).toMatchObject({ type: 'bank', accountNo: '123456789012', detail: 'XXXXXX9012', isPrimary: true });
-    // KYC approval does not include the kit: job access still waits for it.
-    expect((await eligibilityFor(a.id)).reasons).toEqual(['PAID_KIT_RECEIPT_REQUIRED']);
+    // The kit came before approval, so approval opens jobs at once.
+    expect((await eligibilityFor(a.id)).eligible).toBe(true);
     const audit = await AuditLog.find({ entityType: 'ProviderOnboarding' }).lean();
     expect(audit.some(e => e.toStatus === 'APPROVED')).toBe(true);
     expect(audit.filter(e => /document verify/.test(e.action)).length).toBeGreaterThanOrEqual(5);
@@ -324,6 +325,7 @@ describe('verification and approval', () => {
     await adminApi(server, w.asm.accessToken)('post', `/${bench.id}/documents/selfie`, { action: 'not_applicable', remarks: 'x' }).expect(400);
 
     const rider = await applicant(w);
+    await receiveKit(rider.id);
     await verifyAll(server, w.admin.accessToken, rider.id);
     await adminApi(server, w.admin.accessToken)('post', `/${rider.id}/decision`, { action: 'approve', reason: 'Approved' }).expect(200);
     await ProviderOnboarding.updateOne({ serviceProvider: rider.id }, { 'documents.drivingLicence.details.expiryDate': new Date(Date.now() - 86400000) });
@@ -332,6 +334,85 @@ describe('verification and approval', () => {
     expect(mine.application.documents.drivingLicence.status).toBe('Re-upload Required');
     await upload(server, rider.session.accessToken, 'drivingLicence', ['front', 'back']).expect(200);
     await upload(server, rider.session.accessToken, 'pan', ['front']).expect(409);
+  });
+});
+
+describe('service categories', () => {
+  const ids = list => list.map(c => String(c._id || c.id));
+  const decision = (c, approved = true, reason = 'Practical test passed') => ({ category: String(c._id), approved, reason });
+
+  it('lets NCC add a listed category before activation, and only a listed one', async () => {
+    const w = await world(), [ac, washer] = w.categories;
+    const tv = await Category.create({ key: 'TV', name: 'Television' }), old = await Category.create({ key: 'Old', name: 'Old', isActive: false });
+    const session = await startApplicant(server, { city: w.city, categories: [ac] });
+    const id = (await completeApplicant(server, session, { city: w.city, categories: [ac] })).provider.id;
+    const officer = adminApi(server, w.asm.accessToken), admin = adminApi(server, w.admin.accessToken);
+    await receiveKit(id);
+    await verifyAll(server, w.asm.accessToken, id);
+
+    // The partner's own choice must still be decided; unlisted or repeated ones are refused.
+    for (const bad of [[decision(washer)], [decision(ac), decision(old)], [decision(ac), decision(washer), decision(washer)]]) await officer('post', `/${id}/skills`, { categoryDecisions: bad }).expect(400);
+    const reviewed = (await officer('post', `/${id}/skills`, { categoryDecisions: [decision(ac), decision(washer, true, 'Added by NCC'), decision(tv, false, 'Not needed')] }).expect(200)).body.data;
+    expect(reviewed.application.requestedCategories.map(c => c.name)).toEqual(['AC']);
+    expect(reviewed.application.approvedCategories.map(c => c.name)).toEqual(['AC', 'Washing Machine']);
+    expect(reviewed.application.categoryDecisions).toMatchObject([{ name: 'AC', added: false }, { name: 'Washing Machine', approved: true, added: true }]);
+    expect(reviewed.application.events.at(-1).message).toBe('Skills reviewed: 1 of 1 requested categories approved. Added by NCC: Washing Machine');
+    // The change for active partners is not a way around approval.
+    await admin('post', `/${id}/categories`, { categories: ids([ac, washer]) }).expect(409);
+
+    await officer('post', `/${id}/decision`, { action: 'recommend', reason: 'Verified' }).expect(200);
+    await admin('post', `/${id}/decision`, { action: 'approve', reason: 'Welcome' }).expect(200);
+    expect((await ServiceProvider.findById(id)).specs).toEqual(['AC', 'Washing Machine']);
+    expect((await eligibilityFor(id, { category: 'Washing Machine' })).eligible).toBe(true);
+  });
+
+  it('lets a Super Admin add and remove categories of an active partner, and offers follow at once', async () => {
+    const w = await world(), [ac, washer] = w.categories;
+    const old = await Category.create({ key: 'Old', name: 'Old', isActive: false });
+    const a = await applicant(w), officer = adminApi(server, w.asm.accessToken), admin = adminApi(server, w.admin.accessToken);
+    await receiveKit(a.id); await verifyAll(server, w.asm.accessToken, a.id, { approveCategories: ids([ac]) });
+    let data = (await admin('post', `/${a.id}/decision`, { action: 'approve', reason: 'Welcome' }).expect(200)).body.data;
+    expect(data.account.categories.map(c => c.name)).toEqual(['AC']);
+    expect((await eligibilityFor(a.id, { category: 'Washing Machine' })).eligible).toBe(false);
+    const inCategory = async c => (await admin('get', `?category=${c._id}`).expect(200)).body.meta.total;
+    expect(await inCategory(washer)).toBe(0);
+
+    const change = (call, body) => call('post', `/${a.id}/categories`, body);
+    await change(officer, { categories: ids([ac, washer]) }).expect(403);
+    await change(admin, { categories: [] }).expect(400);
+    await change(admin, { categories: ids([ac]) }).expect(400);
+    await change(admin, { categories: ids([ac, old]) }).expect(400);
+    await change(admin, { categories: ids([ac, washer]), revision: 0 }).expect(409);
+    data = (await change(admin, { categories: ids([ac, washer]), revision: data.application.revision, note: 'Training done' }).expect(200)).body.data;
+    expect(data.account.categories.map(c => c.name)).toEqual(['AC', 'Washing Machine']);
+    expect(data.application.events.at(-1)).toMatchObject({ action: 'categories.changed', message: 'Added: Washing Machine (Training done)', actorName: 'NCC Admin' });
+    expect(await ServiceProvider.findById(a.id)).toMatchObject({ jobEligible: true, status: 'Active' });
+    expect((await eligibilityFor(a.id, { category: 'Washing Machine' })).eligible).toBe(true);
+    expect(await inCategory(washer)).toBe(1);
+
+    await change(admin, { categories: ids([washer]) }).expect(200);
+    expect((await ServiceProvider.findById(a.id)).specs).toEqual(['Washing Machine']);
+    expect((await eligibilityFor(a.id, { category: 'AC' })).eligible).toBe(false);
+    expect((await eligibilityFor(a.id, { category: 'Washing Machine' })).eligible).toBe(true);
+    expect(await inCategory(ac)).toBe(0);
+    await awaitPendingDeliveries();
+    const told = await Notification.find({ recipient: a.session.user.id, title: { $in: ['You can now get more jobs', 'Your service categories have changed'] } }).sort({ createdAt: 1 });
+    expect(told.map(n => n.message)).toEqual(['NCC added Washing Machine. You get jobs in: AC, Washing Machine.', 'NCC removed AC. You get jobs in: Washing Machine.']);
+    expect(await AuditLog.countDocuments({ action: /^Service categories changed for/ })).toBe(2);
+    // A category that later leaves the catalogue can stay, but cannot be newly given.
+    await Category.updateOne({ _id: washer._id }, { isActive: false });
+    await change(admin, { categories: ids([washer, ac]) }).expect(200);
+  });
+
+  it('works for partners from before applications, keeping skills that match no category', async () => {
+    const w = await world({ withAsm: false }), [ac, washer] = w.categories;
+    const user = await User.create({ role: 'service_provider', name: 'Old Partner', phone: '9800000077', passwordHash: 'x', status: 'Active' });
+    const sp = await ServiceProvider.create({ user: user._id, name: 'Old Partner', phone: '9800000077', city: w.city._id, serviceCityName: 'Indore', specs: ['AC Repair', 'Chimney work'], status: 'Active', onboardingPolicyVersion: 0, legacyExemption: { recordedAt: new Date(), reason: 'Existing' } });
+    const admin = adminApi(server, w.admin.accessToken);
+    expect((await admin('get', `/${sp.id}`).expect(200)).body.data.account).toMatchObject({ categories: [{ name: 'AC' }], otherSkills: ['Chimney work'] });
+    await admin('post', `/${sp.id}/categories`, { categories: ids([ac, washer]) }).expect(200);
+    expect((await ServiceProvider.findById(sp.id)).specs).toEqual(['AC', 'Washing Machine', 'Chimney work']);
+    for (const category of ['AC', 'Washing Machine']) expect((await eligibilityFor(sp.id, { category })).eligible).toBe(true);
   });
 });
 

@@ -6,20 +6,22 @@ import { ServiceProvider } from '../service-provider/serviceProvider.model.js';
 import { hashPassword } from '../auth/password.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { ROLES } from '../../config/constants.js';
+import { City } from './city.model.js';
+import { asmForCity, cityIdsOf } from './asmArea.js';
 
 // TODO(zone-based ASM): once verification/status actions are wired through
 // adminServiceProvider for ROLES.ASM (city-scoped), consider an
 // activeJobs-style workload rollup here too, derived the same way
 // findAsmForCity resolves who owns a given service provider.
 export async function listAsms({ city } = {}) {
-  const query = {};
-  if (city) query.city = city;
-  const asms = await ASM.find(query).populate('city', 'name').sort({ name: 1 });
+  // A city is in a manager's area as their base city or as one of their zones.
+  const query = city ? { $or: [{ city }, { zones: city }] } : {};
+  const asms = await ASM.find(query).populate('city zones', 'name').sort({ name: 1 });
   return Promise.all(asms.map(attachPermissions));
 }
 
 async function findOr404(id) {
-  const asm = await ASM.findById(id).populate('city', 'name');
+  const asm = await ASM.findById(id).populate('city zones', 'name');
   if (!asm) throw new ApiError(404, 'ASM not found');
   return asm;
 }
@@ -35,8 +37,7 @@ export async function getAsm(id) {
  * nothing to migrate.
  */
 export async function findAsmForCity(cityId) {
-  if (!cityId) return null;
-  return ASM.findOne({ city: cityId });
+  return asmForCity(cityId);
 }
 
 /**
@@ -45,7 +46,7 @@ export async function findAsmForCity(cityId) {
  * needed to scope every list/get/status call to just their own zone.
  */
 export async function getAsmByUserId(userId) {
-  const asm = await ASM.findOne({ user: userId }).populate('city', 'name');
+  const asm = await ASM.findOne({ user: userId }).populate('city zones', 'name');
   if (!asm) throw new ApiError(404, 'ASM profile not found for this account');
   return attachPermissions(asm);
 }
@@ -95,8 +96,8 @@ async function attachPermissions(asmDoc) {
   // Same derived relationship as findAsmForCity, the other direction: how
   // many providers currently fall under this zone. Powers the detail page's
   // "N service providers" stat without a separate round-trip.
-  const cityId = asmDoc.city?._id || asmDoc.city;
-  const serviceProviderCount = cityId ? await ServiceProvider.countDocuments({ city: cityId }) : 0;
+  const cityIds = cityIdsOf(asmDoc);
+  const serviceProviderCount = cityIds.length ? await ServiceProvider.countDocuments({ city: { $in: cityIds } }) : 0;
   if (!asmDoc.user) return { ...obj, permissions: [], serviceProviderCount };
   const user = await User.findById(asmDoc.user).populate({ path: 'assignedRoles', populate: { path: 'permissions', select: 'key' } });
   const permissions = user ? [...new Set(user.assignedRoles.flatMap((r) => r.permissions.map((p) => p.key)))] : [];
@@ -112,14 +113,28 @@ async function attachPermissions(asmDoc) {
  * a console-logged stub outside a real SMS provider), so the super-admin
  * hands over this temporary credential directly.
  */
-export async function createAsm({ name, email, phone, city, rating, password, permissions }) {
+/**
+ * Base city and zones, checked: each must be a real city and must not already
+ * belong to another manager. Returns the zones without the base city.
+ */
+async function checkArea(city, zones = [], exceptId = null) {
+  const zoneIds = [...new Set(zones.map(String))].filter(z => z !== String(city));
+  const ids = [String(city), ...zoneIds];
+  const found = await City.find({ _id: { $in: ids } }).select('name');
+  if (found.length !== ids.length) throw new ApiError(400, 'Choose cities from the list');
+  const taken = await ASM.findOne({ ...(exceptId ? { _id: { $ne: exceptId } } : {}), $or: [{ city: { $in: ids } }, { zones: { $in: ids } }] }).select('name city zones');
+  if (taken) {
+    const clash = found.find(c => cityIdsOf(taken).includes(String(c._id)));
+    throw new ApiError(409, `${clash?.name || 'This city'} is already in ${taken.name}'s area. Remove it there first.`);
+  }
+  return zoneIds;
+}
+
+export async function createAsm({ name, email, phone, city, zones, rating, password, permissions }) {
   if (!password || password.length < 6) {
     throw new ApiError(400, 'A temporary password of at least 6 characters is required to create the ASM\'s login');
   }
-  const existingAsm = await ASM.findOne({ city });
-  if (existingAsm) {
-    throw new ApiError(409, `This zone already has an ASM (${existingAsm.name}) — reassign or remove them first`);
-  }
+  const zoneIds = await checkArea(city, zones);
 
   const user = await User.create({
     role: ROLES.ASM,
@@ -133,7 +148,7 @@ export async function createAsm({ name, email, phone, city, rating, password, pe
 
   let asm;
   try {
-    asm = await ASM.create({ name, email, phone, city, rating, user: user._id });
+    asm = await ASM.create({ name, email, phone, city, zones: zoneIds, rating, user: user._id });
   } catch (err) {
     // Keep the two documents consistent — an ASM profile that failed to
     // create (e.g. the unique-city race) must not leave an orphaned login.
@@ -149,11 +164,9 @@ const EDITABLE_FIELDS = ['name', 'email', 'phone', 'city', 'rating'];
 
 export async function updateAsm(id, updates) {
   const asm = await findOr404(id);
-  if (updates.city && String(updates.city) !== String(asm.city?._id || asm.city)) {
-    const existingAsm = await ASM.findOne({ city: updates.city });
-    if (existingAsm) {
-      throw new ApiError(409, `This zone already has an ASM (${existingAsm.name}) — reassign or remove them first`);
-    }
+  if (updates.city !== undefined || updates.zones !== undefined) {
+    const city = updates.city || asm.city?._id || asm.city;
+    asm.zones = await checkArea(city, updates.zones ?? (asm.zones || []).map(z => z._id || z), asm._id);
   }
   for (const field of EDITABLE_FIELDS) {
     if (updates[field] !== undefined) asm[field] = updates[field];

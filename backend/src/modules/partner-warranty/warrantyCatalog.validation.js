@@ -67,6 +67,8 @@ export const adminBrandSettingsSchema = z
 
 export const partnerEligibilitySchema = z
   .object({
+    // Brand by brand, with the categories it covers. `authorizedBrands` alone means all of the partner's categories.
+    brands: z.array(z.object({ brand: objectId, categories: z.array(objectId).min(1, 'Choose at least one category for each brand').max(50) })).max(100).optional(),
     authorizedBrands: z.array(objectId).max(100).optional(),
     servicePincodes: z.array(z.string().trim().regex(/^\d{6}$/, 'Pincodes must be 6 digits')).max(500).optional(),
     serviceRadiusKm: z.coerce.number().positive().max(300).nullable().optional(),

@@ -5,7 +5,8 @@ import { flushAudit } from '../partner-warranty/claimTimeline.js';
 import { ServiceRequest } from './serviceRequest.model.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { searchHasExpired, SEARCH_WINDOW_MS } from '../shared/dispatchPolicy.js';
-import { rankServiceProviders, inWarrantyServiceArea } from '../shared/assignmentEngine.js';
+import { Brand } from '../super-admin/brand.model.js';
+import { rankServiceProviders, inWarrantyServiceArea, worksForBrand, brandHasPartners, categoryIdFor, calculateDistanceKm, DEFAULT_SERVICE_RADIUS_KM } from '../shared/assignmentEngine.js';
 import { ServiceProvider } from '../service-provider/serviceProvider.model.js';
 import { Booking } from '../booking/booking.model.js';
 import { Job } from '../service-provider/job.model.js';
@@ -162,7 +163,9 @@ export async function listServiceRequests({ user, serviceProvider, brand, status
   // ASM's own zone name, resolved server-side in the route handler, never
   // client-supplied. Exact match, case-insensitive, since this is a security
   // boundary (serviceRequest.routes.js's resolveAsmZone), not a search box.
-  if (zone) query.zone = new RegExp(`^${zone.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+  const zoneRx = (z) => new RegExp(`^${z.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+  // An area manager's area can be several cities (base + zones).
+  if (zone) query.zone = Array.isArray(zone) ? { $in: zone.map(zoneRx) } : zoneRx(zone);
 
   const { skip, limit: lim, page: pg, sort: sortObj } = parsePagination({ page, limit, sort });
   const [items, total] = await Promise.all([
@@ -267,6 +270,10 @@ export async function assignmentCheck(id) {
     ? null
     : booking?.searchExpiresAt || (serviceRequest.createdAt ? new Date(new Date(serviceRequest.createdAt).getTime() + SEARCH_WINDOW_MS) : null);
 
+  // Brand jobs go only to partners NCC assigned to that brand and category.
+  const brandOnly = Boolean(serviceRequest.warrantyClaim && serviceRequest.brand) && await brandHasPartners(serviceRequest.brand);
+  const [brandName, categoryId] = brandOnly ? await Promise.all([Brand.findById(serviceRequest.brand).select('name').lean().then(b => b?.name || 'this brand'), categoryIdFor(serviceRequest.category)]) : [];
+
   const providers = await ServiceProvider.find({ status: { $in: ['Active', 'Pending', 'Inactive', 'Suspended'] } }).populate('city').lean();
   const partners = await Promise.all(providers.map(async (provider) => {
     const reasons = [];
@@ -277,7 +284,11 @@ export async function assignmentCheck(id) {
         reasons.push(code === 'CATEGORY_NOT_APPROVED' ? `Not approved for ${serviceRequest.category}` : ELIGIBILITY_TEXT[code] || code);
       }
     }
-    if (city && !inWarrantyServiceArea(provider, area)) reasons.push(`Does not serve ${city}`);
+    if (brandOnly && !worksForBrand(provider, serviceRequest.brand, categoryId)) reasons.push(`Not assigned to ${brandName} for ${serviceRequest.category}`);
+    if (city && !inWarrantyServiceArea(provider, area)) {
+      const km = inWarrantyServiceArea(provider, { city, state: area.state, pincode: provider.servicePincodes?.[0] || area.pincode }) ? calculateDistanceKm(area.latitude, area.longitude, provider.location?.latitude, provider.location?.longitude) : null;
+      reasons.push(km != null && !provider.servicePincodes?.length ? `${km} km away (their limit is ${provider.serviceRadiusKm || DEFAULT_SERVICE_RADIUS_KM} km)` : `Does not serve ${city}`);
+    }
     if ((serviceRequest.declinedBy || []).some((d) => String(d) === String(provider._id))) reasons.push('Already declined this request');
     return {
       id: String(provider._id),

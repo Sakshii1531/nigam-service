@@ -33,6 +33,7 @@ import ServiceProviderBottomNav from "../../components/ServiceProviderBottomNav"
 import { useServiceProviderSummary } from "../../hooks/useServiceProviderSummary";
 import { InlineValue } from '../../components/common/Skeleton';
 import PartnerBanners from '../../components/service-provider/PartnerBanners';
+import { PoliceReminder } from '../../components/service-provider/PoliceVerification';
 
 const Dashboard = () => {
   const navigate = useNavigate();
@@ -940,6 +941,7 @@ const Dashboard = () => {
               ))}
             </div>
 
+            <PoliceReminder />
             <PartnerBanners />
 
             {/* Earnings strip */}

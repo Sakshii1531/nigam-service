@@ -7,6 +7,8 @@ import { ProductType } from '../catalog/productType.model.js';
 import { ServiceProvider } from '../service-provider/serviceProvider.model.js';
 import { WarrantyPolicy } from '../brand-crm/warrantyPolicy.model.js';
 import { BrandRate } from '../brand-crm/brandRate.model.js';
+import { workingCategories } from '../provider-onboarding/eligibility.service.js';
+import { notifyJourney } from '../provider-onboarding/onboarding.service.js';
 import { logAudit } from '../shared/auditLog.js';
 import { escapeRegex } from '../shared/brandWarranty.js';
 import { ApiError } from '../../middleware/errorHandler.js';
@@ -321,12 +323,19 @@ export async function listCoverageOptions() {
 
 async function eligibilityView(providerId) {
   const sp = await ServiceProvider.findById(providerId)
-    .select('name phone specs tier serviceCityName authorizedBrands servicePincodes serviceRadiusKm location status availability')
+    .select('name phone specs tier serviceCityName onboardingPolicyVersion approvedCategoryIds authorizedBrands brandCategories servicePincodes serviceRadiusKm location status availability')
     .populate('authorizedBrands', 'name')
     .lean();
   if (!sp) throw new ApiError(404, 'Service partner not found');
+  const { categories } = await workingCategories(sp);
   return {
     id: String(sp._id),
+    categories: categories.map((c) => ({ id: c.id, name: c.name })),
+    // What each brand covers, out of the categories the partner works in now.
+    brands: (sp.authorizedBrands || []).map((b) => {
+      const entry = (sp.brandCategories || []).find((e) => String(e.brand) === String(b._id));
+      return { id: String(b._id), name: b.name, categories: categories.filter((c) => !entry || entry.categories.some((x) => String(x) === c.id)).map((c) => ({ id: c.id, name: c.name })) };
+    }),
     name: sp.name,
     status: sp.status,
     availability: sp.availability,
@@ -346,12 +355,19 @@ export async function updatePartnerEligibility(providerId, data, actorId) {
   const sp = await ServiceProvider.findById(providerId);
   if (!sp) throw new ApiError(404, 'Service partner not found');
 
-  if (data.authorizedBrands) {
-    const unique = [...new Set(data.authorizedBrands.map(String))];
+  const before = (await eligibilityView(providerId)).brands;
+  if (data.brands || data.authorizedBrands) {
+    const unique = [...new Set((data.brands ? data.brands.map((b) => b.brand) : data.authorizedBrands).map(String))];
+    if (data.brands) {
+      if (unique.length !== data.brands.length) throw new ApiError(400, 'A brand is listed twice');
+      const own = (await workingCategories(sp)).categories.map((c) => c.id);
+      if (data.brands.some((b) => b.categories.some((c) => !own.includes(String(c))))) throw new ApiError(400, 'A brand can cover only the categories this partner works in. Add the category to the partner first.');
+    }
     if ((await Brand.countDocuments({ _id: { $in: unique } })) !== unique.length) {
       throw new ApiError(400, 'One or more brands do not exist');
     }
     sp.authorizedBrands = unique;
+    sp.brandCategories = (data.brands || []).map((b) => ({ brand: b.brand, categories: [...new Set(b.categories.map(String))] }));
   }
   if (data.servicePincodes) sp.servicePincodes = [...new Set(data.servicePincodes)];
   if (data.serviceRadiusKm !== undefined) sp.serviceRadiusKm = data.serviceRadiusKm;
@@ -362,5 +378,10 @@ export async function updatePartnerEligibility(providerId, data, actorId) {
     type: 'Warranty',
     action: `Partner warranty: updated eligibility for ${sp.name} (${Object.keys(data).join(', ')})`,
   });
-  return eligibilityView(sp._id);
+  const view = await eligibilityView(sp._id);
+  const lines = (list) => list.map((b) => `${b.name} (${b.categories.map((c) => c.name).join(', ')})`).sort().join('; ');
+  if (sp.status === 'Active' && lines(before) !== lines(view.brands)) {
+    await notifyJourney(sp, 'Your brand work has changed', view.brands.length ? `You can now get brand jobs for: ${lines(view.brands)}.` : 'You are no longer assigned to any brand. Your other jobs are not affected.', { route: '/service-provider/profile', cta: 'View profile' });
+  }
+  return view;
 }

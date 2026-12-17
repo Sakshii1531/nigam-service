@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import Sidebar from '../../components/super-admin/Sidebar';
 import Topbar from '../../components/super-admin/Topbar';
 import { apiRequest, resolveMediaUrl } from '../../lib/apiClient';
@@ -58,7 +58,10 @@ const Requests = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('All Status');
   const [selectedBrand, setSelectedBrand] = useState('All Brands');
-  const [selectedMode, setSelectedMode] = useState('All Modes');
+  // ?mode=B2B2C opens straight on brand jobs (the area manager's "Brand Jobs" menu).
+  const [modeParams] = useSearchParams();
+  const [selectedMode, setSelectedMode] = useState(['B2B', 'B2C', 'B2B2C'].includes(modeParams.get('mode')) ? modeParams.get('mode') : 'All Modes');
+  React.useEffect(() => { const m = modeParams.get('mode'); setSelectedMode(['B2B', 'B2C', 'B2B2C'].includes(m) ? m : 'All Modes'); }, [modeParams]);
   const [selectedInstantFilter, setSelectedInstantFilter] = useState('All');
   const [selectedSort, setSelectedSort] = useState('Newest First');
   const [successMessage, setSuccessMessage] = useState('');
@@ -859,6 +862,7 @@ const Requests = () => {
               >
                 <option>All Modes</option>
                 <option>B2B</option>
+                <option value="B2B2C">Brand jobs (B2B2C)</option>
                 <option>B2C</option>
               </select>
 

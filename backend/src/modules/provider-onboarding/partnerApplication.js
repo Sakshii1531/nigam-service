@@ -126,7 +126,7 @@ export const licenceExpired = app => {
 };
 
 /** Every mandatory check. Final approval is refused until all are done. */
-export function approvalChecks(app, { certified = false, hasEmail = true } = {}) {
+export function approvalChecks(app, { certified = false, hasEmail = true, kit = { received: false, status: 'Not ordered' } } = {}) {
   const p = app.profile || {}, c = p.consents || {}, docs = app.documents || {};
   const requested = (app.requestedCategories || []).map(String);
   const decided = new Set((app.categoryDecisions || []).map(d => String(d.category)));
@@ -142,8 +142,9 @@ export function approvalChecks(app, { certified = false, hasEmail = true } = {})
     { key: 'address', label: 'Address and address proof', done: app.checks?.address?.status === 'Verified' && docOk(app, 'addressProof'), status: app.checks?.address?.status === 'Verified' ? status('addressProof') : app.checks?.address?.status || 'Pending' },
     { key: 'drivingLicence', label: 'Driving licence', done: dlStatus === 'Not Applicable' || (dlStatus === 'Verified' && !licenceExpired(app)), status: dlStatus === 'Verified' && licenceExpired(app) ? 'Expired' : status('drivingLicence') },
     { key: 'bank', label: 'Bank account', done: docOk(app, 'bankProof'), status: status('bankProof') },
-    { key: 'skills', label: 'Skills and service categories', done: requested.length > 0 && requested.every(id => decided.has(id)) && (app.approvedCategories || []).length > 0, status: !decided.size ? 'Pending' : (app.approvedCategories || []).length ? 'Verified' : 'Rejected' },
     { key: 'agreement', label: 'Agreement and consent', done: Boolean(c.agreement && c.terms && c.privacy && c.declaration), status: c.agreement && c.terms && c.privacy && c.declaration ? 'Accepted' : 'Pending' },
+    { key: 'kit', label: 'Partner kit received', done: kit.received, status: kit.status },
+    { key: 'skills', label: 'Skills and service categories', done: requested.length > 0 && requested.every(id => decided.has(id)) && (app.approvedCategories || []).length > 0, status: !decided.size ? 'Pending' : (app.approvedCategories || []).length ? 'Verified' : 'Rejected' },
     { key: 'certification', label: 'NCC skill certification', done: certified, status: certified ? 'Verified' : 'Pending' },
   ];
 }
@@ -163,6 +164,9 @@ export function ekycStatus(app, provider) {
   if (checks.every(c => c.done)) return 'Verified';
   return DOCUMENT_KEYS.some(k => ['Under Review', 'Verified', 'Rejected', 'Re-upload Required'].includes(app.documents?.[k]?.status)) ? 'Under verification' : 'Submitted';
 }
+
+/** Step 3: the kit can be ordered once NCC has verified the E-KYC, before final approval. */
+export const canOrderKit = (app, provider) => ekycStatus(app, provider) === 'Verified';
 
 /** Aadhaar + PAN together — the "KYC status" column of the export. */
 export function kycStatus(app) {

@@ -82,7 +82,7 @@ const ProfilePage = () => {
     { label: 'Partner Kits & Orders', path: '/service-provider/kits', icon: <Award className="h-5 w-5 text-blue-700" /> },
     {
       label: 'KYC & Verification Status',
-      desc: 'Aadhaar, PAN & background security check',
+      desc: 'Aadhaar, PAN and police verification',
       icon: <ShieldCheck className="h-5 w-5 text-emerald-600" />,
       path: '/service-provider/verification',
       badge: isVerifiedPartner ? 'Verified' : 'In Review',

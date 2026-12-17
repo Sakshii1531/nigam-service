@@ -53,7 +53,7 @@ async function fixture() {
 }
 // Records every verification check; the categories approved are AC and Washing Machine.
 async function passInterview(w, actor = w.asm) { return verifyAll(server, actor.accessToken, w.application.id, { approveCategories: w.categories.slice(0, 2).map(c => String(c._id)) }); }
-async function approve(w) { await passInterview(w); await api('post', `/super-admin/service-partners/${w.application.id}/decision`, w.admin.accessToken, { action: 'approve', reason: 'Final review passed' }).expect(200); }
+async function approve(w) { await api('post', `/super-admin/service-partners/${w.application.id}/decision`, w.admin.accessToken, { action: 'approve', reason: 'Final review passed' }).expect(200); }
 async function kit(w, qualifies = true, stock = 5) { return (await api('post', '/super-admin/provider-kits', w.admin.accessToken, { sku: `KIT-${seq++}`, name: qualifies ? 'Onboarding Kit' : 'Extra Kit', price: 799, shippingCharge: 50, stock, qualifiesForOnboarding: qualifies }).expect(201)).body.data; }
 const shipping = { name: 'New Provider', phone: '9876543210', house: '12 Test Street', city: 'Shipping City', state: 'Maharashtra', pincode: '400001' };
 async function checkout(w, items, key = randomUUID()) { return (await api('post', '/service-provider/kits/orders', w.provider.accessToken, { checkoutKey: key, items, recipient: shipping }).expect(201)).body.data; }
@@ -76,22 +76,45 @@ describe('provider onboarding lifecycle', () => {
     expect(document.contentType).toBe('application/pdf');
     await api('get', `/super-admin/provider-onboarding/${w.application.id}/documents/front`, w.otherAsm.accessToken).expect(404);
   });
-  it('requires two approvals and paid receipt, then accepts only the two approved categories', async () => {
-    const w = await fixture(); await passInterview(w); const app = await ProviderOnboarding.findOne({ serviceProvider: w.application.id });
-    const decide = (actor, body) => api('post', `/super-admin/service-partners/${w.application.id}/decision`, actor.accessToken, body);
-    await decide(w.asm, { revision: app.revision, action: 'approve', reason: 'Not authorized' }).expect(403);
-    await decide(w.admin, { revision: 0, action: 'approve', reason: 'Stale review' }).expect(409);
-    await decide(w.admin, { revision: app.revision, action: 'approve', reason: 'Cannot add CCTV', approvedCategories: [String(w.categories[2]._id)] }).expect(400);
-    await decide(w.admin, { revision: app.revision, action: 'approve', reason: 'Review passed' }).expect(200);
-    expect((await ServiceProvider.findById(w.application.id)).specs).toEqual(['AC', 'Washing Machine']);
-    const k = await kit(w), result = await checkout(w, [{ kit: k.id, quantity: 1 }]); expect(result.order.total).toBe(849);
+  it('goes E-KYC, kit, verification, approval: each step waits for the one before it', async () => {
+    const w = await fixture(); const k = await kit(w);
+    const decide = async (actor, body) => api('post', `/super-admin/service-partners/${w.application.id}/decision`, actor.accessToken, { revision: (await ProviderOnboarding.findOne({ serviceProvider: w.application.id })).revision, ...body });
+    const mine = async () => (await api('get', '/service-provider/application', w.provider.accessToken).expect(200)).body.data;
+    const steps = data => data.progress.filter(p => p.done).map(p => p.key);
+    // Step 3 is closed until NCC has verified the E-KYC.
+    expect((await mine()).canBuyKits).toBe(false);
+    const early = await api('post', '/service-provider/kits/orders', w.provider.accessToken, { checkoutKey: randomUUID(), items: [{ kit: k.id, quantity: 1 }], recipient: shipping }).expect(409);
+    expect(early.body.error.message).toMatch(/verified your E-KYC/);
+    await passInterview(w);
+    expect(await Notification.countDocuments({ recipient: w.provider.user.id, title: 'E-KYC verified: order your partner kit' })).toBe(1);
+    let data = await mine();
+    expect(data).toMatchObject({ canBuyKits: true, certified: true, kit: { paid: false, received: false, status: 'Not ordered' } });
+    expect(steps(data)).toEqual(['registered', 'ekyc']);
+    // Without the kit nobody can recommend or approve.
+    for (const [actor, action] of [[w.asm, 'recommend'], [w.admin, 'approve']]) {
+      const blocked = await decide(actor, { action, reason: 'Everything else is done' }); expect(blocked.status).toBe(409); expect(blocked.body.error.message).toMatch(/Partner kit received/);
+    }
+    const result = await checkout(w, [{ kit: k.id, quantity: 1 }]); expect(result.order.total).toBe(849);
     await pay(w, result); expect((await eligibilityFor(w.application.id)).eligible).toBe(false);
+    expect((await decide(w.admin, { action: 'approve', reason: 'Paid but not received' })).status).toBe(409);
     const code = await ship(w, result.order.id);
     await api('post', `/super-admin/provider-kit-orders/${result.order.id}/fulfil`, w.admin.accessToken, { status: 'Delivered' }).expect(200);
     expect((await eligibilityFor(w.application.id)).eligible).toBe(false);
     await api('post', `/service-provider/kits/orders/${result.order.id}/receipt`, w.provider.accessToken, { code: 'wrong' }).expect(400);
     const received = (await api('post', `/service-provider/kits/orders/${result.order.id}/receipt`, w.provider.accessToken, { code }).expect(200)).body.data;
     expect(JSON.stringify(received)).not.toMatch(/receiptHash|receiptCodeEncrypted/);
+    data = await mine(); expect(data.kit).toMatchObject({ paid: true, received: true, status: 'Received' });
+    expect(steps(data)).toEqual(['registered', 'ekyc', 'kit', 'verification']);
+    expect((await eligibilityFor(w.application.id)).reasons).toContain('FINAL_APPROVAL_REQUIRED');
+    expect((await decide(w.asm, { action: 'approve', reason: 'Not authorized' })).status).toBe(403);
+    expect((await decide(w.admin, { revision: 0, action: 'approve', reason: 'Stale review' })).status).toBe(409);
+    expect((await decide(w.admin, { action: 'approve', reason: 'Cannot add CCTV', approvedCategories: [String(w.categories[2]._id)] })).status).toBe(400);
+    expect((await decide(w.asm, { action: 'recommend', reason: 'Verified in person' })).status).toBe(200);
+    expect((await decide(w.admin, { action: 'approve', reason: 'Review passed' })).status).toBe(200);
+    // Approval is also activation.
+    expect(await ServiceProvider.findById(w.application.id)).toMatchObject({ status: 'Active', jobEligible: true });
+    expect((await ServiceProvider.findById(w.application.id)).specs).toEqual(['AC', 'Washing Machine']);
+    expect(steps(await mine())).toHaveLength(5);
     expect((await eligibilityFor(w.application.id, { category: 'AC' })).eligible).toBe(true);
     expect((await eligibilityFor(w.application.id, { category: 'CCTV' })).eligible).toBe(false);
     await api('patch', '/service-provider/profile/availability', w.provider.accessToken, { availability: 'Available' }).expect(200);
@@ -99,7 +122,7 @@ describe('provider onboarding lifecycle', () => {
     expect((await api('get', '/service-provider/onboarding', w.provider.accessToken).expect(200)).body.data.onboarding.interviewNotes).toBeUndefined();
   });
   it('deduplicates multi-kit checkout, payment and receipt and prevents stock or unpaid-shipment bypasses', async () => {
-    const w = await fixture(); await approve(w); const optional = await kit(w, false, 2), qualifying = await kit(w, true, 1), checkoutKey = randomUUID(), items = [{ kit: optional.id, quantity: 2 }, { kit: qualifying.id, quantity: 1 }];
+    const w = await fixture(); await passInterview(w); const optional = await kit(w, false, 2), qualifying = await kit(w, true, 1), checkoutKey = randomUUID(), items = [{ kit: optional.id, quantity: 2 }, { kit: qualifying.id, quantity: 1 }];
     const result = await checkout(w, items, checkoutKey); expect((await checkout(w, items, checkoutKey)).order.id).toBe(result.order.id);
     expect((await ProviderKit.findById(optional.id)).stock).toBe(0); expect(result.order.total).toBe(2547);
     await api('post', '/service-provider/kits/orders', w.provider.accessToken, { checkoutKey: randomUUID(), items: [{ kit: qualifying.id, quantity: 1 }], recipient: shipping }).expect(409);
@@ -113,21 +136,22 @@ describe('provider onboarding lifecycle', () => {
     expect((await ProviderKitOrder.findById(result.order.id)).events.filter(e => e.action === 'receipt.verified')).toHaveLength(1);
   });
   it('releases expired stock once and does not activate after receiving an optional kit', async () => {
-    const w = await fixture(); await approve(w); const k = await kit(w, false, 2), result = await checkout(w, [{ kit: k.id, quantity: 1 }]);
+    const w = await fixture(); await passInterview(w); const k = await kit(w, false, 2), result = await checkout(w, [{ kit: k.id, quantity: 1 }]);
     await ProviderKitOrder.updateOne({ _id: result.order.id }, { expiresAt: new Date(0) }); await expireKitCheckouts(); await expireKitCheckouts(); expect((await ProviderKit.findById(k.id)).stock).toBe(2);
     const next = await checkout(w, [{ kit: k.id, quantity: 1 }]); await pay(w, next); const code = await ship(w, next.order.id);
     await api('post', `/service-provider/kits/orders/${next.order.id}/receipt`, w.provider.accessToken, { code }).expect(200);
-    expect((await eligibilityFor(w.application.id)).eligible).toBe(false);
+    const blocked = await api('post', `/super-admin/service-partners/${w.application.id}/decision`, w.admin.accessToken, { action: 'approve', reason: 'Only an extra kit' }).expect(409);
+    expect(blocked.body.error.message).toMatch(/Partner kit received/);
   });
   it('settles signed webhooks idempotently and rejects forged webhook signatures', async () => {
-    const w = await fixture(); await approve(w); const k = await kit(w), result = await checkout(w, [{ kit: k.id, quantity: 1 }]); process.env.PROVIDER_KIT_WEBHOOK_SECRET = 'test-kit-webhook';
+    const w = await fixture(); await passInterview(w); const k = await kit(w), result = await checkout(w, [{ kit: k.id, quantity: 1 }]); process.env.PROVIDER_KIT_WEBHOOK_SECRET = 'test-kit-webhook';
     const body = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_webhook', order_id: result.razorpay.orderId, amount: Math.round(result.order.total * 100), currency: 'INR', status: 'captured' } } } }), signature = createHmac('sha256', process.env.PROVIDER_KIT_WEBHOOK_SECRET).update(body).digest('hex');
     await request(server).post('/api/v1/provider-kit-payment-webhook').set('Content-Type', 'application/json').set('x-razorpay-signature', 'bad').send(body).expect(400);
     for (let i = 0; i < 2; i++) await request(server).post('/api/v1/provider-kit-payment-webhook').set('Content-Type', 'application/json').set('x-razorpay-signature', signature).send(body).expect(200);
     expect((await ProviderKitOrder.findById(result.order.id)).paymentStatus).toBe('Paid'); expect((await eligibilityFor(w.application.id)).eligible).toBe(false);
   });
   it('locks incorrect parcel codes, protects ownership and keeps kit products out of the customer store', async () => {
-    const w = await fixture(); await approve(w); const k = await kit(w), result = await checkout(w, [{ kit: k.id, quantity: 1 }]); await pay(w, result); const code = await ship(w, result.order.id);
+    const w = await fixture(); await passInterview(w); const k = await kit(w), result = await checkout(w, [{ kit: k.id, quantity: 1 }]); await pay(w, result); const code = await ship(w, result.order.id);
     const email = `other-provider-${seq++}@test.local`;
     await User.create({ role: 'service_provider', name: 'Other Provider', email, passwordHash: await hashPassword('password123') });
     const otherUser = await User.findOne({ email });
@@ -140,11 +164,13 @@ describe('provider onboarding lifecycle', () => {
     expect(JSON.stringify(products)).not.toContain(k.sku);
     await api('post', `/super-admin/provider-kit-orders/${result.order.id}/receipt-exception`, w.asm.accessToken, { exceptionReason: 'ASM cannot grant delivery exceptions' }).expect(403);
     await api('post', `/super-admin/provider-kit-orders/${result.order.id}/receipt-exception`, w.admin.accessToken, { exceptionReason: 'Carrier proof and provider confirmation checked; code damaged' }).expect(200);
+    await approve(w);
     expect((await eligibilityFor(w.application.id)).eligible).toBe(true);
   });
   it('refunds the only qualifying kit and blocks new work without cancelling existing jobs', async () => {
-    const w = await fixture(); await approve(w); const k = await kit(w), result = await checkout(w, [{ kit: k.id, quantity: 1 }]); await pay(w, result); const code = await ship(w, result.order.id);
+    const w = await fixture(); await passInterview(w); const k = await kit(w), result = await checkout(w, [{ kit: k.id, quantity: 1 }]); await pay(w, result); const code = await ship(w, result.order.id);
     await api('post', `/service-provider/kits/orders/${result.order.id}/receipt`, w.provider.accessToken, { code }).expect(200);
+    await approve(w);
     await api('patch', '/service-provider/profile/availability', w.provider.accessToken, { availability: 'Available' }).expect(200);
     const sr = await ServiceRequest.create({ user: w.provider.user.id, category: 'AC', status: 'Assigned', serviceProvider: w.application.id, zone: w.city.name });
     const accepted = (await api('post', `/service-provider/jobs/accept/${sr.id}`, w.provider.accessToken, {}).expect(200)).body.data;
@@ -154,19 +180,20 @@ describe('provider onboarding lifecycle', () => {
     expect((await api('get', `/service-provider/jobs/${accepted.id}`, w.provider.accessToken).expect(200)).body.data.activeStep).toBe('assigned');
   });
   it('rejects stale stock edits and concurrent overselling', async () => {
-    const w = await fixture(); await approve(w); const k = await kit(w, true, 1);
+    const w = await fixture(); await passInterview(w); const k = await kit(w, true, 1);
     const results = await Promise.all([1, 2].map(() => api('post', '/service-provider/kits/orders', w.provider.accessToken, { checkoutKey: randomUUID(), items: [{ kit: k.id, quantity: 1 }], recipient: shipping })));
     expect(results.map(r => r.status).sort()).toEqual([201, 409]); expect((await ProviderKit.findById(k.id)).stock).toBe(0);
     await api('patch', `/super-admin/provider-kits/${k.id}`, w.admin.accessToken, { sku: k.sku, name: k.name, price: 799, stock: 1, qualifiesForOnboarding: true, expectedStockRevision: k.stockRevision }).expect(409);
   });
   it('reconciles gateway-initiated refunds once and retains eligibility through another qualifying kit', async () => {
-    const w = await fixture(); await approve(w); const k = await kit(w);
+    const w = await fixture(); await passInterview(w); const k = await kit(w);
     const orders = [];
     for (let i = 0; i < 2; i++) {
       const result = await checkout(w, [{ kit: k.id, quantity: 1 }]); const payment = await pay(w, result); const code = await ship(w, result.order.id);
       await api('post', `/service-provider/kits/orders/${result.order.id}/receipt`, w.provider.accessToken, { code }).expect(200);
       orders.push({ result, payment });
     }
+    await approve(w);
     process.env.PROVIDER_KIT_WEBHOOK_SECRET = 'test-kit-webhook';
     for (const [index, { result, payment }] of orders.entries()) {
       const body = JSON.stringify({ event: 'refund.processed', payload: { refund: { entity: { id: `rfnd_external_${index}`, payment_id: payment.paymentId, amount: Math.round(result.order.total * 100), currency: 'INR', status: 'processed' } } } });

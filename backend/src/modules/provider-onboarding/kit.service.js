@@ -11,6 +11,7 @@ import { runInTransaction } from '../../utils/transaction.js';
 import { logAudit } from '../shared/auditLog.js';
 import { getJourney, notifyJourney, scopedProvider } from './onboarding.service.js';
 import { eligibilityFor } from './eligibility.service.js';
+import { canOrderKit } from './partnerApplication.js';
 
 const money = n => Math.round(n * 100) / 100;
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -61,7 +62,7 @@ function checkoutView(order) {
 }
 export async function checkoutKits(providerId, actor, input) {
   const journey = await getJourney(providerId, actor);
-  if (!journey.canBuyKits) throw new ApiError(409, 'Final approval is required before purchasing kits');
+  if (!journey.canBuyKits) throw new ApiError(409, 'Kits can be ordered once NCC has verified your E-KYC');
   const fingerprint = digest(JSON.stringify({ items: input.items, recipient: input.recipient }));
   const existing = await ProviderKitOrder.findOne({ user: actor.id, checkoutKey: input.checkoutKey });
   if (existing) {
@@ -72,10 +73,10 @@ export async function checkoutKits(providerId, actor, input) {
   if (new Set(input.items.map(i => i.kit)).size !== input.items.length) throw new ApiError(400, 'Combine quantities for each kit into one line');
   const order = await runInTransaction(async session => {
     const p = await scopedProvider(providerId, actor, session);
-    // Serializes checkout against final approval changes/suspension.
+    // Serializes checkout against E-KYC changes and suspension.
     await ServiceProvider.updateOne({ _id: p._id }, { $inc: { eligibilityRevision: 1 } }, { session });
     const app = await ProviderOnboarding.findOne({ serviceProvider: p._id }).session(session);
-    if (!(p.legacyExemption?.recordedAt && p.onboardingPolicyVersion === 0) && app?.state !== 'APPROVED') throw new ApiError(409, 'Final approval is required');
+    if (!(p.legacyExemption?.recordedAt && p.onboardingPolicyVersion === 0) && !canOrderKit(app, p)) throw new ApiError(409, 'Kits can be ordered once NCC has verified your E-KYC');
     const items = [];
     for (const item of input.items) {
       const kit = await ProviderKit.findOneAndUpdate({ _id: item.kit, isActive: true, stock: { $gte: item.quantity } }, { $inc: { stock: -item.quantity, stockRevision: 1 } }, { new: true, session });
@@ -143,7 +144,7 @@ export async function settleKitPayment(id, paymentId) {
     await logAudit({ action: 'provider_kit.payment_settled', type: 'Finance', entityType: 'ProviderKitOrder', entityId: order._id, meta: { paymentId, state: order.paymentStatus } }, { session });
   }, { required: true });
   const provider = await ServiceProvider.findById(order.serviceProvider);
-  if (changed) await notifyJourney(provider, 'Kit payment received', `${order.humanId}: ${order.paymentStatus === 'Paid' ? 'Your kit is ready for processing. Jobs unlock after verified receipt.' : 'Your payment needs fulfilment review. Contact support.'}`, { managers: true });
+  if (changed) await notifyJourney(provider, 'Kit payment received', `${order.humanId}: ${order.paymentStatus === 'Paid' ? 'The kit is being prepared. Confirm delivery with the code inside the parcel to continue.' : 'Your payment needs fulfilment review. Contact support.'}`, { managers: true });
   return orderView(order);
 }
 export async function verifyKitPayment(id, actor, input) {
@@ -215,7 +216,7 @@ export async function verifyKitReceipt(id, actor, input) {
     current.events.push({ action: 'receipt.verified', actor: actor.id, message: exception ? `Admin verification exception: ${exception}` : 'Provider verified the code packed inside the parcel' });
     await current.save({ session });
     if (current.items.some(i => i.qualifiesForOnboarding)) {
-      await ProviderOnboarding.updateOne({ serviceProvider: current.serviceProvider, state: 'APPROVED' }, { $set: { qualifyingOrder: current._id, receiptVerifiedAt: current.receiptVerifiedAt }, $inc: { revision: 1 }, $push: { events: { action: 'kit.received', actor: actor.id, actorRole: actor.role, at: new Date(), message: current.humanId } } }, { session });
+      await ProviderOnboarding.updateOne({ serviceProvider: current.serviceProvider }, { $set: { qualifyingOrder: current._id, receiptVerifiedAt: current.receiptVerifiedAt }, $inc: { revision: 1 }, $push: { events: { action: 'kit.received', actor: actor.id, actorRole: actor.role, at: new Date(), message: current.humanId } } }, { session });
       const p = await ServiceProvider.findById(current.serviceProvider).session(session);
       const readiness = await eligibilityFor(p, { session });
       await ServiceProvider.updateOne({ _id: p._id }, { $set: { jobEligible: readiness.eligible }, $inc: { eligibilityRevision: 1 } }, { session });
@@ -224,7 +225,7 @@ export async function verifyKitReceipt(id, actor, input) {
     return current;
   }, { required: true });
   const p = await ServiceProvider.findById(order.serviceProvider), ready = await eligibilityFor(p);
-  await notifyJourney(p, ready.eligible ? 'Ready for jobs — go online' : 'Kit receipt verified', ready.eligible ? 'Your onboarding is complete. Go online to receive jobs in your approved categories.' : 'Your kit was received. Complete the remaining onboarding steps.', { managers: true });
+  await notifyJourney(p, ready.eligible ? 'Ready for jobs — go online' : 'Kit receipt verified', ready.eligible ? 'Your onboarding is complete. Go online to receive jobs in your approved categories.' : `${order.humanId}: the kit is received. Next: skill verification and final approval by NCC.`, { managers: true });
   return orderView(order);
 }
 export async function reportKitIssue(id, actor, reason) {

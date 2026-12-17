@@ -110,12 +110,12 @@ export async function cancelOwnRequest(serviceProviderId, requestId) {
  */
 function zoneFilter(scopedCity) {
   if (!scopedCity) return {};
-  const byName = new RegExp(`^${escapeRegex(scopedCity.name || '')}$`, 'i');
+  const byName = scopedCity.names.map((n) => new RegExp(`^${escapeRegex(n || '')}$`, 'i'));
   return {
     $or: [
-      { 'toCity.city': scopedCity.id },
-      { 'fromCity.city': scopedCity.id },
-      { 'fromCity.city': null, 'fromCity.name': byName },
+      { 'toCity.city': { $in: scopedCity.ids } },
+      { 'fromCity.city': { $in: scopedCity.ids } },
+      { 'fromCity.city': null, 'fromCity.name': { $in: byName } },
     ],
   };
 }

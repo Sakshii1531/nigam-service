@@ -23,8 +23,11 @@ import {
 // separate copy since this page never needs the create/edit checkbox wiring,
 // just the display label for whatever keys the ASM already holds.
 const PERMISSION_LABELS = {
-  'techs:view': 'View Service Providers',
-  'techs:manage': 'Manage Service Providers',
+  'techs:view': 'Service partners: view',
+  'techs:manage': 'Service partners: manage',
+  'bookings:view': 'Bookings and brand jobs: view',
+  'bookings:assign': 'Bookings and brand jobs: assign',
+  'tracking:view': 'Live tracking: view',
 };
 
 const LOG_TYPE_STYLES = {
@@ -198,7 +201,8 @@ const ASMDetail = () => {
                   </div>
                 </div>
                 <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center gap-6 text-xs text-slate-600 font-medium">
-                  <span>Zone: <strong className="text-slate-900">{asm.city?.name || 'Unassigned'}</strong></span>
+                  <span>Base city: <strong className="text-slate-900">{asm.city?.name || 'Unassigned'}</strong></span>
+                  <span>Zones: <strong className="text-slate-900">{asm.zones?.length ? asm.zones.map((z) => z.name).join(', ') : 'None'}</strong></span>
                   <span>Rating: <strong className="text-slate-900">{asm.rating ?? 0} / 5.0</strong></span>
                   <span>Service Providers: <strong className="text-slate-900">{asm.serviceProviderCount ?? 0}</strong></span>
                 </div>
@@ -249,7 +253,7 @@ const ASMDetail = () => {
                   >
                     <div>
                       <h3 className="text-sm font-bold text-[#1E293B]">Service Providers</h3>
-                      <p className="text-xs text-slate-400 mt-1">In {asm.city?.name || 'this zone'} — view filtered list</p>
+                      <p className="text-xs text-slate-400 mt-1">In {[asm.city?.name, ...(asm.zones || []).map((z) => z.name)].filter(Boolean).join(', ') || 'this area'}: view filtered list</p>
                     </div>
                     <div className="text-right flex items-center gap-2">
                       <span className="text-2xl font-black text-[#0D47A1]">{asm.serviceProviderCount ?? 0}</span>

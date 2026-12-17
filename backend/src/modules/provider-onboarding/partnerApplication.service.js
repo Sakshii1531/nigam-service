@@ -21,7 +21,7 @@ import { generateHumanId } from '../shared/idGenerator.js';
 import { ID_PREFIXES, ROLES } from '../../config/constants.js';
 import { env } from '../../config/env.js';
 import { storePrivateKyc, removePrivateKyc, privateKycLink } from './kycStorage.js';
-import { eligibilityFor, resolveRequestedCategories } from './eligibility.service.js';
+import { eligibilityFor, onboardingKit, resolveRequestedCategories, workingCategories } from './eligibility.service.js';
 import { notifyJourney, scopedProvider } from './onboarding.service.js';
 import { sendSms } from '../notifications/providers/sms.provider.js';
 import { emit as emitNotification } from '../notifications/notification.service.js';
@@ -31,8 +31,11 @@ import { SkillAssessment } from '../service-provider/skillAssessment.model.js';
 import {
   DOCUMENTS, VERIFICATION_SOURCES, AADHAAR_METHODS, STATE_LABELS, REVIEW_STATES, EDITABLE_STATES, REJECTED_STATES,
   partnerStatusOf, nameMatch, dobMatch, ageOn, missingForSubmit, approvalChecks, licenceRequired, licenceExpired,
-  kycStatus, skillStatus, encryptAccount, decryptAccount, accountHash, maskAccount, hasCertification, ekycStatus,
+  kycStatus, skillStatus, encryptAccount, decryptAccount, accountHash, maskAccount, hasCertification, ekycStatus, canOrderKit,
 } from './partnerApplication.js';
+import { POLICE_BASE_EXPR, policeMatch, policeView } from './policeVerification.js';
+import { adminPolice } from './policeVerification.service.js';
+import { areaOfUser, asmForCity, asmsByCity, partnerInArea, cityIdsOf } from '../super-admin/asmArea.js';
 
 const ROLE = ROLES.SERVICE_PROVIDER;
 const PURPOSE = 'partner_contact';
@@ -184,7 +187,7 @@ export async function waitForCity(providerId, actor, { currentAddress }) {
     app.events.push({ action: 'city.waitlist', at: new Date(), actor: actor.id, actorRole: actor.role, message: `Asked for NCC in ${currentAddress.city}, ${currentAddress.state}` });
     await app.save({ session });
   });
-  await recordInterest({ kind: 'partner', user: provider.user, serviceProvider: provider._id, name: /^New partner d{4}$/.test(provider.name) ? '' : provider.name, phone: provider.phone, address: currentAddress });
+  await recordInterest({ kind: 'partner', user: provider.user, serviceProvider: provider._id, name: /^New partner \d{4}$/.test(provider.name) ? '' : provider.name, phone: provider.phone, address: currentAddress });
   return getOwnApplication(providerId);
 }
 
@@ -371,9 +374,19 @@ export async function submitApplication(providerId, actor) {
     await provider.save({ session });
   }, { required: true });
   const provider = await ServiceProvider.findById(providerId);
-  const asm = provider.city ? await ASM.findOne({ city: provider.city }).select('name') : null;
+  const asm = await asmForCity(provider.city);
   await notifyJourney(provider, resubmitted ? 'Corrections submitted' : 'New partner application', `${provider.name} ${resubmitted ? 'submitted corrections' : 'applied'} in ${provider.serviceCityName}. ${asm ? `Assigned to ${asm.name}.` : 'No area manager for this city, so it is in the Super Admin queue.'}`, { managers: true });
   return getOwnApplication(providerId);
+}
+
+/** Every mandatory check with what lives outside the application: certificate, email and kit. */
+async function checksFor(app, provider, session = null) {
+  return approvalChecks(app, { certified: hasCertification(provider), hasEmail: Boolean(provider.email), kit: await onboardingKit(provider._id, session) });
+}
+/** Tells the partner the moment their E-KYC is complete: the kit is the next step. */
+async function announceKitStep(provider) {
+  if ((await onboardingKit(provider._id)).paid) return;
+  await notifyJourney(provider, 'E-KYC verified: order your partner kit', 'NCC has verified your E-KYC. Order your partner kit (tools and ID card) to continue your onboarding.');
 }
 
 function docView(key, doc = {}, app, { admin = false } = {}) {
@@ -415,28 +428,29 @@ export async function getOwnApplication(providerId) {
     missing: editable ? missingForSubmit(app, provider) : [],
     editable,
     eligibility,
-    canBuyKits: eligibility.legacy || app.state === 'APPROVED',
+    canBuyKits: eligibility.legacy || canOrderKit(app, provider),
     ekyc: { status: ekycStatus(app, provider), assignedName: app.ekyc?.assignedName || null },
-    progress: await progressOf(provider, app, eligibility),
+    ...await journeyOf(provider, app, eligibility),
   };
 }
 
-/** Registered → E-KYC → Skill assessment → Certification → Final approval → Kit order → Active. */
-async function progressOf(provider, app, eligibility) {
-  const [passed, kitPaid] = await Promise.all([
+/** The five steps: Registration → E-KYC → Partner kit → Verification → Approval & activation. */
+async function journeyOf(provider, app, eligibility) {
+  const [testPassed, kit, checks] = await Promise.all([
     SkillAssessment.exists({ provider: provider._id, status: { $in: ['Pending Approval', 'Approved'] } }),
-    ProviderKitOrder.exists({ serviceProvider: provider._id, paymentStatus: 'Paid', 'items.qualifiesForOnboarding': true }),
+    onboardingKit(provider._id), checksFor(app, provider),
   ]);
   const ekyc = ekycStatus(app, provider);
-  return [
-    { key: 'registered', label: 'Registered', done: true },
-    { key: 'ekyc', label: 'E-KYC', done: ekyc === 'Verified', status: ekyc },
-    { key: 'assessment', label: 'Skill assessment', done: Boolean(passed) },
-    { key: 'certification', label: 'Certification', done: hasCertification(provider) },
-    { key: 'approval', label: 'Final approval', done: app.state === 'APPROVED' },
-    { key: 'kit', label: 'Kit order', done: Boolean(kitPaid) || eligibility.eligible },
-    { key: 'active', label: 'Active', done: eligibility.eligible },
-  ];
+  return {
+    kit, testPassed: Boolean(testPassed), certified: hasCertification(provider),
+    progress: [
+      { key: 'registered', label: 'Registration', done: true },
+      { key: 'ekyc', label: 'E-KYC', done: ekyc === 'Verified', status: ekyc },
+      { key: 'kit', label: 'Partner kit', done: kit.received, status: kit.status },
+      { key: 'verification', label: 'Verification', done: app.state === 'APPROVED' || checks.every(c => c.done) },
+      { key: 'active', label: 'Approval & activation', done: eligibility.eligible },
+    ],
+  };
 }
 
 export async function ownDocumentLink(providerId, key, side) {
@@ -455,7 +469,7 @@ async function scopedRecords(id, actor, session = null) {
 }
 async function assignedAsm(provider) {
   if (!provider.city) return null;
-  const asm = await ASM.findOne({ city: provider.city }).select('name user phone email');
+  const asm = await asmForCity(provider.city);
   return asm ? { id: asm.id, name: asm.name, phone: asm.phone, email: asm.email } : null;
 }
 async function duplicatesFor(app) {
@@ -476,31 +490,34 @@ export async function adminProfile(id, actor) {
     ProviderKitOrder.find({ serviceProvider: provider._id }).sort({ createdAt: -1 }).lean(),
   ]);
   const partnerStatus = partnerStatusOf(provider, app);
+  const decided = app ? await categoryNames((app.categoryDecisions || []).map(d => String(d.category))) : [];
   const account = {
     id: provider.id, humanId: provider.humanId, partnerId: partnerStatus === 'Active' || partnerStatus === 'Inactive' ? provider.humanId : null,
     name: provider.name, phone: provider.phone, email: provider.email, city: provider.city?.name || provider.serviceCityName, cityId: idOf(provider.city) || null, state: provider.serviceStateName,
     status: provider.status, availability: provider.availability, partnerStatus, userStatus: user?.status, createdAt: provider.createdAt, joinedAt: provider.joinedAt,
     rating: provider.rating, trustScore: provider.trustScore, activeJobs: provider.activeJobsCount, completedJobs: provider.completedJobsCount,
     cashInHand: Math.max(0, Math.round(((provider.cashCollected || 0) - (provider.cashRemitted || 0)) * 100) / 100),
-    specs: provider.specs, legacyExemption: provider.legacyExemption,
+    specs: provider.specs, ...await workingCategories(provider).then(w => ({ categories: w.categories, otherSkills: w.other })), legacyExemption: provider.legacyExemption,
     certifications: (provider.certifications || []).map(c => ({ name: c.name, issuer: c.issuer, date: c.date, status: c.status, certificateId: c.certificateId })),
     legacyVerification: { aadhar: provider.verification?.aadharStatus, pan: provider.verification?.panStatus, background: provider.verification?.backgroundCheckStatus },
   };
-  if (!app) return { account, application: null, asm, eligibility, kitOrders, checks: [], duplicates: [], missing: [] };
+  // Onboarding executives help with E-KYC only.
+  const police = actor.role === 'onboarding_executive' ? null : await adminPolice(provider);
+  if (!app) return { account, police, application: null, asm, eligibility, kitOrders, checks: [], duplicates: [], missing: [] };
   return {
-    account, asm, eligibility,
+    account, police, asm, eligibility,
     kitOrders: kitOrders.map(o => ({ id: String(o._id), humanId: o.humanId, status: o.status, paymentStatus: o.paymentStatus, total: o.total, items: o.items, receiptVerifiedAt: o.receiptVerifiedAt, createdAt: o.createdAt })),
     application: {
       id: app.id, applicationId: app.applicationId, state: app.state, stateLabel: STATE_LABELS[app.state], revision: app.revision, step: app.step, submittedAt: app.submittedAt, createdAt: app.createdAt,
       decisionReason: app.decisionReason, interviewAt: app.interviewAt, interviewNotes: app.interviewNotes, finalAt: app.finalAt, recommendedAt: app.recommendedAt, rejectedAt: app.rejectedAt,
       requestedCategories: await categoryNames(app.requestedCategories), approvedCategories: await categoryNames(app.approvedCategories),
-      categoryDecisions: (app.categoryDecisions || []).map(d => ({ category: String(d.category), approved: d.approved, reason: d.reason })), skillsReviewedAt: app.skillsReviewedAt,
+      categoryDecisions: (app.categoryDecisions || []).map(d => ({ category: String(d.category), name: decided.find(c => c.id === String(d.category))?.name || 'Removed category', approved: d.approved, reason: d.reason, added: !app.requestedCategories.some(r => String(r) === String(d.category)) })), skillsReviewedAt: app.skillsReviewedAt,
       profile: profileView(app), panNumber: app.panNumber, licenceNumber: app.licenceNumber,
       documents: Object.fromEntries(Object.keys(DOCUMENTS).map(k => [k, docView(k, app.documents?.[k], app, { admin: true })])),
       checks: { personal: app.checks?.personal || { status: 'Pending' }, address: app.checks?.address || { status: 'Pending' } },
       events: app.events || [],
     },
-    checks: approvalChecks(app, { certified: hasCertification(provider), hasEmail: Boolean(provider.email) }),
+    checks: await checksFor(app, provider),
     missing: missingForSubmit(app, provider),
     ekyc: {
       status: ekycStatus(app, provider), requestCount: app.ekyc?.requestCount || 0, lastRequestAt: app.ekyc?.lastRequestAt, requests: app.ekyc?.requests || [],
@@ -533,7 +550,7 @@ export async function reviewDocument(id, actor, key, input) {
     if (!app) throw new ApiError(404, 'Application not found');
     if (!OPEN_FOR_REVIEW.includes(app.state)) throw new ApiError(409, app.state === 'DRAFT' ? 'The applicant has not submitted this application yet' : 'This application is closed');
     assertRevision(app, input.revision);
-    const doc = app.documents[key], before = doc.status;
+    const doc = app.documents[key], before = doc.status, ekycBefore = ekycStatus(app, provider);
     const hasFiles = config.sides.every(side => doc.files.some(f => f.side === side));
     const d = input.details || {};
     const details = { ...(doc.details?.toObject ? doc.details.toObject() : doc.details || {}) };
@@ -585,49 +602,96 @@ export async function reviewDocument(id, actor, key, input) {
     await app.save({ session });
     await provider.save({ session });
     await logAudit({ user: actor.id, entityType: 'ProviderOnboarding', entityId: app._id, action: `Partner document ${input.action}: ${config.label} for ${provider.name}`, type: 'User', fromStatus: before, toStatus: status, reason: input.partnerMessage || input.remarks, meta: { document: key, source: doc.source, authenticity: doc.authenticity, nameMatch: doc.nameMatch, dobMatch: doc.dobMatch } }, { session });
-    return { provider, status, changed: before !== status };
+    return { provider, status, changed: before !== status, ekycDone: ekycBefore !== 'Verified' && ekycStatus(app, provider) === 'Verified' };
   }, { required: true });
   if (result.changed && ['Rejected', 'Re-upload Required'].includes(result.status)) {
     await notifyJourney(result.provider, `Please upload your ${config.label} again`, input.partnerMessage);
   }
+  if (result.ekycDone) await announceKitStep(result.provider);
   return adminProfile(id, actor);
 }
 
 export async function reviewCheck(id, actor, key, input) {
   if (!['personal', 'address'].includes(key)) throw new ApiError(404, 'Unknown check');
   const byName = await officerName(actor);
-  await runInTransaction(async session => {
+  const result = await runInTransaction(async session => {
     const { provider, app } = await scopedRecords(id, actor, session);
     if (!app || !OPEN_FOR_REVIEW.includes(app.state)) throw new ApiError(409, 'This application is not open for verification');
     assertRevision(app, input.revision);
     if (input.action === 'reject' && !(input.note || '').trim()) throw new ApiError(400, 'Explain what is wrong');
-    const before = app.checks[key]?.status;
+    const before = app.checks[key]?.status, ekycBefore = ekycStatus(app, provider);
     app.checks[key] = { status: input.action === 'verify' ? 'Verified' : 'Rejected', note: input.note, by: actor.id, byName, at: new Date() };
     app.events.push({ action: `check.${key}.${input.action}`, actor: actor.id, actorRole: actor.role, actorName: byName, message: `${key === 'personal' ? 'Personal details' : 'Address'} ${input.action === 'verify' ? 'verified' : 'not accepted'}${input.note ? `: ${input.note}` : ''}` });
     app.revision++;
     await app.save({ session });
     await logAudit({ user: actor.id, entityType: 'ProviderOnboarding', entityId: app._id, action: `Partner ${key} details ${input.action === 'verify' ? 'verified' : 'rejected'} for ${provider.name}`, type: 'User', fromStatus: before, toStatus: app.checks[key].status, reason: input.note }, { session });
+    return { provider, ekycDone: ekycBefore !== 'Verified' && ekycStatus(app, provider) === 'Verified' };
   }, { required: true });
+  if (result.ekycDone) await announceKitStep(result.provider);
   return adminProfile(id, actor);
 }
 
+/** NCC decides every category the partner asked for, and may add other listed ones before activation. */
 export async function reviewSkills(id, actor, input) {
   const byName = await officerName(actor);
   await runInTransaction(async session => {
     const { provider, app } = await scopedRecords(id, actor, session);
     if (!app || !OPEN_FOR_REVIEW.includes(app.state) || app.state === 'APPROVED') throw new ApiError(409, 'This application is not open for skill review');
     assertRevision(app, input.revision);
-    const decisions = input.categoryDecisions || [];
     const requested = app.requestedCategories.map(String);
-    if (decisions.length !== requested.length || new Set(decisions.map(d => d.category)).size !== decisions.length || decisions.some(d => !requested.includes(d.category))) throw new ApiError(400, 'Record a decision for every requested category');
+    // A category NCC added and then switched to "Not approved" is simply not added.
+    const decisions = (input.categoryDecisions || []).filter(d => d.approved || requested.includes(d.category));
+    const added = decisions.filter(d => !requested.includes(d.category)).map(d => d.category);
+    if (new Set(decisions.map(d => d.category)).size !== decisions.length || requested.some(c => !decisions.some(d => d.category === c))) throw new ApiError(400, 'Record a decision for every requested category');
     const approved = decisions.filter(d => d.approved).map(d => d.category);
     if (approved.length && await Category.countDocuments({ _id: { $in: approved }, isActive: true }).session(session) !== approved.length) throw new ApiError(400, 'An approved category is no longer active');
     app.categoryDecisions = decisions; app.approvedCategories = approved; app.skillsReviewedAt = new Date(); app.skillsReviewedBy = actor.id;
-    app.events.push({ action: 'skills.reviewed', actor: actor.id, actorRole: actor.role, actorName: byName, message: `Skills reviewed: ${approved.length} of ${requested.length} categories approved` });
+    app.events.push({ action: 'skills.reviewed', actor: actor.id, actorRole: actor.role, actorName: byName, message: `Skills reviewed: ${approved.length - added.length} of ${requested.length} requested categories approved${added.length ? `. Added by NCC: ${(await categoryNames(added)).map(c => c.name).join(', ')}` : ''}` });
     app.revision++;
     await app.save({ session });
     await logAudit({ user: actor.id, entityType: 'ProviderOnboarding', entityId: app._id, action: `Partner skills reviewed for ${provider.name}`, type: 'User', meta: { categoryDecisions: decisions } }, { session });
   }, { required: true });
+  return adminProfile(id, actor);
+}
+
+/**
+ * After activation a Super Admin can add or remove a partner's categories at
+ * any time, from the listed ones only. New offers follow the new list at once;
+ * jobs the partner has already accepted carry on.
+ */
+export async function setCategories(id, actor, { categories, note, revision }) {
+  if (actor.role !== 'super_admin') throw new ApiError(403, 'Only a Super Admin can change the categories of an active partner');
+  const byName = await officerName(actor), ids = [...new Set(categories)];
+  const result = await runInTransaction(async session => {
+    const { provider, app } = await scopedRecords(id, actor, session);
+    if (!['Active', 'Inactive'].includes(partnerStatusOf(provider, app))) throw new ApiError(409, 'This partner is not activated yet. Change their categories in the skill review.');
+    if (app) assertRevision(app, revision);
+    const now = await workingCategories(provider, session), before = now.categories;
+    const found = await Category.find({ _id: { $in: ids } }).session(session);
+    const chosen = ids.map(c => found.find(f => String(f._id) === c));
+    if (chosen.some(c => !c || (!c.isActive && !before.some(b => b.id === String(c._id))))) throw new ApiError(400, 'Choose service categories listed in the current catalogue');
+    const added = chosen.filter(c => !before.some(b => b.id === String(c._id))).map(c => c.name), removed = before.filter(b => !ids.includes(b.id)).map(b => b.name);
+    if (!added.length && !removed.length) throw new ApiError(400, 'Nothing has changed');
+    const change = [added.length && `Added: ${added.join(', ')}`, removed.length && `Removed: ${removed.join(', ')}`].filter(Boolean).join('. ');
+    provider.approvedCategoryIds = ids; provider.specs = [...chosen.map(c => c.key), ...now.other]; provider.eligibilityRevision++;
+    // Brand work in a removed category ends with it, and does not come back by itself.
+    const brandWork = (provider.brandCategories || []).map(e => ({ brand: e.brand, categories: e.categories.filter(c => ids.includes(String(c))) }));
+    const ended = brandWork.filter(e => !e.categories.length).map(e => String(e.brand));
+    provider.brandCategories = brandWork.filter(e => e.categories.length);
+    provider.authorizedBrands = (provider.authorizedBrands || []).filter(b => !ended.includes(String(b)));
+    await provider.save({ session });
+    if (app) {
+      app.approvedCategories = ids; app.revision++;
+      app.events.push({ action: 'categories.changed', actor: actor.id, actorRole: actor.role, actorName: byName, message: `${change}${note ? ` (${note})` : ''}` });
+      await app.save({ session });
+    }
+    provider.jobEligible = (await eligibilityFor(provider, { session })).eligible;
+    await provider.save({ session });
+    await logAudit({ user: actor.id, entityType: 'ServiceProvider', entityId: provider._id, action: `Service categories changed for ${provider.name}. ${change}`, type: 'User', reason: note, meta: { before: before.map(c => c.name), after: chosen.map(c => c.name) } }, { session });
+    return { provider, added, removed, names: chosen.map(c => c.name) };
+  }, { required: true });
+  const { added, removed, names } = result;
+  await notifyJourney(result.provider, added.length && !removed.length ? 'You can now get more jobs' : 'Your service categories have changed', `${added.length ? `NCC added ${added.join(', ')}. ` : ''}${removed.length ? `NCC removed ${removed.join(', ')}. ` : ''}You get jobs in: ${names.join(', ')}.`, { route: '/service-provider/profile', cta: 'View profile' });
   return adminProfile(id, actor);
 }
 
@@ -661,18 +725,18 @@ export async function decideApplication(id, actor, input) {
       app.state = 'CHANGES_REQUESTED';
     } else if (action === 'recommend') {
       if (!['ASM_REVIEW', 'INTERVIEW_SCHEDULED'].includes(app.state)) throw new ApiError(409, 'This application is not pending verification');
-      const open = approvalChecks(app, { certified: hasCertification(provider), hasEmail: Boolean(provider.email) }).filter(c => !c.done);
+      const open = (await checksFor(app, provider, session)).filter(c => !c.done);
       if (open.length) throw new ApiError(409, `Finish these checks first: ${open.map(c => c.label).join(', ')}`, { open });
       app.state = 'SUPER_ADMIN_REVIEW'; app.recommendedBy = actor.id; app.recommendedAt = new Date();
     } else if (action === 'approve') {
       // Only a Super Admin is an authorised approving officer.
       if (actor.role !== 'super_admin') throw new ApiError(403, 'Only a Super Admin can give final approval');
       if (!REVIEW_STATES.includes(app.state)) throw new ApiError(409, 'This application is not waiting for approval');
-      const open = approvalChecks(app, { certified: hasCertification(provider), hasEmail: Boolean(provider.email) }).filter(c => !c.done);
+      const open = (await checksFor(app, provider, session)).filter(c => !c.done);
       if (open.length) throw new ApiError(409, `Final approval is blocked until these checks are complete: ${open.map(c => c.label).join(', ')}`, { open });
       const allowed = app.approvedCategories.map(String);
       const chosen = input.approvedCategories?.length ? input.approvedCategories : allowed;
-      if (new Set(chosen).size !== chosen.length || chosen.some(c => !allowed.includes(c))) throw new ApiError(400, 'Final approval can only confirm or reduce the categories approved in the skill review');
+      if (new Set(chosen).size !== chosen.length || chosen.some(c => !allowed.includes(c))) throw new ApiError(400, 'To add a category, approve it in the skill review first. Final approval can only confirm or reduce those.');
       const categories = await Category.find({ _id: { $in: chosen }, isActive: true }).session(session);
       if (categories.length !== chosen.length) throw new ApiError(400, 'An approved category is no longer active');
       app.approvedCategories = chosen; app.state = 'APPROVED'; app.finalActor = actor.id; app.finalAt = new Date();
@@ -698,11 +762,16 @@ export async function decideApplication(id, actor, input) {
     await app.save({ session });
     provider.jobEligible = false; provider.eligibilityRevision++;
     await provider.save({ session });
+    // The kit is already in hand, so approval is also activation: jobs open now.
+    if (action === 'approve') {
+      provider.jobEligible = (await eligibilityFor(provider, { session })).eligible;
+      await provider.save({ session });
+    }
     await logAudit({ user: actor.id, entityType: 'ProviderOnboarding', entityId: app._id, action: `Partner application ${action.replace('_', ' ')}: ${provider.name} (${app.applicationId || provider.humanId})`, type: 'User', fromStatus: before, toStatus: app.state, reason, meta: { approvedCategories: app.approvedCategories.map(String) } }, { session });
     return { provider, app };
   }, { required: true });
   const titles = { request_correction: 'Please correct your application', recommend: 'Application verified by your area manager', approve: 'Welcome to NCC: your application is approved', reject: 'Your application was not approved' };
-  const message = action === 'approve' ? `Your Partner ID is ${outcome.provider.humanId}. ${reason}` : reason;
+  const message = action === 'approve' ? `Your Partner ID is ${outcome.provider.humanId}. Go online in the app to receive jobs near you. ${reason}` : reason;
   await notifyJourney(outcome.provider, titles[action], message, { managers: action !== 'request_correction' });
   return adminProfile(id, actor);
 }
@@ -719,19 +788,20 @@ const statusExpr = { $switch: { branches: [
 
 async function scopeMatch(actor) {
   if (actor.role !== 'asm') return {};
-  const asm = await ASM.findOne({ user: actor.id }).populate('city', 'name');
-  if (!asm) throw new ApiError(403, 'No area is set up for your account');
-  return { $or: [{ city: asm.city._id }, { city: null, serviceCityName: new RegExp(`^${esc(asm.city.name)}$`, 'i') }] };
+  const area = await areaOfUser(actor.id);
+  if (!area) throw new ApiError(403, 'No area is set up for your account');
+  return partnerInArea(area);
 }
 async function buildPipeline(actor, f = {}) {
   const pre = [await scopeMatch(actor)];
   if (f.city) pre.push(mongoose.isValidObjectId(f.city) ? { city: new mongoose.Types.ObjectId(f.city) } : { serviceCityName: new RegExp(`^${esc(f.city)}$`, 'i') });
   if (f.state) pre.push({ serviceStateName: new RegExp(`^${esc(f.state)}$`, 'i') });
   if (f.asm) {
-    const asm = mongoose.isValidObjectId(f.asm) ? await ASM.findById(f.asm).select('city') : null;
-    pre.push(asm ? { city: asm.city } : { _id: null });
+    const asm = mongoose.isValidObjectId(f.asm) ? await ASM.findById(f.asm).select('city zones') : null;
+    pre.push(asm ? { city: { $in: cityIdsOf(asm).map(id => new mongoose.Types.ObjectId(id)) } } : { _id: null });
   }
   const post = [];
+  if (f.police) post.push({ partnerStatus: 'Active' }, policeMatch(f.police));
   if (STATUS_TABS[f.status]) post.push({ partnerStatus: STATUS_TABS[f.status] });
   if (f.search) {
     const rx = new RegExp(esc(f.search.trim()), 'i');
@@ -746,7 +816,11 @@ async function buildPipeline(actor, f = {}) {
   if (f.pincode) post.push({ $or: [{ 'app.profile.currentAddress.pincode': f.pincode.trim() }, { servicePincodes: f.pincode.trim() }] });
   if (f.category && mongoose.isValidObjectId(f.category)) {
     const cat = await Category.findById(f.category).select('key');
-    post.push({ $or: [{ 'app.requestedCategories': new mongoose.Types.ObjectId(f.category) }, { approvedCategoryIds: new mongoose.Types.ObjectId(f.category) }, ...(cat ? [{ specs: cat.key }] : [])] });
+    post.push({ $or: [{ 'app.requestedCategories': new mongoose.Types.ObjectId(f.category), 'app.state': { $ne: 'APPROVED' } }, { approvedCategoryIds: new mongoose.Types.ObjectId(f.category) }, ...(cat ? [{ specs: cat.key }] : [])] });
+  }
+  if (f.brand && mongoose.isValidObjectId(f.brand)) {
+    const brand = new mongoose.Types.ObjectId(f.brand), category = f.category && mongoose.isValidObjectId(f.category) ? new mongoose.Types.ObjectId(f.category) : null;
+    post.push({ authorizedBrands: brand, ...(category ? { $or: [{ brandCategories: { $elemMatch: { brand, categories: category } } }, { 'brandCategories.brand': { $ne: brand } }] } : {}) });
   }
   if (f.assignee === 'me') post.push({ 'app.ekyc.assignedTo': new mongoose.Types.ObjectId(actor.id) });
   else if (f.assignee === 'none') post.push({ 'app.ekyc.assignedTo': null });
@@ -758,15 +832,13 @@ async function buildPipeline(actor, f = {}) {
     { $match: { $and: pre.filter(q => Object.keys(q).length).concat([{}]) } },
     { $lookup: { from: ProviderOnboarding.collection.name, localField: '_id', foreignField: 'serviceProvider', as: 'app' } },
     { $set: { app: { $arrayElemAt: ['$app', 0] } } },
-    { $set: { partnerStatus: statusExpr, registeredAt: { $ifNull: ['$app.submittedAt', { $ifNull: ['$app.createdAt', '$createdAt'] }] } } },
+    { $set: { partnerStatus: statusExpr, policeBase: POLICE_BASE_EXPR, registeredAt: { $ifNull: ['$app.submittedAt', { $ifNull: ['$app.createdAt', '$createdAt'] }] } } },
     ...(post.length ? [{ $match: { $and: post } }] : []),
   ];
 }
 
 async function rowsFor(docs) {
-  const cityIds = [...new Set(docs.map(d => idOf(d.city)).filter(Boolean))];
-  const asms = cityIds.length ? await ASM.find({ city: { $in: cityIds } }).select('name city').lean() : [];
-  const asmByCity = new Map(asms.map(a => [String(a.city), { id: String(a._id), name: a.name }]));
+  const asmByCity = await asmsByCity(docs.map(d => idOf(d.city)));
   const catIds = [...new Set(docs.flatMap(d => [...(d.app?.requestedCategories || []), ...(d.app?.approvedCategories || []), ...(d.approvedCategoryIds || [])]).map(String))];
   const cats = new Map((await Category.find({ _id: { $in: catIds } }).select('name').lean()).map(c => [String(c._id), c.name]));
   return docs.map(d => {
@@ -789,6 +861,7 @@ async function rowsFor(docs) {
       remarks: app?.decisionReason || '',
       rating: d.rating || 0, completedJobs: d.completedJobsCount || 0,
       ekycStatus: app ? ekycStatus(app, d) : 'Not required', ekycAssignedTo: app?.ekyc?.assignedName || null, ekycRequests: app?.ekyc?.requestCount || 0,
+      police: d.partnerStatus === 'Active' ? policeView(d) : null,
       nextFollowUpAt: app?.ekyc?.nextFollowUpAt || null, needsCall: Boolean(app?.ekyc?.needsCall), certified: hasCertification(d),
     };
   });
@@ -796,7 +869,8 @@ async function rowsFor(docs) {
 
 export async function listPartners(actor, f = {}) {
   const page = Math.max(1, Number(f.page) || 1), limit = Math.min(100, Math.max(1, Number(f.limit) || 20));
-  const sortField = { name: { name: 1 }, oldest: { registeredAt: 1 } }[f.sort] || { registeredAt: -1 };
+  // Police verification lists start with whoever has waited longest.
+  const sortField = { name: { name: 1 }, oldest: { registeredAt: 1 } }[f.sort] || (f.police ? { policeBase: 1 } : { registeredAt: -1 });
   const [result] = await ServiceProvider.aggregate([...await buildPipeline(actor, f), { $facet: { items: [{ $sort: { ...sortField, _id: -1 } }, { $skip: (page - 1) * limit }, { $limit: limit }], total: [{ $count: 'n' }] } }]);
   const total = result.total[0]?.n || 0;
   return { items: await rowsFor(result.items), meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) } };
@@ -808,7 +882,9 @@ export async function partnerSummary(actor) {
   const awaitingApproval = actor.role === 'super_admin' ? await ProviderOnboarding.countDocuments({ state: 'SUPER_ADMIN_REVIEW' }) : 0;
   const [due] = await ServiceProvider.aggregate([...await buildPipeline(actor, { followUp: 'due' }), { $count: 'n' }]);
   const [mine] = actor.role === 'onboarding_executive' ? await ServiceProvider.aggregate([...await buildPipeline(actor, { assignee: 'me', status: 'incomplete' }), { $count: 'n' }]) : [];
-  return { total: counts.reduce((s, c) => s + c.n, 0), active: by.Active || 0, pending: by.Pending || 0, inactive: by.Inactive || 0, rejected: by.Rejected || 0, incomplete: by.Incomplete || 0, awaitingApproval, followUpsDue: due?.n || 0, assignedToMe: mine?.n || 0 };
+  const police = {};
+  if (actor.role !== 'onboarding_executive') await Promise.all(['overdue', 'check', 'soon'].map(async key => { const [row] = await ServiceProvider.aggregate([...await buildPipeline(actor, { police: key }), { $count: 'n' }]); police[key] = row?.n || 0; }));
+  return { police, total: counts.reduce((s, c) => s + c.n, 0), active: by.Active || 0, pending: by.Pending || 0, inactive: by.Inactive || 0, rejected: by.Rejected || 0, incomplete: by.Incomplete || 0, awaitingApproval, followUpsDue: due?.n || 0, assignedToMe: mine?.n || 0 };
 }
 
 export const EXPORT_COLUMNS = [
@@ -818,6 +894,8 @@ export const EXPORT_COLUMNS = [
   ['PAN Verification Status', r => r.panStatus], ['Driving Licence Status', r => r.licenceStatus], ['Skill Verification Status', r => r.skillStatus], ['Bank Verification Status', r => r.bankStatus],
   ['Partner Status', r => (r.partnerStatus === 'Incomplete' ? 'E-KYC pending' : r.partnerStatus)], ['Approval Date', r => fmtDate(r.approvalDate)], ['Remarks', r => r.remarks],
 ];
+// Added only when the export is made from the police verification lists.
+const POLICE_COLUMNS = [['Police Verification', r => r.police?.status || ''], ['Police Verification Due', r => fmtDate(r.police?.dueAt)], ['Last Police Upload', r => fmtDate(r.police?.lastUploadedAt)], ['Reminders Sent', r => String(r.police?.remindersSent || 0)]];
 function endOfToday() { const d = new Date(Date.now() + 5.5 * 36e5); d.setUTCHours(23, 59, 59, 999); return new Date(d.getTime() - 5.5 * 36e5); }
 function fmtDate(v) { return v ? new Date(v).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }).replace(/\//g, '-') : ''; }
 // A cell starting with = + - @ would run as a formula when the file is opened.
@@ -826,24 +904,25 @@ const safeCell = v => (/^[=+\-@\t\r]/.test(String(v)) ? `'${v}` : String(v ?? ''
 export async function exportPartners(actor, f = {}, format = 'xlsx') {
   const docs = await ServiceProvider.aggregate([...await buildPipeline(actor, f), { $sort: { registeredAt: -1, _id: -1 } }, { $limit: 20000 }]);
   const rows = await rowsFor(docs);
+  const columns = f.police ? [...EXPORT_COLUMNS, ...POLICE_COLUMNS] : EXPORT_COLUMNS;
   const stamp = new Date().toISOString().slice(0, 10);
-  const scope = STATUS_TABS[f.status] ? `${STATUS_TABS[f.status].toLowerCase()}-` : '';
+  const scope = f.police ? `police-verification-${f.police}-` : STATUS_TABS[f.status] ? `${STATUS_TABS[f.status].toLowerCase()}-` : '';
   const filename = `ncc-service-partners-${scope}${stamp}.${format}`;
-  const values = rows.map(r => EXPORT_COLUMNS.map(([, get]) => safeCell(get(r))));
+  const values = rows.map(r => columns.map(([, get]) => safeCell(get(r))));
   let buffer, contentType;
   if (format === 'csv') {
     const line = cells => cells.map(c => (/[",\n\r]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(',');
-    buffer = Buffer.from(`﻿${[line(EXPORT_COLUMNS.map(([h]) => h)), ...values.map(line)].join('\r\n')}\r\n`, 'utf8');
+    buffer = Buffer.from(`﻿${[line(columns.map(([h]) => h)), ...values.map(line)].join('\r\n')}\r\n`, 'utf8');
     contentType = 'text/csv; charset=utf-8';
   } else {
     const book = new ExcelJS.Workbook();
     book.creator = 'Nigam Care Company'; book.created = new Date();
     const sheet = book.addWorksheet('Service Partners', { views: [{ state: 'frozen', ySplit: 1 }] });
-    sheet.columns = EXPORT_COLUMNS.map(([header]) => ({ header, key: header, width: Math.max(14, header.length + 4) }));
+    sheet.columns = columns.map(([header]) => ({ header, key: header, width: Math.max(14, header.length + 4) }));
     values.forEach(v => sheet.addRow(v));
     sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
     sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0D47A1' } };
-    sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: EXPORT_COLUMNS.length } };
+    sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } };
     const info = book.addWorksheet('Export details');
     const by = await officerName(actor);
     const filters = Object.entries(f).filter(([k, v]) => v && !['page', 'limit', 'format'].includes(k)).map(([k, v]) => `${k}: ${v}`).join('; ') || 'None';
@@ -924,8 +1003,8 @@ export async function requestEkyc(ids, actor, message) {
 /** Staff who can be given a partner to help: onboarding executives, ASMs and Super Admins. */
 export async function ekycAssignees() {
   const users = await User.find({ role: { $in: ['onboarding_executive', 'asm', 'super_admin'] }, status: 'Active' }).select('name role email').sort({ role: 1, name: 1 }).lean();
-  const asms = await ASM.find({ user: { $in: users.filter(u => u.role === 'asm').map(u => u._id) } }).populate('city', 'name').lean();
-  const area = new Map(asms.map(a => [String(a.user), a.city?.name]));
+  const asms = await ASM.find({ user: { $in: users.filter(u => u.role === 'asm').map(u => u._id) } }).populate('city zones', 'name').lean();
+  const area = new Map(asms.map(a => [String(a.user), [a.city, ...(a.zones || [])].filter(c => c?.name).map(c => c.name).join(', ')]));
   const roleName = { onboarding_executive: 'Onboarding Executive', asm: 'ASM', super_admin: 'Super Admin' };
   return users.map(u => ({ id: String(u._id), name: u.name || u.email, role: u.role, label: `${u.name || u.email} · ${roleName[u.role]}${area.get(String(u._id)) ? ` (${area.get(String(u._id))})` : ''}` }));
 }

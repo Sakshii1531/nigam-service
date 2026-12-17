@@ -10,7 +10,7 @@ import { ApiError } from '../../middleware/errorHandler.js';
  * serviceProvider, and this list is small/short-lived (active jobs only) so
  * the extra round-trip doesn't matter.
  */
-export async function listActiveTracking(cityId) {
+export async function listActiveTracking(cityIds) {
   // Ensure all currently active jobs have a LiveTracking document
   try {
     const activeJobs = await Job.find({
@@ -55,8 +55,8 @@ export async function listActiveTracking(cityId) {
   }
 
   const query = { status: { $nin: ['Completed', 'Cancelled'] } };
-  if (cityId) {
-    const ids = await ServiceProvider.find({ city: cityId }).distinct('_id');
+  if (cityIds) {
+    const ids = await ServiceProvider.find({ city: { $in: cityIds } }).distinct('_id');
     query.serviceProvider = { $in: ids };
   }
   return LiveTracking.find(query)
@@ -75,7 +75,7 @@ export async function listActiveTracking(cityId) {
     });
 }
 
-export async function getTrackingForJob(jobId, cityId) {
+export async function getTrackingForJob(jobId, cityIds) {
   const tracking = await LiveTracking.findOne({ job: jobId })
     .populate({
       path: 'job',
@@ -93,7 +93,7 @@ export async function getTrackingForJob(jobId, cityId) {
   // Same 404-not-403 pattern as adminServiceProvider.service.js's findOr404
   // — an ASM probing a job id outside their zone can't tell "not mine" from
   // "doesn't exist".
-  if (cityId && String(tracking.serviceProvider?.city) !== String(cityId)) {
+  if (cityIds && !cityIds.includes(String(tracking.serviceProvider?.city))) {
     throw new ApiError(404, 'No tracking record for this job');
   }
   return tracking;

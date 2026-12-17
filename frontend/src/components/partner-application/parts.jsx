@@ -52,9 +52,10 @@ const tones = {
   'Not Submitted': 'bg-slate-100 text-slate-500 ring-slate-200', Submitted: 'bg-blue-50 text-blue-800 ring-blue-100', 'Under Review': 'bg-violet-50 text-violet-700 ring-violet-100',
   Verified: 'bg-emerald-50 text-emerald-700 ring-emerald-100', Rejected: 'bg-red-50 text-red-700 ring-red-100', 'Re-upload Required': 'bg-amber-50 text-amber-800 ring-amber-100', 'Not Applicable': 'bg-slate-100 text-slate-500 ring-slate-200',
   Pending: 'bg-amber-50 text-amber-800 ring-amber-100', Expired: 'bg-red-50 text-red-700 ring-red-100', Accepted: 'bg-emerald-50 text-emerald-700 ring-emerald-100',
+  Received: 'bg-emerald-50 text-emerald-700 ring-emerald-100', 'Not ordered': 'bg-slate-100 text-slate-500 ring-slate-200',
 };
 export function DocStatus({ status }) {
-  const Icon = status === 'Verified' || status === 'Accepted' ? CheckCircle2 : ['Rejected', 'Re-upload Required', 'Expired'].includes(status) ? AlertTriangle : Clock3;
+  const Icon = ['Verified', 'Accepted', 'Received'].includes(status) ? CheckCircle2 : ['Rejected', 'Re-upload Required', 'Expired'].includes(status) ? AlertTriangle : Clock3;
   return <span className={`inline-flex w-fit shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ${tones[status] || tones.Submitted}`}><Icon size={12} />{status}</span>;
 }
 
@@ -232,9 +233,8 @@ export function DocTiles({ doc, onUpload, base, labels = {} }) {
 
 /** What happens after E-KYC is submitted, in the order NCC actually runs it. */
 export const NEXT_STEPS = [
-  ['verification', 'Document verification', 'by NCC'],
-  ['assessment', 'Skill assessment & interview', 'in NCC Academy'],
-  ['approval', 'Final approval', 'by NCC'],
-  ['kit', 'Toolkit purchase & onboarding', 'NCC partner kit'],
-  ['active', 'Partner activation & job access', 'start receiving jobs'],
+  ['ekyc', 'E-KYC check', 'NCC checks your documents'],
+  ['kit', 'Partner kit', 'order your tools and ID card, then confirm delivery'],
+  ['verification', 'Verification', 'skill test, NCC certificate and final checks'],
+  ['active', 'Final approval & activation', 'jobs near you start coming'],
 ];

@@ -2,9 +2,10 @@ import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
 import { requireAuth, requireRole, requireAsmPermission } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
+import { ApiError } from '../../middleware/errorHandler.js';
 import { ROLES } from '../../config/constants.js';
 import * as adminServiceProviderService from './adminServiceProvider.service.js';
-import { getAsmByUserId } from './asm.service.js';
+import { areaOfUser } from './asmArea.js';
 import * as cityChangeService from '../service-provider/cityChange.service.js';
 import {
   changeServiceProviderCitySchema,
@@ -24,25 +25,21 @@ adminServiceProviderRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES
 /**
  * An ASM's calls get pinned to their own zone; a super-admin's don't. Resolves
  * once per request rather than in the service layer so a bad/missing ASM
- * profile 404s here, before any query runs. Returns { id, name } — the name
- * is needed too, not just the id, so the service layer can fall back to
- * matching a provider's free-text serviceCityName when their `city` ref
- * never resolved at registration (see adminServiceProvider.service.js's
- * cityMatch/findOr404).
+ * profile 404s here, before any query runs. Returns { ids, names }: every city
+ * in their area (base city and zones), names too so a provider whose `city`
+ * ref never resolved still matches by their typed city name.
  */
 export async function scopeCityForCaller(req) {
   if (req.user.role !== ROLES.ASM) return undefined;
-  const asm = await getAsmByUserId(req.user.id);
-  // getAsmByUserId returns a toJSON()'d plain object (asm.service.js's
-  // attachPermissions) — populated refs go through the same transform, so
-  // it's city.id here, not city._id.
-  return { id: String(asm.city.id || asm.city._id || asm.city), name: asm.city.name };
+  const area = await areaOfUser(req.user.id);
+  if (!area) throw new ApiError(404, 'ASM profile not found for this account');
+  return { ids: area.ids, names: area.names };
 }
 
 adminServiceProviderRouter.get('/', requireAsmPermission('techs:view'), validate(listServiceProvidersQuerySchema, 'query'), async (req, res, next) => {
   try {
     const scopedCity = await scopeCityForCaller(req);
-    const query = scopedCity ? { ...req.query, city: scopedCity.id } : req.query;
+    const query = scopedCity ? { ...req.query, area: scopedCity } : req.query;
     const { items, meta } = await adminServiceProviderService.listServiceProviders(query);
     ok(res, items, meta);
   } catch (err) {

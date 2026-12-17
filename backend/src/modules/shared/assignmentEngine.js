@@ -8,13 +8,23 @@ import { Category } from '../catalog/category.model.js';
 // store catalogue keys ("AC"). Match exact normalized catalogue labels, never
 // arbitrary substring/generalist matches for warranty jobs.
 const normalizedSkill = value => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
-async function skillLabelsFor(category) {
+async function categoryInfo(category) {
   const escaped = String(category || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const row = await Category.findOne({ $or: [{ key: new RegExp(`^${escaped}$`, 'i') }, { name: new RegExp(`^${escaped}$`, 'i') }] }).select('key name').lean();
   const labels = [category, row?.key, row?.name].filter(Boolean);
   // A legacy skill adds "Repair" to the exact category key/name.
-  return new Set(labels.flatMap(label => [normalizedSkill(label), normalizedSkill(`${label} Repair`)]));
+  return { id: row ? String(row._id) : null, labels: new Set(labels.flatMap(label => [normalizedSkill(label), normalizedSkill(`${label} Repair`)])) };
 }
+
+/** NCC assigned this partner to the brand for this category (no category list = every category they work in). */
+export function worksForBrand(provider, brand, categoryId) {
+  if (!(provider.authorizedBrands || []).some(b => String(b) === String(brand))) return false;
+  const entry = (provider.brandCategories || []).find(e => String(e.brand) === String(brand));
+  return !entry || (Boolean(categoryId) && entry.categories.some(c => String(c) === String(categoryId)));
+}
+/** Once NCC has assigned anyone to a brand, its jobs go only to assigned partners. */
+export const brandHasPartners = async brand => Boolean(await ServiceProvider.exists({ status: 'Active', authorizedBrands: brand }));
+export const categoryIdFor = async category => (await categoryInfo(category)).id;
 
 function clamp0to100(n) {
   return Math.max(0, Math.min(100, n));
@@ -81,6 +91,10 @@ const TIER_BONUS = Object.freeze({ 'Senior SP': 10, SP: 5, TSP: 0 });
 
 /** Default service radius for a partner with a location but no radius of their own. */
 export const DEFAULT_SERVICE_RADIUS_KM = 25;
+/** Brand jobs go out automatically within 20 km (or the partner's own radius), nearest ring first. */
+export const BRAND_JOB_RADIUS_KM = 20;
+const BRAND_JOB_RINGS_KM = [10, 15, 20];
+const ringOf = km => { if (km == null) return BRAND_JOB_RINGS_KM.length + 1; const i = BRAND_JOB_RINGS_KM.findIndex(limit => km <= limit); return i === -1 ? BRAND_JOB_RINGS_KM.length : i; };
 
 function cityMatches(provider, city, state) {
   const targetCity = city.trim().toLowerCase();
@@ -105,7 +119,7 @@ function cityMatches(provider, city, state) {
  *      both locations are known → within that distance;
  *   3. otherwise → the city match every other booking uses.
  */
-export function inWarrantyServiceArea(provider, { pincode, city, state, latitude, longitude }) {
+export function inWarrantyServiceArea(provider, { pincode, city, state, latitude, longitude, defaultRadiusKm = DEFAULT_SERVICE_RADIUS_KM }) {
   // Registered territory is mandatory when specified. GPS and pincodes narrow
   // that territory; neither may authorize a different registered city.
   if (city?.trim() && !cityMatches(provider, city, state)) return false;
@@ -114,7 +128,7 @@ export function inWarrantyServiceArea(provider, { pincode, city, state, latitude
   const lat = provider.location?.latitude ?? provider.latitude;
   const lon = provider.location?.longitude ?? provider.longitude;
   const distance = calculateDistanceKm(latitude, longitude, lat, lon);
-  if (distance != null) return distance <= (provider.serviceRadiusKm || DEFAULT_SERVICE_RADIUS_KM);
+  if (distance != null) return distance <= (provider.serviceRadiusKm || defaultRadiusKm);
 
   return city && city.trim() ? cityMatches(provider, city, state) : true;
 }
@@ -138,7 +152,7 @@ export async function rankServiceProviders({ category, city, state, latitude, lo
   const eligibility = await Promise.all(candidates.map(provider => eligibilityFor(provider, { category })));
   candidates = candidates.filter((_provider, index) => eligibility[index].eligible);
   if (candidates.length === 0) return [];
-  const skillLabels = await skillLabelsFor(category);
+  const { id: categoryId, labels: skillLabels } = await categoryInfo(category);
   const hasSkill = provider => (provider.specs || []).some(spec => skillLabels.has(normalizedSkill(spec)));
 
   let brandRequiresAuthorization = false;
@@ -146,13 +160,14 @@ export async function rankServiceProviders({ category, city, state, latitude, lo
     // A warranty job is never offered to someone who doesn't service the product.
     candidates = candidates.filter(hasSkill);
     if (warranty.brand) {
-      brandRequiresAuthorization = Boolean(await ServiceProvider.exists({ status: 'Active', authorizedBrands: warranty.brand }));
+      brandRequiresAuthorization = await brandHasPartners(warranty.brand);
     }
     if (brandRequiresAuthorization) {
-      candidates = candidates.filter((provider) => (provider.authorizedBrands || []).some((b) => String(b) === String(warranty.brand)));
+      candidates = candidates.filter((provider) => worksForBrand(provider, warranty.brand, categoryId));
     }
     candidates = candidates.filter((provider) =>
-      inWarrantyServiceArea(provider, { pincode: warranty.pincode, city, state, latitude, longitude }),
+      // An operator choosing by hand also sees partners a little further out.
+      inWarrantyServiceArea(provider, { pincode: warranty.pincode, city, state, latitude, longitude, ...(includeUnavailable ? {} : { defaultRadiusKm: BRAND_JOB_RADIUS_KM }) }),
     );
     if (candidates.length === 0) return [];
   } else if (city && city.trim()) {
@@ -207,7 +222,7 @@ export async function rankServiceProviders({ category, city, state, latitude, lo
 
     const result = { proximity, distanceKm, skill, rating, workload, tier, score, availability, urgent };
     if (warranty) {
-      result.authorized = (provider.authorizedBrands || []).some((b) => String(b) === String(warranty.brand));
+      result.authorized = worksForBrand(provider, warranty.brand, categoryId);
       result.brandRequiresAuthorization = brandRequiresAuthorization;
     }
     return result;
@@ -220,6 +235,8 @@ export async function rankServiceProviders({ category, city, state, latitude, lo
       if (!warranty && a.distanceKm != null && b.distanceKm != null && a.distanceKm !== b.distanceKm) {
         return a.distanceKm - b.distanceKm;
       }
+      // Brand jobs: the nearest ring always comes first; rating, workload and level decide inside it.
+      if (warranty && ringOf(a.distanceKm) !== ringOf(b.distanceKm)) return ringOf(a.distanceKm) - ringOf(b.distanceKm);
       return b.score - a.score;
     });
 }

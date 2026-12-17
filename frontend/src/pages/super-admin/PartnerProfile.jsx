@@ -2,7 +2,7 @@
 // document's own check, the approval decision, and (once approved) the
 // partner's account, kit and activity — one page per partner.
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Headphones, AlertTriangle, ArrowLeft, Ban, CalendarClock, Check, CheckCircle2, ClipboardCheck, Eye, FileText, History, LoaderCircle, MapPin, Package, Send, ShieldCheck, Star, Trash2, UserCheck, Wrench, X, XCircle } from 'lucide-react';
 import AdminFrame from '../../components/provider-onboarding/AdminFrame';
 import ChangeServiceCityModal from '../../components/super-admin/ChangeServiceCityModal';
@@ -10,8 +10,11 @@ import { apiRequest, resolveMediaUrl } from '../../lib/apiClient';
 import { useAuth } from '../../context/AuthContext';
 import { inputClass, buttonClass, secondaryButtonClass, StatusBadge, Field, Timeline, label as nice } from '../../components/provider-onboarding/shared';
 import { DocStatus } from '../../components/partner-application/parts';
+import CategoriesCard from '../../components/provider-onboarding/CategoriesCard';
+import BrandWorkForm from '../../components/super-admin/partner-warranty/BrandWorkForm';
+import PoliceCard from '../../components/provider-onboarding/PoliceCard';
 
-const TABS = [['overview', 'Overview & approval'], ['personal', '01 Personal'], ['address', '02 Address'], ['identity', '03 Identity & KYC'], ['licence', '04 Driving licence'], ['professional', '05 Professional'], ['banking', '06 Banking'], ['additional', '07 Additional'], ['kit', 'Kit & activation'], ['account', 'Account & activity']];
+const TABS = [['overview', 'Overview & approval'], ['police', 'Police verification'], ['personal', '01 Personal'], ['address', '02 Address'], ['identity', '03 Identity & KYC'], ['licence', '04 Driving licence'], ['professional', '05 Professional'], ['banking', '06 Banking'], ['additional', '07 Additional'], ['kit', 'Kit & activation'], ['account', 'Account & activity']];
 const REVIEW = ['ASM_REVIEW', 'INTERVIEW_SCHEDULED', 'SUPER_ADMIN_REVIEW'];
 const date = v => (v ? new Date(v).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 const dateTime = v => (v ? new Date(v).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
@@ -118,16 +121,23 @@ function CheckReview({ id, check, keyName, title, revision, canManage, onSaved }
 }
 
 export function SkillsReview({ id, app, canManage, onSaved }) {
-  const [rows, setRows] = useState(app.requestedCategories.map(c => { const d = app.categoryDecisions.find(x => x.category === c.id); return { category: c.id, name: c.name, approved: d?.approved ?? false, reason: d?.reason || '' }; }));
+  const [rows, setRows] = useState([
+    ...app.requestedCategories.map(c => { const d = app.categoryDecisions.find(x => x.category === c.id); return { category: c.id, name: c.name, approved: d?.approved ?? false, reason: d?.reason || '' }; }),
+    ...app.categoryDecisions.filter(d => d.added).map(d => ({ category: d.category, name: d.name, approved: d.approved, reason: d.reason, added: true })),
+  ]);
+  const [listed, setListed] = useState([]);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   async function save() { setBusy(true); setError(''); try { onSaved(await apiRequest(`/super-admin/service-partners/${id}/skills`, { method: 'POST', auth: true, body: { revision: app.revision, categoryDecisions: rows.map(({ category, approved, reason }) => ({ category, approved, reason })) } })); } catch (e) { setError(e.message); } finally { setBusy(false); } }
   const open = canManage && REVIEW.includes(app.state);
+  useEffect(() => { if (open) apiRequest('/catalog/categories').then(list => setListed(Array.isArray(list) ? list : [])).catch(() => {}); }, [open]);
+  const more = listed.filter(c => !rows.some(r => r.category === c.id));
   return <div className="space-y-3">
     {rows.map((r, i) => <div key={r.category} className="grid items-center gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-[10rem_9rem_1fr]">
-      <span className="flex items-center gap-2 text-sm font-semibold"><Wrench size={14} className="text-slate-400" />{r.name}</span>
-      <select className={inputClass} aria-label={`${r.name} decision`} disabled={!open} value={r.approved ? 'yes' : 'no'} onChange={e => setRows(rows.map((x, j) => j === i ? { ...x, approved: e.target.value === 'yes' } : x))}><option value="no">Not approved</option><option value="yes">Approved</option></select>
+      <span className="flex items-center gap-2 text-sm font-semibold"><Wrench size={14} className="shrink-0 text-slate-400" /><span>{r.name}{r.added && <span className="block text-[11px] font-semibold text-[#0D47A1]">Added by NCC</span>}</span></span>
+      {r.added && open ? <button type="button" className={secondaryButtonClass} aria-label={`Remove ${r.name}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}><X size={14} />Remove</button> : <select className={inputClass} aria-label={`${r.name} decision`} disabled={!open} value={r.approved ? 'yes' : 'no'} onChange={e => setRows(rows.map((x, j) => j === i ? { ...x, approved: e.target.value === 'yes' } : x))}><option value="no">Not approved</option><option value="yes">Approved</option></select>}
       <input className={inputClass} aria-label={`${r.name} reason`} disabled={!open} placeholder="Evidence, e.g. practical test passed" value={r.reason} onChange={e => setRows(rows.map((x, j) => j === i ? { ...x, reason: e.target.value } : x))} />
     </div>)}
+    {open && more.length > 0 && <Field title="Add another category for this partner"><select className={`${inputClass} sm:!w-80`} value="" onChange={e => { const c = more.find(x => x.id === e.target.value); if (c) setRows([...rows, { category: c.id, name: c.name, approved: true, reason: 'Added by NCC', added: true }]); }}><option value="">Choose a listed category</option>{more.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
     {app.skillsReviewedAt && <p className="text-xs text-slate-500">Last reviewed {dateTime(app.skillsReviewedAt)}</p>}
     {error && <p role="alert" className="text-xs font-semibold text-red-600">{error}</p>}
     {open && <button type="button" className={buttonClass} disabled={busy} onClick={save}>{busy && <LoaderCircle size={14} className="animate-spin" />}Save skill review</button>}
@@ -138,6 +148,7 @@ export function Decision({ id, data, isSuper, canManage, onSaved }) {
   const app = data.application;
   const [action, setAction] = useState(''), [reason, setReason] = useState(''), [cats, setCats] = useState(app.approvedCategories.map(c => c.id)), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const allDone = data.checks.every(c => c.done);
+  const paidKit = data.kitOrders.find(o => o.paymentStatus === 'Paid');
   if (!canManage) return <p className="text-sm text-slate-500">You have view-only access.</p>;
   if (app.state === 'DRAFT') return <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">The applicant has not submitted yet. Nothing to decide.</p>;
   if (app.state === 'APPROVED') return <p className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">Approved on {date(app.finalAt)}. {data.account.partnerId ? `Partner ID ${data.account.partnerId}.` : ''}</p>;
@@ -145,7 +156,7 @@ export function Decision({ id, data, isSuper, canManage, onSaved }) {
   const options = [
     REVIEW.includes(app.state) && ['request_correction', 'Request correction', 'The applicant can edit and must resubmit.'],
     !isSuper && ['ASM_REVIEW', 'INTERVIEW_SCHEDULED'].includes(app.state) && ['recommend', 'Recommend for final approval', allDone ? 'All checks are complete.' : 'Finish every check first.'],
-    isSuper && REVIEW.includes(app.state) && ['approve', 'Approve application', allDone ? 'Activates the partner and assigns the Partner ID.' : 'Blocked until every check is complete.'],
+    isSuper && REVIEW.includes(app.state) && ['approve', 'Approve application', allDone ? 'Activates the partner, assigns the Partner ID and opens jobs.' : 'Blocked until every check is complete.'],
     ['reject', 'Reject application', 'Ends the application. It stays on record under Rejected Applications.'],
   ].filter(Boolean);
   async function go(e) {
@@ -155,11 +166,21 @@ export function Decision({ id, data, isSuper, canManage, onSaved }) {
   return <form onSubmit={go} className="space-y-3">
     {app.state === 'CHANGES_REQUESTED' && <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">Waiting for the applicant to correct and resubmit.</p>}
     <div className="grid gap-2 sm:grid-cols-2">{options.map(([key, title, hint]) => { const blocked = ['approve', 'recommend'].includes(key) && !allDone; return <label key={key} className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm ${action === key ? 'border-[#0D47A1] bg-blue-50/60' : 'border-slate-200'} ${blocked ? 'cursor-not-allowed opacity-50' : ''}`}><input type="radio" name="decision" disabled={blocked} className="mt-0.5 accent-[#0D47A1]" checked={action === key} onChange={() => setAction(key)} /><span><strong className="block">{title}</strong><span className="text-xs text-slate-500">{hint}</span></span></label>; })}</div>
-    {action === 'approve' && <fieldset className="rounded-xl bg-slate-50 p-3"><legend className="px-1 text-xs font-bold text-slate-600">Confirm the service categories to activate</legend><div className="mt-1 flex flex-wrap gap-2">{app.approvedCategories.map(c => <label key={c.id} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"><input type="checkbox" className="accent-[#0D47A1]" checked={cats.includes(c.id)} onChange={e => setCats(e.target.checked ? [...cats, c.id] : cats.filter(x => x !== c.id))} />{c.name}</label>)}</div></fieldset>}
+    {action === 'approve' && <fieldset className="rounded-xl bg-slate-50 p-3"><legend className="px-1 text-xs font-bold text-slate-600">Confirm the service categories to activate</legend><div className="mt-1 flex flex-wrap gap-2">{app.approvedCategories.map(c => <label key={c.id} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"><input type="checkbox" className="accent-[#0D47A1]" checked={cats.includes(c.id)} onChange={e => setCats(e.target.checked ? [...cats, c.id] : cats.filter(x => x !== c.id))} />{c.name}</label>)}</div><p className="mt-2 px-1 text-xs text-slate-500">To give another category, add it in the skill review first.</p></fieldset>}
+    {action === 'reject' && paidKit && <p className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">This partner has paid ₹{paidKit.total.toLocaleString('en-IN')} for a kit ({paidKit.humanId}). Rejecting does not refund it. Refund it from Kit Payments &amp; Delivery if needed.</p>}
     {action && <Field title={action === 'approve' ? 'Approval note (sent to the partner)' : 'Reason (sent to the applicant and kept in history)'}><textarea className={inputClass} rows={3} required minLength={3} value={reason} onChange={e => setReason(e.target.value)} /></Field>}
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     {action && <button className={action === 'reject' ? `${buttonClass} !bg-red-600 hover:!bg-red-700` : buttonClass} disabled={busy}>{busy ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />}Confirm: {options.find(o => o[0] === action)?.[1]}</button>}
   </form>;
+}
+
+/** Step 3: the partner's kit. Shared by the profile and the one-by-one review. */
+export function KitCard({ data, isSuper }) {
+  return <Card title="Partner kit" icon={Package} description="Ordered after E-KYC is verified. Final approval waits until the partner confirms delivery with the code inside the parcel.">
+    <div className="mb-4 flex flex-wrap gap-2">{data.application && data.application.state !== 'APPROVED' ? <DocStatus status={data.checks.find(c => c.key === 'kit')?.status} /> : data.eligibility.eligible ? <StatusBadge tone="green">Eligible for jobs</StatusBadge> : data.eligibility.reasons.map(r => <StatusBadge key={r} tone="slate">{nice(r)}</StatusBadge>)}</div>
+    {data.kitOrders.length ? <ul className="space-y-3">{data.kitOrders.map(o => <li key={o.id} className="rounded-xl border border-slate-200 p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{o.humanId}</strong><span className="flex gap-1.5"><StatusBadge tone={o.paymentStatus === 'Paid' ? 'green' : 'amber'}>{nice(o.paymentStatus)}</StatusBadge><StatusBadge>{nice(o.status)}</StatusBadge></span></div><p className="mt-1 text-xs text-slate-500">{o.items.map(i => `${i.name} × ${i.quantity}`).join(', ')} · {date(o.createdAt)}{o.receiptVerifiedAt ? ` · delivery confirmed ${date(o.receiptVerifiedAt)}` : ''}</p></li>)}</ul> : <p className="text-sm text-slate-500">{['Verified', 'Not required'].includes(data.ekyc?.status || 'Not required') ? 'No kit ordered yet. The partner can order it from their app.' : 'The partner can order the kit once their E-KYC is verified.'}</p>}
+    {isSuper && <Link to="/super-admin/provider-kit-orders" className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#0D47A1]">Open Kit Payments &amp; Delivery →</Link>}
+  </Card>;
 }
 
 function Interview({ id, app, canManage, onSaved }) {
@@ -174,7 +195,7 @@ function Interview({ id, app, canManage, onSaved }) {
   </div>;
 }
 
-function AccountTab({ data, isSuper, canManage, reload }) {
+function AccountTab({ data, isSuper, canManage, reload, onSaved }) {
   const acc = data.account;
   const navigate = useNavigate();
   const [activity, setActivity] = useState([]), [reviews, setReviews] = useState([]), [city, setCity] = useState(false), [busy, setBusy] = useState(''), [msg, setMsg] = useState('');
@@ -194,10 +215,12 @@ function AccountTab({ data, isSuper, canManage, reload }) {
   return <div className="space-y-5">
     {city && <ChangeServiceCityModal provider={{ id: acc.id, name: acc.name, city: acc.city, cityId: acc.cityId }} onClose={() => setCity(false)} onChanged={async updated => { setCity(false); await reload(); setMsg(`${acc.name} now serves ${updated?.city?.name || updated?.serviceCityName || 'the new city'}.`); }} />}
     <Card title="Account" icon={UserCheck} action={canManage && approved && <div className="flex gap-2">{acc.status === 'Active' ? <button className={`${secondaryButtonClass} !text-red-700`} disabled={Boolean(busy)} onClick={() => status('Inactive')}><Ban size={14} />Suspend</button> : <button className={buttonClass} disabled={Boolean(busy)} onClick={() => status('Active')}><Check size={14} />Reactivate</button>}</div>}>
-      <Info items={[['Account status', acc.status], ['Availability', acc.availability], ['Operating city', <span key="c">{acc.city || '—'}{isSuper && <button className="ml-2 text-xs font-bold text-[#0D47A1]" onClick={() => setCity(true)}>Change</button>}</span>], ['Joined', date(acc.joinedAt)], ['Approved service categories', acc.specs?.join(', ')], ['Login', acc.userStatus]]} />
+      <Info items={[['Account status', acc.status], ['Availability', acc.availability], ['Operating city', <span key="c">{acc.city || '—'}{isSuper && <button className="ml-2 text-xs font-bold text-[#0D47A1]" onClick={() => setCity(true)}>Change</button>}</span>], ['Joined', date(acc.joinedAt)], ['Login', acc.userStatus]]} />
       {!approved && <p className="mt-4 rounded-xl bg-slate-50 p-3 text-xs text-slate-500">Suspend and reactivate become available after approval.</p>}
       {msg && <p role="status" className="mt-4 rounded-xl bg-blue-50 p-3 text-sm text-blue-900">{msg}</p>}
     </Card>
+    {approved && <CategoriesCard id={acc.id} data={data} isSuper={isSuper} onSaved={onSaved} />}
+    {approved && isSuper && <Card title="Brand work (B2B)" icon={ShieldCheck} description="Brand jobs go only to partners assigned to that brand and category, nearest first: within 10 km, then 15, then 20."><BrandWorkForm id={acc.id} refreshKey={(acc.categories || []).map(c => c.id).join()} /></Card>}
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{[['Completed jobs', acc.completedJobs || 0], ['Active jobs', acc.activeJobs || 0], ['Rating', `${acc.rating || 0} / 5`], ['Trust score', `${acc.trustScore || 0}%`]].map(([k, v]) => <div key={k} className="rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-sm"><p className="text-xs text-slate-500">{k}</p><p className="mt-1 text-xl font-extrabold">{v}</p></div>)}</div>
     {isSuper && <div className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${acc.cashInHand > 0 ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-white'}`}><div><p className="text-xs text-slate-500">Customer cash held by this partner</p><p className="mt-1 text-2xl font-bold">₹{(acc.cashInHand || 0).toLocaleString('en-IN')}</p></div>{acc.cashInHand > 0 && <button className={buttonClass} onClick={cash}>Record hand-over</button>}</div>}
     <div className="grid gap-5 xl:grid-cols-2">
@@ -252,13 +275,13 @@ function EkycCard({ id, data, canHelp, onSaved }) {
 }
 
 export default function PartnerProfile() {
-  const { id } = useParams();
+  const { id } = useParams(), [query] = useSearchParams();
   const { user } = useAuth();
   const isSuper = user?.role === 'super_admin';
   const isExec = user?.role === 'onboarding_executive';
   const canManage = !isExec && (isSuper || Boolean(user?.permissions?.includes('techs:manage')));
   const canHelp = isExec || canManage;
-  const [data, setData] = useState(null), [error, setError] = useState(''), [tab, setTab] = useState('overview'), [selfie, setSelfie] = useState('');
+  const [data, setData] = useState(null), [error, setError] = useState(''), [tab, setTab] = useState(() => (TABS.some(([k]) => k === query.get('tab')) ? query.get('tab') : 'overview')), [selfie, setSelfie] = useState('');
   const load = useCallback(async () => { try { setData(await apiRequest(`/super-admin/service-partners/${id}`, { auth: true })); setError(''); } catch (e) { setError(e.message); } }, [id]);
   useEffect(() => { load(); }, [load]);
   const hasSelfie = Boolean(data?.application?.documents?.selfie?.uploaded?.length);
@@ -274,7 +297,7 @@ export default function PartnerProfile() {
   const acc = data.account, app = data.application, p = app?.profile || {};
   const docs = app?.documents || {};
   const docProps = { id, revision: app?.revision, canManage: canManage && Boolean(app) && !['DRAFT', 'ASM_REJECTED', 'SUPER_ADMIN_REJECTED'].includes(app?.state), onSaved: saved, applicant: { name: acc.name, bankHolder: p.bank?.holderName } };
-  const visibleTabs = TABS.filter(([k]) => app || ['overview', 'kit', 'account'].includes(k));
+  const visibleTabs = TABS.filter(([k]) => (app || ['overview', 'kit', 'police', 'account'].includes(k)) && (k !== 'police' || data.police));
 
   return <AdminFrame title="Partner Verification Profile" subtitle={app?.applicationId || acc.humanId}>
     <Link to={isExec ? '/super-admin/service-partners?tab=incomplete&assignee=me' : '/super-admin/service-partners'} className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0D47A1]"><ArrowLeft size={15} />Service Partner Management</Link>
@@ -295,7 +318,7 @@ export default function PartnerProfile() {
       <div className="min-w-0 space-y-5">
         {data.ekyc && <EkycCard key={app.revision} id={id} data={data} canHelp={canHelp} onSaved={saved} />}
         <Card title="Mandatory checks" description="Final approval stays blocked until every check is complete." icon={ShieldCheck} action={<StatusBadge tone={data.checks.every(c => c.done) ? 'green' : 'amber'}>{data.checks.filter(c => c.done).length} of {data.checks.length} done</StatusBadge>}>
-          <ul className="grid gap-2 sm:grid-cols-2">{data.checks.map(c => { const go = { personal: 'personal', mobile: 'personal', email: 'personal', selfie: 'identity', aadhaar: 'identity', pan: 'identity', address: 'address', drivingLicence: 'licence', bank: 'banking', skills: 'professional', certification: 'professional', agreement: 'additional' }[c.key]; return <li key={c.key}><button type="button" onClick={() => setTab(go)} className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-left text-sm hover:border-blue-200"><span className="flex items-center gap-2">{c.done ? <CheckCircle2 size={16} className="text-emerald-600" /> : <XCircle size={16} className="text-slate-300" />}{c.label}</span><DocStatus status={c.status} /></button></li>; })}</ul>
+          <ul className="grid gap-2 sm:grid-cols-2">{data.checks.map(c => { const go = { personal: 'personal', mobile: 'personal', email: 'personal', selfie: 'identity', aadhaar: 'identity', pan: 'identity', address: 'address', drivingLicence: 'licence', bank: 'banking', skills: 'professional', certification: 'professional', agreement: 'additional', kit: 'kit' }[c.key]; return <li key={c.key}><button type="button" onClick={() => setTab(go)} className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-left text-sm hover:border-blue-200"><span className="flex items-center gap-2">{c.done ? <CheckCircle2 size={16} className="text-emerald-600" /> : <XCircle size={16} className="text-slate-300" />}{c.label}</span><DocStatus status={c.status} /></button></li>; })}</ul>
           {data.missing.length > 0 && <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900"><strong>Not yet filled by the applicant:</strong> {data.missing.map(m => m.label).join(', ')}. {REVIEW.includes(app.state) ? 'Use “Request correction” so they can complete it.' : ''}</div>}
         </Card>
         <Card title="Decision" icon={ClipboardCheck} description={isSuper ? 'Only a Super Admin can give final approval.' : 'Area managers verify and recommend. A Super Admin gives the final approval.'}><Decision key={app.revision} id={id} data={data} isSuper={isSuper} canManage={canManage} onSaved={saved} /></Card>
@@ -319,7 +342,7 @@ export default function PartnerProfile() {
     {tab === 'licence' && app && <div className="space-y-5"><Card title="04 · Driving licence" icon={FileText}><Info items={[['Rides to customers', p.fieldRole === false ? 'No (works without a vehicle)' : 'Yes'], ['Licence number', app.licenceNumber], ['Vehicle class', docs.drivingLicence.details.vehicleClass], ['Issue date', date(docs.drivingLicence.details.issueDate)], ['Expiry date', date(docs.drivingLicence.details.expiryDate)], ['Issuing authority', docs.drivingLicence.details.issuingAuthority]]} /></Card><DocReview {...docProps} doc={docs.drivingLicence} /></div>}
     {tab === 'professional' && app && <div className="space-y-5">
       <Card title="05 · Professional details" icon={Wrench}><Info items={[['Total experience', p.experienceYears != null ? `${p.experienceYears} years` : ''], ['Previous company / service centre', p.previousCompany], ['Technical qualification', p.qualification], ['Certifications', p.certifications], ['Service categories requested', app.requestedCategories.map(c => c.name).join(', ')], ['Product-wise skills', p.productSkills?.join(', ')], ['Brand experience', p.brands?.join(', ')], ['Languages', p.languages?.join(', ')], ['NCC Academy certification', acc.certifications?.filter(c => c.certificateId).map(c => `${c.name} (${c.certificateId})`).join(', ') || 'None yet']]} /></Card>
-      <Card title="Skill verification" icon={ShieldCheck} description="Decide each requested category. Only approved ones become available for jobs. Identity approval is separate from skill certification in the NCC Academy."><SkillsReview key={app.revision} id={id} app={app} canManage={canManage} onSaved={saved} /></Card>
+      {app.state === 'APPROVED' ? <CategoriesCard id={id} data={data} isSuper={isSuper} onSaved={saved} /> : <Card title="Skill verification" icon={ShieldCheck} description="Decide each category the partner asked for, and add others if needed. Only approved ones become available for jobs. Identity approval is separate from skill certification in the NCC Academy."><SkillsReview key={app.revision} id={id} app={app} canManage={canManage} onSaved={saved} /></Card>}
       <DocReview {...docProps} doc={docs.qualification} />
     </div>}
     {tab === 'banking' && app && <div className="space-y-5"><Card title="06 · Banking information" icon={FileText}><Info items={[['Account holder', p.bank?.holderName], ['Bank', p.bank?.bankName], ['Account number', p.bank?.accountMasked], ['IFSC', p.bank?.ifsc]]} /></Card><DocReview {...docProps} doc={docs.bankProof} /></div>}
@@ -327,11 +350,8 @@ export default function PartnerProfile() {
       <Card title="07 · Additional information" icon={FileText}><Info items={[['Emergency contact', p.emergencyContact?.name && `${p.emergencyContact.name} (${p.emergencyContact.relation}) · ${p.emergencyContact.phone}`], ['References', p.references?.map(r => `${r.name} · ${r.phone}${r.relation ? ` (${r.relation})` : ''}`).join('; ')], ['Partner agreement', p.consents?.agreement && `Accepted ${dateTime(p.consents.agreement)}`], ['Terms & conditions', p.consents?.terms && `Accepted ${dateTime(p.consents.terms)}`], ['Privacy / data consent', p.consents?.privacy && `Accepted ${dateTime(p.consents.privacy)}`], ['Declaration', p.consents?.declaration && `Accepted ${dateTime(p.consents.declaration)}`], ['Consent version', p.consents?.version], ['Registration date', date(app.createdAt)], ['Assigned area manager', data.asm ? `${data.asm.name}${data.asm.phone ? ` · ${data.asm.phone}` : ''}` : 'None (Super Admin queue)']]} /></Card>
       <Card title="Application history" icon={History}><Timeline events={app.events} /></Card>
     </div>}
-    {tab === 'kit' && <Card title="Kit payment and delivery" icon={Package} description="A separate activation task, not part of KYC approval. Job access opens after approval and a paid, delivery-confirmed qualifying kit.">
-      <div className="mb-4 flex flex-wrap gap-2">{data.eligibility.eligible ? <StatusBadge tone="green">Eligible for jobs</StatusBadge> : data.eligibility.reasons.map(r => <StatusBadge key={r} tone="slate">{nice(r)}</StatusBadge>)}</div>
-      {data.kitOrders.length ? <ul className="space-y-3">{data.kitOrders.map(o => <li key={o.id} className="rounded-xl border border-slate-200 p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{o.humanId}</strong><span className="flex gap-1.5"><StatusBadge tone={o.paymentStatus === 'Paid' ? 'green' : 'amber'}>{nice(o.paymentStatus)}</StatusBadge><StatusBadge>{nice(o.status)}</StatusBadge></span></div><p className="mt-1 text-xs text-slate-500">{o.items.map(i => `${i.name} × ${i.quantity}`).join(', ')} · {date(o.createdAt)}{o.receiptVerifiedAt ? ` · delivery confirmed ${date(o.receiptVerifiedAt)}` : ''}</p></li>)}</ul> : <p className="text-sm text-slate-500">{app?.state === 'APPROVED' ? 'No kit bought yet.' : 'Kits can be bought after approval.'}</p>}
-      {isSuper && <Link to="/super-admin/provider-kit-orders" className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#0D47A1]">Open Kit Payments &amp; Delivery →</Link>}
-    </Card>}
-    {tab === 'account' && <AccountTab data={data} isSuper={isSuper} canManage={canManage} reload={load} />}
+    {tab === 'kit' && <KitCard data={data} isSuper={isSuper} />}
+    {tab === 'police' && data.police && <PoliceCard id={id} data={data} canManage={canManage} onSaved={saved} reload={load} />}
+    {tab === 'account' && <AccountTab data={data} isSuper={isSuper} canManage={canManage} reload={load} onSaved={saved} />}
   </AdminFrame>;
 }

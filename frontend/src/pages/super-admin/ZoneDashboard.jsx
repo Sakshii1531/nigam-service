@@ -4,6 +4,7 @@ import Sidebar from '../../components/super-admin/Sidebar';
 import Topbar from '../../components/super-admin/Topbar';
 import { apiRequest } from '../../lib/apiClient';
 import { useAuth } from '../../context/AuthContext';
+import { asmCanOpen } from '../../components/super-admin/asmAccess';
 import {
   Users,
   Clock,
@@ -32,9 +33,10 @@ const ZoneDashboard = () => {
       setLoading(true);
       const [me, list] = await Promise.all([
         apiRequest('/super-admin/asms/me', { auth: true }),
-        apiRequest('/super-admin/service-providers?limit=200', { auth: true }),
+        // Without the service partner module there is nothing to count.
+        asmCanOpen(user, '/super-admin/service-partners') ? apiRequest('/super-admin/service-providers?limit=200', { auth: true }) : [],
       ]);
-      setZoneName(me?.city?.name || 'Unassigned');
+      setZoneName([me?.city?.name, ...(me?.zones || []).map((z) => z.name)].filter(Boolean).join(', ') || 'Unassigned');
       setProviders(Array.isArray(list) ? list : []);
       setError('');
     } catch (err) {
@@ -42,7 +44,7 @@ const ZoneDashboard = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -55,16 +57,18 @@ const ZoneDashboard = () => {
 
   const quickLinks = [
     { label: 'Pending Approvals', desc: 'Service providers waiting on verification', icon: Clock, path: '/super-admin/service-partners?tab=pending', color: 'text-amber-600 bg-amber-50' },
-    { label: 'Bookings', desc: 'Service requests in your zone', icon: ClipboardList, path: '/super-admin/requests', color: 'text-[#0D47A1] bg-blue-50' },
+    { label: 'Bookings', desc: 'Service requests in your area', icon: ClipboardList, path: '/super-admin/requests', color: 'text-[#0D47A1] bg-blue-50' },
+    { label: 'Brand Jobs (B2B)', desc: 'Brand warranty jobs in your area', icon: ClipboardList, path: '/super-admin/requests?mode=B2B2C', color: 'text-indigo-600 bg-indigo-50' },
     { label: 'Live Tracking', desc: 'Jobs currently in progress', icon: MapPinIcon, path: '/super-admin/tracking', color: 'text-emerald-600 bg-emerald-50' },
     { label: 'Job Assignment', desc: 'Assign unassigned requests', icon: UserPlus, path: '/super-admin/assignment', color: 'text-purple-600 bg-purple-50' },
-  ];
+  ].filter((l) => asmCanOpen(user, l.path));
+  const seesPartners = asmCanOpen(user, '/super-admin/service-partners');
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex text-slate-800">
       <Sidebar />
       <div className="flex-1 ml-64 min-h-screen flex flex-col">
-        <Topbar title={`${zoneName || 'My'} Zone`} subtitle={`Welcome back, ${user?.name || 'ASM'}`} />
+        <Topbar title={zoneName ? `My area: ${zoneName}` : 'My area'} subtitle={`Welcome back, ${user?.name || 'ASM'}`} />
 
         <div className="p-6 space-y-6">
           {error && (
@@ -74,7 +78,7 @@ const ZoneDashboard = () => {
           {/* Attention banner — the landing page a ASM sees first, so a
               pending application shouldn't wait to be discovered by clicking
               into Service Providers. */}
-          {!loading && counts.pending > 0 && (
+          {seesPartners && !loading && counts.pending > 0 && (
             <button
               onClick={() => navigate('/super-admin/service-partners?tab=pending')}
               className="w-full flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-left hover:bg-amber-100/70 transition-colors"
@@ -94,9 +98,9 @@ const ZoneDashboard = () => {
             </button>
           )}
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {seesPartners && <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {[
-              { label: 'Total in Zone', value: counts.total, icon: Users, color: 'text-[#0D47A1] bg-blue-50' },
+              { label: 'Total in area', value: counts.total, icon: Users, color: 'text-[#0D47A1] bg-blue-50' },
               { label: 'Pending Verification', value: counts.pending, icon: Clock, color: 'text-amber-600 bg-amber-50' },
               { label: 'Active', value: counts.active, icon: CheckCircle2, color: 'text-emerald-600 bg-emerald-50' },
               { label: 'Inactive', value: counts.inactive, icon: XCircle, color: 'text-slate-500 bg-slate-100' },
@@ -117,7 +121,7 @@ const ZoneDashboard = () => {
                 </div>
               </button>
             ))}
-          </div>
+          </div>}
 
           <div>
             <h3 className="text-sm font-bold text-[#1E293B] mb-3">Quick Links</h3>

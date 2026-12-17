@@ -52,6 +52,9 @@ const serviceProviderSchema = new mongoose.Schema(
     // Partner brands this provider is authorized to service under warranty
     // (docs/partner-warranty §6). Set by Super Admin.
     authorizedBrands: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Brand', index: true }],
+    // Which of their categories each of those brands covers, e.g. LG for AC only.
+    // A brand in authorizedBrands with no entry here covers all their categories.
+    brandCategories: [{ brand: { type: mongoose.Schema.Types.ObjectId, ref: 'Brand' }, categories: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Category' }], _id: false }],
     // Service area for warranty jobs: explicit pincodes, and/or a radius around
     // `location`. Neither set → the city match is used.
     servicePincodes: [{ type: String, trim: true }],
@@ -75,6 +78,18 @@ const serviceProviderSchema = new mongoose.Schema(
       // Uploaded at registration; the console reviewer opens these to decide.
       aadharFrontUrl: String,
       aadharBackUrl: String,
+    },
+    // Police verification, repeated every 2 months (provider-onboarding/policeVerification.js).
+    // Every uploaded copy is its own PoliceVerification record; this is where it stands now.
+    policeVerification: {
+      status: { type: String, enum: ['Submitted', 'Verified', 'Rejected'] }, // unset = never uploaded
+      uploadedAt: Date,
+      validFrom: Date, // upload date of the last accepted copy
+      message: String, // why NCC asked for a new copy
+      autoReminders: { type: Number, default: 0 }, // automatic reminders passed in this cycle (0-3)
+      remindersSent: { type: Number, default: 0 },
+      lastReminderAt: Date,
+      lastReminderBy: String,
     },
     // Weekly earnings goal shown on the Earnings screen. 0 means no target set,
     // in which case the app hides the progress card rather than inventing one.

@@ -9,6 +9,7 @@ import { ApiError } from '../../middleware/errorHandler.js';
 import { upload } from '../shared/fileUpload.js';
 import { DOCUMENTS } from './partnerApplication.js';
 import * as svc from './partnerApplication.service.js';
+import * as police from './policeVerification.service.js';
 
 const wrap = fn => async (req, res, next) => { try { await fn(req, res); } catch (e) { next(e); } };
 const oid = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid ID');
@@ -105,6 +106,11 @@ const ownContact = z.object({ channel: z.enum(['mobile', 'email']), value: z.str
 partnerApplicationRouter.post('/contact/send', ...(isTest ? [] : [otpLimit]), check(ownContact), wrap(async (req, res) => ok(res, await svc.sendOwnContactOtp(req.serviceProvider, req.body))));
 partnerApplicationRouter.post('/contact/verify', ...(isTest ? [] : [startLimit]), check(ownContact.extend({ code })), wrap(async (req, res) => ok(res, await svc.confirmOwnContact(req.serviceProvider, req.user, req.body))));
 
+// Police verification, every 2 months, once the partner is active.
+partnerApplicationRouter.get('/police', wrap(async (req, res) => ok(res, await police.ownPolice(req.serviceProvider.id))));
+partnerApplicationRouter.post('/police', upload.single('file'), wrap(async (req, res) => ok(res, await police.uploadPolice(req.serviceProvider, req.file), {}, 201)));
+partnerApplicationRouter.get('/police/:submission', check(z.object({ submission: oid }), 'params'), wrap(async (req, res) => { res.set('Cache-Control', 'no-store'); ok(res, await police.ownPoliceFile(req.serviceProvider.id, req.params.submission)); }));
+
 // ── Super Admin / Area Service Manager ──────────────────────────────────────
 export const servicePartnersRouter = Router();
 servicePartnersRouter.use(requireAuth, requireRole('super_admin', 'asm', 'onboarding_executive'), requireAsmPermission('techs:view'));
@@ -112,9 +118,9 @@ servicePartnersRouter.use(requireAuth, requireRole('super_admin', 'asm', 'onboar
 const officers = requireRole('super_admin', 'asm');
 const listQuery = z.object({
   status: z.enum(['all', 'pending', 'active', 'inactive', 'rejected', 'incomplete']).optional(),
-  assignee: text(30).optional(), followUp: z.enum(['due']).optional(),
+  assignee: text(30).optional(), followUp: z.enum(['due']).optional(), police: z.enum(['overdue', 'check', 'soon', 'all']).optional(),
   search: text(100).optional(), name: text(100).optional(), partnerId: text(40).optional(), applicationId: text(40).optional(), mobile: text(15).optional(), email: text(120).optional(),
-  city: text(100).optional(), district: text(100).optional(), state: text(100).optional(), pincode: text(6).optional(), category: text(30).optional(), asm: text(30).optional(), stage: text(60).optional(),
+  city: text(100).optional(), district: text(100).optional(), state: text(100).optional(), pincode: text(6).optional(), category: text(30).optional(), brand: text(30).optional(), asm: text(30).optional(), stage: text(60).optional(),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   sort: z.enum(['newest', 'oldest', 'name']).optional(), page: z.coerce.number().int().min(1).optional(), limit: z.coerce.number().int().min(1).max(100).optional(),
   format: z.enum(['xlsx', 'csv']).optional(),
@@ -130,6 +136,7 @@ servicePartnersRouter.get('/export', officers, validate(listQuery, 'query'), wra
 servicePartnersRouter.get('/ekyc/assignees', wrap(async (_req, res) => ok(res, await svc.ekycAssignees())));
 const helps = requireAsmPermission('techs:manage');
 servicePartnersRouter.post('/ekyc/request', helps, check(z.object({ ids: z.array(oid).min(1).max(500), message: text(500).optional() }).strict()), wrap(async (req, res) => ok(res, await svc.requestEkyc(req.body.ids, req.user, req.body.message))));
+servicePartnersRouter.post('/police/remind', officers, helps, check(z.object({ ids: z.array(oid).min(1).max(500), message: text(500).optional() }).strict()), wrap(async (req, res) => ok(res, await police.remindPolice(req.body.ids, req.user, req.body.message))));
 servicePartnersRouter.use('/:id', validate(z.object({ id: oid }).passthrough(), 'params'));
 servicePartnersRouter.post('/:id/ekyc/request', helps, check(z.object({ message: text(500).optional() }).strict()), wrap(async (req, res) => { await svc.requestEkyc([req.params.id], req.user, req.body.message); ok(res, await svc.adminProfile(req.params.id, req.user)); }));
 servicePartnersRouter.post('/:id/ekyc/assign', helps, check(z.object({ userId: oid.nullable() }).strict()), wrap(async (req, res) => ok(res, await svc.assignEkyc(req.params.id, req.user, req.body.userId))));
@@ -153,8 +160,12 @@ servicePartnersRouter.post('/:id/documents/:key', manage, docKey, check(z.object
   authenticity: z.enum(['Genuine', 'Suspicious', 'Not checked']).optional(), source: text(200).optional(),
   details: z.object({ holderName: text(120).optional(), dob: z.coerce.date().optional().nullable(), vehicleClass: text(60).optional(), issueDate: z.coerce.date().optional().nullable(), expiryDate: z.coerce.date().optional().nullable(), issuingAuthority: text(120).optional(), proofType: text(80).optional() }).strict().optional(),
 }).strict()), wrap(async (req, res) => ok(res, await svc.reviewDocument(req.params.id, req.user, req.params.key, req.body))));
+const submission = check(z.object({ id: oid, submission: oid }), 'params');
+servicePartnersRouter.get('/:id/police/:submission', officers, submission, wrap(async (req, res) => { res.set('Cache-Control', 'no-store'); ok(res, await police.adminPoliceFile(req.params.id, req.user, req.params.submission)); }));
+servicePartnersRouter.post('/:id/police/:submission', manage, submission, check(z.object({ action: z.enum(['accept', 'reupload']), message: text(1000).optional() }).strict()), wrap(async (req, res) => { await police.reviewPolice(req.params.id, req.user, req.params.submission, req.body); ok(res, await svc.adminProfile(req.params.id, req.user)); }));
 servicePartnersRouter.post('/:id/checks/:key', manage, check(z.object({ revision, action: z.enum(['verify', 'reject']), note: text(1000).optional() }).strict()), wrap(async (req, res) => ok(res, await svc.reviewCheck(req.params.id, req.user, req.params.key, req.body))));
 servicePartnersRouter.post('/:id/skills', manage, check(z.object({ revision, categoryDecisions: z.array(z.object({ category: oid, approved: z.boolean(), reason: z.string().trim().min(2, 'Give a reason for each category').max(500) }).strict()).min(1) }).strict()), wrap(async (req, res) => ok(res, await svc.reviewSkills(req.params.id, req.user, req.body))));
+servicePartnersRouter.post('/:id/categories', requireRole('super_admin'), check(z.object({ revision, categories: z.array(oid).min(1, 'Keep at least one service category').max(50), note: text(500).optional() }).strict()), wrap(async (req, res) => ok(res, await svc.setCategories(req.params.id, req.user, req.body))));
 servicePartnersRouter.post('/:id/interview', manage, check(z.object({ revision, interviewAt: z.coerce.date().optional(), notes: text(4000).optional() }).strict().refine(v => v.interviewAt || v.notes, 'Enter an interview time or notes')), wrap(async (req, res) => ok(res, await svc.recordInterview(req.params.id, req.user, req.body))));
 servicePartnersRouter.post('/:id/decision', manage, check(z.object({ revision, action: z.enum(['request_correction', 'recommend', 'approve', 'reject']), reason, approvedCategories: z.array(oid).optional() }).strict()), wrap(async (req, res) => ok(res, await svc.decideApplication(req.params.id, req.user, req.body))));
 

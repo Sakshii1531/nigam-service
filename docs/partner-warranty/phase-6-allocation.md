@@ -90,3 +90,11 @@ the same helper there (e.g. via a shared setup) as a separate change.
 - Full backend suite (single run, `--forceExit`, load < 8): **56 suites, 841 tests passed**.
 - Process note: two earlier full runs overlapped — a run that had printed its results but never exited (a test timed out under load and left a request open) was still alive when the next started, and both hit the same test databases. Final verification used one run at a time with `--forceExit`.
 - ESLint: clean on new code (two pre-existing unused `City` imports remain).
+
+## Update 2026-12-16: brand work per category, nearest first
+
+- **Brand + category.** `ServiceProvider.brandCategories` says which of the partner's categories each brand in `authorizedBrands` covers (LG for AC only). No entry = all their categories, so older records work unchanged. `worksForBrand()` in `assignmentEngine.js` is the one rule.
+- Once a brand has any assigned partner, its jobs go only to partners assigned to that brand **and** category; if nobody covers the category, the claim waits for NCC (`allocationFailed`). A brand with no partners at all still uses the D6 fallback.
+- **Distance.** Automatic brand offers go out within 20 km (`BRAND_JOB_RADIUS_KM`) or the partner's own radius, in rings of 10, 15 and 20 km; rating, workload and level only decide inside a ring. NCC's manual shortlist and customer bookings keep the 25 km default.
+- **Screens.** Partner page → Account & activity → Brand work (B2B), and Partner Warranty → Partner Eligibility (same form).
+- Removing a service category from a partner also removes its brand work.

@@ -2,6 +2,7 @@ import { ProviderKitOrder } from '../provider-onboarding/kitOrder.model.js';
 import { runInTransaction } from '../../utils/transaction.js';
 import { ProviderOnboarding } from '../provider-onboarding/onboarding.model.js';
 import { resolveRequestedCategories } from '../provider-onboarding/eligibility.service.js';
+import { deletePolice } from '../provider-onboarding/policeVerification.service.js';
 import { ServiceProvider } from '../service-provider/serviceProvider.model.js';
 import { Job } from '../service-provider/job.model.js';
 import { User } from '../auth/user.model.js';
@@ -13,6 +14,7 @@ import { logAudit } from '../shared/auditLog.js';
 import { hashPassword } from '../auth/password.js';
 import { ROLES, ID_PREFIXES } from '../../config/constants.js';
 import { generateHumanId } from '../shared/idGenerator.js';
+import { asmsByCity, partnerInArea, cityIdsOf } from './asmArea.js';
 
 // Platform-wide service provider directory for the super-admin console. Distinct from
 // modules/service provider/service provider.service.js, which is the service provider's own
@@ -46,9 +48,7 @@ async function cityMatch(cityId) {
  * spanning only a handful of cities.
  */
 async function attachAsm(items) {
-  const cityIds = [...new Set(items.map((i) => String(i.city?._id || i.city || '')).filter(Boolean))];
-  const asms = cityIds.length ? await ASM.find({ city: { $in: cityIds } }).select('name city') : [];
-  const asmByCity = new Map(asms.map((a) => [String(a.city), { id: a.id, name: a.name }]));
+  const asmByCity = await asmsByCity(items.map((i) => String(i.city?._id || i.city || '')));
   return items.map((item) => {
     const obj = item.toJSON();
     return { ...obj, asm: asmByCity.get(String(item.city?._id || item.city || '')) || null };
@@ -60,6 +60,7 @@ export async function listServiceProviders({
   availability,
   city,
   asm,
+  area,
   search,
   spec,
   page,
@@ -77,15 +78,17 @@ export async function listServiceProviders({
   const andClauses = [];
 
   if (city) andClauses.push(await cityMatch(city));
+  // An area manager: only their own area.
+  if (area) andClauses.push(partnerInArea(area));
 
   // Filtering by ASM means filtering by that ASM's zone — the relationship
   // is derived, not stored (see attachAsm above), so resolve the ASM's city
   // first and fold it into the same fallback-aware city match a direct
   // ?city= would use.
   if (asm) {
-    const asmDoc = await ASM.findById(asm).select('city');
+    const asmDoc = await ASM.findById(asm).select('city zones').populate('city zones', 'name');
     // An unknown/deleted ASM id must return zero rows, not "no filter at all".
-    andClauses.push(asmDoc ? await cityMatch(asmDoc.city) : { _id: null });
+    andClauses.push(asmDoc ? partnerInArea({ ids: cityIdsOf(asmDoc), names: [asmDoc.city, ...asmDoc.zones].filter((c) => c?.name).map((c) => c.name) }) : { _id: null });
   }
 
   if (search) {
@@ -109,7 +112,7 @@ export async function listServiceProviders({
   return { items: await attachAsm(items), meta: paginationMeta({ page: pg, limit: lim, total }) };
 }
 
-// scopedCity ({ id, name }) is only ever set for an ASM caller (see
+// scopedCity ({ ids, names }: the whole area) is only ever set for an ASM caller (see
 // adminServiceProvider.routes.js's scopeCityForCaller) — a super-admin
 // passes none and sees every provider. An ASM reaching for an id outside
 // their own zone gets the same 404 as a nonexistent id, rather than a 403
@@ -118,13 +121,13 @@ async function findOr404(id, scopedCity) {
   const serviceProvider = await ServiceProvider.findById(id).populate('city', 'name');
   if (!serviceProvider) throw new ApiError(404, 'ServiceProvider not found');
   if (scopedCity) {
-    const cityRefMatches = String(serviceProvider.city?._id || serviceProvider.city || '') === scopedCity.id;
+    const cityRefMatches = scopedCity.ids.includes(String(serviceProvider.city?._id || serviceProvider.city || ''));
     // Same city-ref-or-name fallback as cityMatch (list) — a provider whose
     // registration left city: null (an unresolved typo/whitespace/unknown
     // city, see cityMatch's comment) must still be reachable by the ASM
     // whose zone their serviceCityName actually names.
     const nameFallbackMatches = !serviceProvider.city && serviceProvider.serviceCityName
-      && serviceProvider.serviceCityName.trim().toLowerCase() === scopedCity.name.trim().toLowerCase();
+      && scopedCity.names.some((n) => n.trim().toLowerCase() === serviceProvider.serviceCityName.trim().toLowerCase());
     if (!cityRefMatches && !nameFallbackMatches) throw new ApiError(404, 'ServiceProvider not found');
   }
   return serviceProvider;
@@ -137,7 +140,7 @@ export async function getServiceProvider(id, scopedCity) {
 }
 
 export async function createServiceProvider({ name, phone, email, password, cityId, specs, status }, actingUserId) {
-  if (status === 'Active') throw new ApiError(409, 'New providers require an interview, final approval and kit receipt');
+  if (status === 'Active') throw new ApiError(409, 'New providers require E-KYC, kit receipt and final approval');
   const requested = await resolveRequestedCategories(specs);
   const city = await City.findOne({ _id: cityId, status: 'Active' });
   if (!city) throw new ApiError(400, 'Choose an active service city');
@@ -237,6 +240,7 @@ export async function deleteServiceProvider(id) {
   }
 
   await serviceProvider.deleteOne();
+  await deletePolice(serviceProvider._id);
   if (serviceProvider.user) {
     await User.findByIdAndDelete(serviceProvider.user);
   }

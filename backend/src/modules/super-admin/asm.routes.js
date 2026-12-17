@@ -4,6 +4,7 @@ import { requireAuth, requireRole } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as asmService from './asm.service.js';
+import { ASM_PERMISSIONS } from './asmArea.js';
 import { createAsmSchema, updateAsmSchema, listQuerySchema, idParamSchema } from './asm.validation.js';
 
 export const asmRouter = Router();
@@ -21,6 +22,9 @@ asmRouter.get('/me', requireAuth, requireRole(ROLES.ASM), async (req, res, next)
 });
 
 asmRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+
+// The permission checkboxes, module by module.
+asmRouter.get('/permissions', (_req, res) => ok(res, ASM_PERMISSIONS.map(({ key, module, level, description }) => ({ key, module, level, description }))));
 
 asmRouter.get('/', validate(listQuerySchema, 'query'), async (req, res, next) => {
   try {

@@ -18,6 +18,7 @@ import { signForTesting } from '../payments-wallet/paymentGateway.js';
 import { User } from '../auth/user.model.js';
 import { hashPassword } from '../auth/password.js';
 import { ServiceProvider } from '../service-provider/serviceProvider.model.js';
+import { ProviderKitOrder } from '../provider-onboarding/kitOrder.model.js';
 import { AMCPlan } from '../warranty-amc-exchange/amcPlan.model.js';
 import { AMCSubscription } from '../warranty-amc-exchange/amcSubscription.model.js';
 import { Brand } from '../super-admin/brand.model.js';
@@ -125,6 +126,25 @@ if (isTest) {
     try {
       const provider = await ServiceProvider.findByIdAndUpdate(req.params.id, { $push: { certifications: { name: 'E2E Certified Skill', issuer: 'NCC Academy', date: new Date(), status: 'Verified', certificateId: `NCC-CERT-TEST-${Date.now()}` } } }, { new: true });
       if (!provider) throw new ApiError(404, 'Partner not found');
+      ok(res, { id: provider.id });
+    } catch (err) { next(err); }
+  });
+
+  // Moves a partner's joining date into the past, to test what falls due over time.
+  devRouter.post('/_dev/partner-joined/:id/:days', async (req, res, next) => {
+    try {
+      const provider = await ServiceProvider.findByIdAndUpdate(req.params.id, { $set: { joinedAt: new Date(Date.now() - Number(req.params.days) * 864e5) } }, { new: true });
+      if (!provider) throw new ApiError(404, 'Partner not found');
+      ok(res, { id: provider.id, joinedAt: provider.joinedAt });
+    } catch (err) { next(err); }
+  });
+
+  devRouter.post('/_dev/deliver-partner-kit/:id', async (req, res, next) => {
+    try {
+      const provider = await ServiceProvider.findById(req.params.id);
+      if (!provider) throw new ApiError(404, 'Partner not found');
+      const tag = `TEST-${Date.now()}`;
+      await ProviderKitOrder.create({ serviceProvider: provider._id, user: provider.user, checkoutKey: tag, humanId: `KIT-${tag}`, items: [{ kit: provider._id, name: 'E2E Onboarding Kit', price: 799, quantity: 1, qualifiesForOnboarding: true }], recipient: { name: provider.name, phone: provider.phone, house: '12 Test Street', city: 'Indore', state: 'Madhya Pradesh', pincode: '452001' }, total: 799, paymentStatus: 'Paid', status: 'ReceiptVerified', receiptVerifiedAt: new Date() });
       ok(res, { id: provider.id });
     } catch (err) { next(err); }
   });

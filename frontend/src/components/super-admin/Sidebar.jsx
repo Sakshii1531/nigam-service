@@ -28,6 +28,7 @@ import {
   ClipboardCheck,
 } from "lucide-react";
 import logo from "../../assets/nigam-care.png";
+import { asmCanOpen } from "./asmAccess";
 import { applySidebarLayout, flattenSidebar, cachedSidebarLayout, rememberSidebarLayout, LAYOUT_EVENT } from "./sidebarMenu";
 
 const Sidebar = () => {
@@ -159,8 +160,9 @@ const Sidebar = () => {
   // is the full super-admin nav and never renders for an ASM.
   const asmMenuSections = [
     { type: "link", label: "Dashboard", path: "/super-admin/zone-dashboard", icon: <LayoutDashboard size={18} /> },
-    { type: "header", label: "MY ZONE" },
+    { type: "header", label: "MY AREA" },
     { type: "link", label: "Bookings", path: "/super-admin/requests", icon: <ClipboardList size={18} /> },
+    { type: "link", label: "Brand Jobs (B2B)", path: "/super-admin/requests?mode=B2B2C", icon: <ClipboardList size={18} /> },
     { type: "link", label: "Job Assignment", path: "/super-admin/assignment", icon: <ClipboardCheck size={18} /> },
     { type: "link", label: "Live Tracking", path: "/super-admin/tracking", icon: <MapPin size={18} /> },
     { type: "header", label: "SERVICE PARTNER MANAGEMENT" },
@@ -188,7 +190,9 @@ const Sidebar = () => {
     { type: "header", label: "ACCOUNT" },
     { type: "link", label: "My Profile", path: "/super-admin/profile", icon: <User size={18} /> },
   ];
-  const menuSections = user?.role === "onboarding_executive" ? executiveMenuSections : isAsm ? asmMenuSections : fullMenuSections;
+  // A manager sees only the modules they are allowed, and no empty headings.
+  const allowedAsmSections = asmMenuSections.filter((s) => s.type !== "link" || asmCanOpen(user, s.path)).filter((s, i, list) => s.type !== "header" || list[i + 1]?.type === "link");
+  const menuSections = user?.role === "onboarding_executive" ? executiveMenuSections : isAsm ? allowedAsmSections : fullMenuSections;
 
   // Filter sections by search query. Previously this dropped every header,
   // so a search for e.g. "banner" showed two identically-labeled "Banner

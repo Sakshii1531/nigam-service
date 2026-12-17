@@ -72,6 +72,15 @@ export function requirePermission(key) {
  * is to narrow THEM, not to also require super-admin's own role to carry
  * these specific keys.
  */
+/** For an area manager: any one of these permissions is enough. Other roles pass. */
+export function requireAsmAnyPermission(...keys) {
+  return (req, res, next) => {
+    if (!req.user) return next(new ApiError(401, 'Not authenticated'));
+    if (req.user.role !== 'asm' || keys.some(k => req.user.permissions.includes(k))) return next();
+    next(new ApiError(403, `Missing permission: ${keys.join(' or ')}`));
+  };
+}
+
 export function requireAsmPermission(key) {
   return (req, res, next) => {
     if (!req.user) return next(new ApiError(401, 'Not authenticated'));

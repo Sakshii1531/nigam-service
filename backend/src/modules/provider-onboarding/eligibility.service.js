@@ -9,12 +9,31 @@ import { ApiError } from '../../middleware/errorHandler.js';
 import { logAudit } from '../shared/auditLog.js';
 
 const normalize = value => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+const isCategory = (c, value) => [String(c._id), c.key, c.name, `${c.key} Repair`, `${c.name} Repair`].some(label => normalize(label) === normalize(value));
 export async function resolveRequestedCategories(values) {
   if (!Array.isArray(values) || !values.length) throw new ApiError(400, 'Select at least one service category');
   const categories = await Category.find({ isActive: true }).lean();
-  const selected = values.map(value => categories.find(c => [String(c._id), c.key, c.name, `${c.key} Repair`, `${c.name} Repair`].some(label => normalize(label) === normalize(value))));
+  const selected = values.map(value => categories.find(c => isCategory(c, value)));
   if (selected.some(c => !c)) throw new ApiError(400, 'Choose service categories listed in the current catalogue');
   return [...new Map(selected.map(c => [String(c._id), c])).values()];
+}
+
+/**
+ * The categories a partner works in now. Partners from before applications
+ * existed only have skill names, so those are matched to the catalogue; names
+ * that match nothing are returned as `other` and never dropped silently.
+ */
+export async function workingCategories(provider, session = null) {
+  const pick = c => ({ id: String(c._id), name: c.name, key: c.key, isActive: c.isActive });
+  if (provider.onboardingPolicyVersion === 1) {
+    const ids = (provider.approvedCategoryIds || []).map(String);
+    const found = await Category.find({ _id: { $in: ids } }).select('name key isActive').session(session).lean();
+    return { categories: ids.map(id => found.find(c => String(c._id) === id)).filter(Boolean).map(pick), other: [] };
+  }
+  const all = await Category.find({}).select('name key isActive').session(session).lean();
+  const categories = new Map(), other = [];
+  for (const spec of provider.specs || []) { const c = all.find(x => isCategory(x, spec)); if (c) categories.set(String(c._id), pick(c)); else other.push(spec); }
+  return { categories: [...categories.values()], other };
 }
 
 // Only old records lack a policy version. Both production creation endpoints
@@ -52,6 +71,14 @@ export async function migrateLegacyProviders() {
   return { exempted, pending };
 }
 
+const KIT_STATUS = { Processing: 'Ordered', Packed: 'Ordered', Shipped: 'Shipped', Delivered: 'Delivered' };
+/** Step 3 of onboarding: the paid qualifying kit, and whether its delivery is confirmed. */
+export async function onboardingKit(providerId, session = null) {
+  const orders = await ProviderKitOrder.find({ serviceProvider: providerId, paymentStatus: 'Paid', 'items.qualifiesForOnboarding': true }).select('status receiptVerifiedAt').sort({ createdAt: -1 }).session(session).lean();
+  const received = orders.some(o => o.status === 'ReceiptVerified' && o.receiptVerifiedAt);
+  return { paid: orders.length > 0, received, status: received ? 'Received' : KIT_STATUS[orders[0]?.status] || 'Not ordered' };
+}
+
 export async function eligibilityFor(providerOrId, { category, session } = {}) {
   let provider = providerOrId?._id ? providerOrId : await ServiceProvider.findById(providerOrId).session(session || null);
   if (!session) provider = await recordLegacyExemption(provider);
@@ -67,8 +94,7 @@ export async function eligibilityFor(providerOrId, { category, session } = {}) {
     if (onboarding?.state !== 'APPROVED') reasons.push('FINAL_APPROVAL_REQUIRED');
     if (!onboarding?.approvedCategories.length) reasons.push('APPROVED_CATEGORIES_REQUIRED');
     if (onboarding?.documentReview?.aadhar !== 'Verified' || onboarding?.documentReview?.background !== 'Verified') reasons.push('DOCUMENT_REVIEW_REQUIRED');
-    const kit = await ProviderKitOrder.findOne({ serviceProvider: provider._id, paymentStatus: 'Paid', status: 'ReceiptVerified', receiptVerifiedAt: { $ne: null }, 'items.qualifiesForOnboarding': true }).session(session || null);
-    if (!kit) reasons.push('PAID_KIT_RECEIPT_REQUIRED');
+    if (!(await onboardingKit(provider._id, session || null)).received) reasons.push('PAID_KIT_RECEIPT_REQUIRED');
   }
   const approvedCategories = provider.approvedCategoryIds || [];
   if (category) {
@@ -83,6 +109,6 @@ export async function eligibilityFor(providerOrId, { category, session } = {}) {
 
 export async function assertJobEligible(providerOrId, options) {
   const result = await eligibilityFor(providerOrId, options);
-  if (!result.eligible) throw new ApiError(409, 'Complete onboarding for this job: interview, final approval and paid kit receipt are required', { blockingReasons: result.reasons });
+  if (!result.eligible) throw new ApiError(409, 'Complete onboarding for this job: E-KYC, kit receipt and final approval are required', { blockingReasons: result.reasons });
   return result;
 }

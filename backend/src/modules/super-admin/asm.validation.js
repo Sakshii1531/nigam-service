@@ -10,6 +10,7 @@ export const createAsmSchema = z.object({
   email: z.string().optional(),
   phone: z.string().optional(),
   city: z.string().min(1),
+  zones: z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(50).optional(),
   // The ASM's login is created alongside the profile — see asm.service.js's
   // createAsm — so a password is required, not optional, on create. It's a
   // temporary credential (mustChangePassword forces a real one on first login).
@@ -22,6 +23,7 @@ export const updateAsmSchema = z.object({
   email: z.string().optional(),
   phone: z.string().optional(),
   city: z.string().optional(),
+  zones: z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(50).optional(),
   rating: z.number().min(0).max(5).optional(),
   // Optional — only present when the super-admin is resetting this ASM's
   // (again temporary) password.

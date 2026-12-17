@@ -54,10 +54,10 @@ const FALLBACK = '; brand has no authorized partners — skill-qualified partner
 
 let nameSeq = 0;
 /** A partner; `at` = km from the customer (null = no location), defaults to an Indore AC tech. */
-async function partner({ specs = ['AC'], at = 2, city = 'Indore', brands = [], pincodes, radius, tier, availability = 'Available', name } = {}) {
+async function partner({ specs = ['AC'], at = 2, city = 'Indore', brands = [], brandCategories = [], rating, pincodes, radius, tier, availability = 'Available', name } = {}) {
   const label = name || `Partner ${nameSeq++}`;
   const sp = await kit.flow.partner(specs, label);
-  const set = { serviceCityName: city, availability, authorizedBrands: brands.map((b) => b._id) };
+  const set = { serviceCityName: city, availability, authorizedBrands: brands.map((b) => b._id), brandCategories: brandCategories.map(([brand, ...cats]) => ({ brand: brand._id, categories: cats.map((c) => c._id) })), ...(rating ? { rating } : {}) };
   if (at != null) set.location = near(at);
   if (pincodes) set.servicePincodes = pincodes;
   if (radius) set.serviceRadiusKm = radius;
@@ -237,6 +237,88 @@ describe('Phase 6 — who is eligible for a warranty job', () => {
     const online = await partner({ at: 4 });
     const { sr } = await approve(s);
     expect(String(sr.serviceProvider)).toBe(online.id);
+  });
+});
+
+describe('brand work per category, nearest first', () => {
+  const eligibilityUrl = (id) => `/api/v1/super-admin/warranty-catalog/service-providers/${id}`;
+
+  it('a partner given LG for AC only gets LG AC jobs, never LG refrigerator jobs', async () => {
+    const s = await scenario();
+    const both = ['AC', 'Refrigerator'];
+    await partner({ specs: both, at: 1, name: 'Nearest, not LG' });
+    await partner({ specs: both, at: 1.5, brands: [s.w.lg], brandCategories: [[s.w.lg, s.w.fridge]], name: 'LG fridge only' });
+    const acOnly = await partner({ specs: both, at: 6, brands: [s.w.lg], brandCategories: [[s.w.lg, s.w.ac]], name: 'LG AC only' });
+    const { sr } = await approve(s);
+    expect(await assignedTo(sr._id)).toBe(acOnly.id);
+
+    const rank = (brand, category) => rankServiceProviders({ category, city: 'Indore', latitude: 22.72, longitude: 75.86, warranty: { brand: brand._id, pincode: '452001' } });
+    expect((await rank(s.w.lg, 'Refrigerator')).map((r) => r.serviceProvider.name)).toEqual(['LG fridge only']);
+    // Customer bookings are not touched by brand work.
+    expect(await rankServiceProviders({ category: 'AC', city: 'Indore' })).toHaveLength(3);
+  });
+
+  it('once a brand has partners, a category nobody covers waits for NCC instead of going to just anyone', async () => {
+    const s = await scenario();
+    await partner({ specs: ['AC', 'Refrigerator'], at: 1, brands: [s.w.lg], brandCategories: [[s.w.lg, s.w.fridge]], name: 'LG fridge only' });
+    const near = await partner({ at: 1, name: 'AC tech, not LG' });
+    const { saved, sr } = await approve(s);
+    expect(sr.serviceProvider).toBeNull();
+    expect(saved.flags.allocationFailed).toBe(true);
+
+    const { assignmentCheck } = await import('../src/modules/service-requests/serviceRequest.service.js');
+    const check = await assignmentCheck(sr.id);
+    expect(check.partners.find((p) => p.id === near.id)).toMatchObject({ canAssign: false, reasons: ['Not assigned to LG for AC'] });
+    // NCC can still choose someone by hand.
+    await api().patch(`/api/v1/service-requests/${sr.id}/assign`).set(bearer(s.admin.token)).send({ serviceProvider: near.id }).expect(200);
+  });
+
+  it('offers within 10 km first, then 15, then 20, and not beyond unless the partner has a bigger radius', async () => {
+    const s = await scenario();
+    const brands = [s.w.lg];
+    await partner({ at: 22, brands, rating: 5, name: '22 km' });
+    const wide = await partner({ at: 24, radius: 30, brands, rating: 5, name: '24 km, own radius 30' });
+    const twenty = await partner({ at: 18, brands, rating: 5, name: '18 km' });
+    const fifteen = await partner({ at: 13, brands, rating: 5, name: '13 km' });
+    const ten = await partner({ at: 9, brands, rating: 0.5, name: '9 km, low rating' });
+    const unknown = await partner({ at: null, brands, rating: 5, name: 'No location' });
+    const { sr } = await approve(s);
+    const order = [];
+    for (const p of [ten, fifteen, twenty, wide, unknown]) {
+      order.push(await assignedTo(sr._id));
+      await api().post(`/api/v1/service-provider/jobs/reject/${sr.id}`).set(bearer(p.token)).expect(200);
+    }
+    expect(order).toEqual([ten.id, fifteen.id, twenty.id, wide.id, unknown.id]);
+    // The 22 km partner is never offered it automatically, but NCC sees them in the shortlist.
+    expect(await assignedTo(sr._id)).toBeNull();
+    const { suggestServiceProviders, assignmentCheck } = await import('../src/modules/service-requests/serviceRequest.service.js');
+    expect((await suggestServiceProviders(sr.id)).map((p) => p.name)).toContain('22 km');
+    await ServiceProvider.updateOne({ _id: ten.id }, { location: near(40) });
+    expect((await assignmentCheck(sr.id)).partners.find((p) => p.id === ten.id).reasons[0]).toMatch(/^40(\.\d)? km away \(their limit is 25 km\)$/);
+  });
+
+  it('Super Admin sets brands by category; the partner is told, and losing a category ends its brand work', async () => {
+    const s = await scenario();
+    const sp = await partner({ specs: ['AC', 'Refrigerator'], at: 1 });
+    const [ac, fridge, lg, samsung] = [s.w.ac, s.w.fridge, s.w.lg, s.w.samsung].map((x) => String(x._id));
+    const put = (body) => api().put(eligibilityUrl(sp.id)).set(bearer(s.admin.token)).send(body);
+    const tv = await Category.create({ key: 'TV', name: 'Television' });
+
+    await put({ brands: [{ brand: lg, categories: [] }] }).expect(400);
+    await put({ brands: [{ brand: lg, categories: [String(tv._id)] }] }).expect(400);
+    await put({ brands: [{ brand: lg, categories: [ac] }, { brand: lg, categories: [fridge] }] }).expect(400);
+    const saved = (await put({ brands: [{ brand: lg, categories: [ac] }, { brand: samsung, categories: [ac, fridge] }], serviceRadiusKm: 15 }).expect(200)).body.data;
+    expect(saved.categories.map((c) => c.name)).toEqual(['Air Conditioner', 'Refrigerator']);
+    expect(saved.brands.map((b) => [b.name, b.categories.map((c) => c.name)])).toEqual([['LG', ['Air Conditioner']], ['Samsung', ['Air Conditioner', 'Refrigerator']]]);
+    expect((await Notification.findOne({ recipient: (await ServiceProvider.findById(sp.id)).user, title: 'Your brand work has changed' })).message).toBe('You can now get brand jobs for: LG (Air Conditioner); Samsung (Air Conditioner, Refrigerator).');
+
+    // The partner list can be filtered by brand, and by brand with category.
+    const count = async (q) => (await api().get(`/api/v1/super-admin/service-partners?${q}`).set(bearer(s.admin.token)).expect(200)).body.meta.total;
+    expect([await count(`brand=${lg}`), await count(`brand=${lg}&category=${ac}`), await count(`brand=${lg}&category=${fridge}`)]).toEqual([1, 1, 0]);
+
+    await api().post(`/api/v1/super-admin/service-partners/${sp.id}/categories`).set(bearer(s.admin.token)).send({ categories: [fridge] }).expect(200);
+    const after = (await api().get(eligibilityUrl(sp.id)).set(bearer(s.admin.token)).expect(200)).body.data;
+    expect(after.brands.map((b) => [b.name, b.categories.map((c) => c.name)])).toEqual([['Samsung', ['Refrigerator']]]);
   });
 });
 

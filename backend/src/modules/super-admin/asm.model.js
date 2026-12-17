@@ -14,7 +14,10 @@ const asmSchema = new mongoose.Schema(
     name: { type: String, required: true },
     email: String,
     phone: String,
+    // Base city, plus nearby cities (zones) the same manager looks after.
+    // A city belongs to at most one manager, as base or zone (asm.service.js).
     city: { type: mongoose.Schema.Types.ObjectId, ref: 'City', required: true, unique: true },
+    zones: [{ type: mongoose.Schema.Types.ObjectId, ref: 'City', index: true }],
     rating: { type: Number, default: 0 },
   },
   { timestamps: true },

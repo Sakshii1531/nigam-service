@@ -2,21 +2,18 @@
 // what happens next. NCC executives can fill the same screens for the partner.
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, BadgeCheck, Check, ClipboardCheck, FileSearch, Package, Rocket } from 'lucide-react';
+import { ArrowLeft, Check, ClipboardCheck, FileSearch, Package, Rocket } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../lib/apiClient';
 import ApplicationWizard from '../../components/partner-application/ApplicationWizard';
 import { DocStatus, NEXT_STEPS } from '../../components/partner-application/parts';
 
-const ICONS = { verification: FileSearch, assessment: ClipboardCheck, approval: BadgeCheck, kit: Package, active: Rocket };
+const ICONS = { ekyc: FileSearch, kit: Package, verification: ClipboardCheck, active: Rocket };
 const CONFETTI = ['#0D47A1', '#FFD100', '#16A34A', '#E11D48', '#0EA5E9', '#F59E0B'];
 
 /** Done / current marks come from the partner's journey on the dashboard. */
 function WhatHappensNext({ progress }) {
-  const done = key => {
-    const p = Object.fromEntries((progress || []).map(s => [s.key, s.done]));
-    return { verification: p.ekyc, assessment: p.assessment && p.certification, approval: p.approval, kit: p.kit, active: p.active }[key];
-  };
+  const done = key => (progress || []).find(s => s.key === key)?.done;
   return <section className="rounded-3xl border border-blue-100 bg-white p-5 shadow-sm">
     <h2 className="text-base font-extrabold text-[#0D47A1]">What happens next?</h2>
     <ol className="mt-4 space-y-0">{NEXT_STEPS.map(([key, title, note], i) => {

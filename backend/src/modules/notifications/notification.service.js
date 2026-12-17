@@ -30,7 +30,7 @@ const BROADCAST_USER_PAGE = 500;
 // rather than constructing a Notification doc themselves — one place owns what
 // each event actually says.
 const EVENT_TEMPLATES = {
-  'provider.onboarding': p => ({ recipient: p.user, type: 'provider', title: p.title, message: p.message, priority: 'High', cta: { label: 'View onboarding', route: p.route } }),
+  'provider.onboarding': p => ({ recipient: p.user, type: 'provider', title: p.title, message: p.message, priority: 'High', cta: { label: p.cta || 'View onboarding', route: p.route } }),
   'city.interest': p => ({ recipient: p.user, type: 'service', title: p.title, message: p.message, cta: { label: 'See requests', route: p.route } }),
   'city.launched': p => ({ recipient: p.user, type: 'service', title: p.title, message: p.message, priority: 'High', cta: { label: p.label, route: p.route } }),
   'brand.callback_due': p=>({recipient:p.user,type:'service',title:'Customer callback due',message:`${p.humanId}: ${p.remarks}`,cta:{label:'Open ticket',route:`/brand-admin/tickets/${p.warrantyClaim}`}}),

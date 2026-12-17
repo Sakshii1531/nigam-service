@@ -9,6 +9,8 @@ import { claimLinks } from './claimLinks.js';
 import { Brand } from '../super-admin/brand.model.js';
 import { ServiceRequest } from '../service-requests/serviceRequest.model.js';
 import { emit as emitNotification, emitToAdmins } from '../notifications/notification.service.js';
+import { City } from '../super-admin/city.model.js';
+import { asmForCity, nameMatchers } from '../super-admin/asmArea.js';
 
 // What the dispatch engine (service-requests/serviceRequest.service.js) tells
 // a warranty claim about its Service Job — offered, declined, timed out,
@@ -115,7 +117,7 @@ export async function markAllocationFailed(claim, reason) {
     ServiceRequest.findById(claim.serviceRequest).select('humanId').lean(),
     Brand.findById(claim.brand).select('name').lean(),
   ]);
-  await emitToAdmins('warranty.allocation_failed', {
+  const alert = {
     jobId: sr?.humanId,
     humanId: claim.humanId,
     brandName: brand?.name,
@@ -123,7 +125,19 @@ export async function markAllocationFailed(claim, reason) {
     pincode: claim.address?.pincode,
     reason,
     cta: { label: 'Assign Partner', route: claimLinks.admin(claim.id) },
-  });
+  };
+  await emitToAdmins('warranty.allocation_failed', alert);
+  await alertAreaManager(claim, alert);
+}
+
+/** The area manager whose area the brand job is in sees it in their own panel. */
+export async function alertAreaManager(claim, alert) {
+  const typed = claim.address?.city?.trim();
+  const city = typed ? await City.findOne({ name: nameMatchers([typed])[0] }).select('_id').lean() : null;
+  const asm = city ? await asmForCity(city._id) : null;
+  if (!asm?.user) return false;
+  await emitNotification('warranty.allocation_failed', { ...alert, user: asm.user, cta: { label: 'Assign Partner', route: '/super-admin/assignment' } }).catch(() => {});
+  return true;
 }
 
 export async function markAllocationFailedFor(sr, reason) {

@@ -1,5 +1,7 @@
 import { migrateLegacyProviders } from './modules/provider-onboarding/eligibility.service.js';
 import { migrateApplications, sweepExpiredLicences, runEkycReminders } from './modules/provider-onboarding/partnerApplication.service.js';
+import { ensureAsmPermissions } from './modules/super-admin/asmArea.js';
+import { runPoliceReminders } from './modules/provider-onboarding/policeVerification.service.js';
 import { expireKitCheckouts } from './modules/provider-onboarding/kit.service.js';
 import { billingSweep } from './modules/brand-crm/billing.service.js';
 import http from 'node:http';
@@ -36,6 +38,7 @@ async function main() {
   await ensureIndexes();
   await migrateLegacyProviders();
   await migrateApplications();
+  await ensureAsmPermissions();
   await reconcileCancelledBookings();
   await expireStaleServiceRequests();
 
@@ -101,6 +104,13 @@ async function main() {
       .catch((err) => console.warn('[service-partners] E-KYC reminders failed:', err.message));
   runEkycReminderSweep();
   const ekycTimer = setInterval(runEkycReminderSweep, 60 * 60 * 1000);
+  // Police verification every 2 months: reminders before, on and after the due date.
+  const runPoliceReminderSweep = () =>
+    runPoliceReminders()
+      .then(({ sent }) => sent && console.log(`[service-partners] ${sent} police verification reminder(s) sent`))
+      .catch((err) => console.warn('[service-partners] police verification reminders failed:', err.message));
+  runPoliceReminderSweep();
+  const policeTimer = setInterval(runPoliceReminderSweep, 60 * 60 * 1000);
 
   // Partner warranty SLA: warnings at 80 %, breaches at 100 % (Phase 9).
   let slaRunning = false;
@@ -165,7 +175,7 @@ async function main() {
     clearInterval(callbackTimer);
     console.log(`[server] ${signal} received, shutting down`);
     clearInterval(sweepTimer);
-    clearInterval(warrantyTimer); clearInterval(licenceTimer); clearInterval(ekycTimer);
+    clearInterval(warrantyTimer); clearInterval(licenceTimer); clearInterval(ekycTimer); clearInterval(policeTimer);
     clearInterval(slaTimer);
     clearInterval(webhookTimer);
     server.close(() => process.exit(0));

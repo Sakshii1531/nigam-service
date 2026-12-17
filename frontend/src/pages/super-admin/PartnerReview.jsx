@@ -10,7 +10,7 @@ import { apiRequest, resolveMediaUrl } from '../../lib/apiClient';
 import { useAuth } from '../../context/AuthContext';
 import { inputClass, buttonClass, secondaryButtonClass, StatusBadge, Field } from '../../components/provider-onboarding/shared';
 import { DocStatus } from '../../components/partner-application/parts';
-import { SkillsReview, Decision } from './PartnerProfile';
+import { SkillsReview, Decision, KitCard } from './PartnerProfile';
 
 const ORDER = ['selfie', 'aadhaar', 'pan', 'addressProof', 'drivingLicence', 'bankProof', 'qualification'];
 const NEEDS_NAME = ['pan', 'aadhaar', 'drivingLicence', 'bankProof'], NEEDS_DOB = ['pan', 'aadhaar', 'drivingLicence'];
@@ -140,7 +140,8 @@ export default function PartnerReview() {
     const docs = data?.application?.documents || {};
     const list = ORDER.filter(k => docs[k] && (docs[k].required || docs[k].uploaded.length || docs[k].status !== 'Not Submitted')).map(k => ({ key: k, label: docs[k].label, done: DONE.includes(docs[k].status), status: docs[k].status }));
     const skills = data?.checks?.find(c => c.key === 'skills');
-    return [...list, { key: 'skills', label: 'Skills', done: Boolean(skills?.done), status: skills?.status }, { key: 'decision', label: 'Decision', done: data?.application?.state === 'APPROVED' }];
+    const kit = data?.checks?.find(c => c.key === 'kit');
+    return [...list, { key: 'kit', label: 'Partner kit', done: Boolean(kit?.done), status: kit?.status }, { key: 'skills', label: 'Skills', done: Boolean(skills?.done), status: skills?.status }, { key: 'decision', label: 'Decision', done: data?.application?.state === 'APPROVED' }];
   }, [data]);
   // Start at the first thing that still needs a decision.
   useEffect(() => { if (data && at === null) setAt(Math.max(0, steps.findIndex(s => !s.done))); }, [data, steps, at]);
@@ -166,7 +167,10 @@ export default function PartnerReview() {
     </nav>
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
-    {step.key === 'skills' ? <section className="max-w-3xl space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    {step.key === 'kit' ? <div className="max-w-3xl space-y-4">
+      <KitCard data={data} isSuper={isSuper} />
+      <button type="button" onClick={next} className="inline-flex items-center gap-1 text-sm font-semibold text-slate-500 hover:text-slate-800">Next<ArrowRight size={14} /></button>
+    </div> : step.key === 'skills' ? <section className="max-w-3xl space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 className="flex items-center gap-2 text-lg font-extrabold"><Wrench size={18} className="text-[#0D47A1]" />Skills and service categories</h2>
       <p className="text-sm text-slate-600">Experience: <strong>{app.profile?.experienceYears != null ? `${app.profile.experienceYears}+ years` : '—'}</strong> · Qualification: <strong>{app.profile?.qualification || '—'}</strong>{acc.certifications?.some(c => c.certificateId) ? <> · NCC certificate: <strong>{acc.certifications.filter(c => c.certificateId).map(c => c.name).join(', ')}</strong></> : null}</p>
       <SkillsReview key={app.revision} id={id} app={app} canManage={canManage} onSaved={d => { setData(d); }} />

@@ -1,7 +1,7 @@
 import { Job } from '../modules/service-provider/job.model.js';
 import { ServiceProvider } from '../modules/service-provider/serviceProvider.model.js';
 import { upsertTracking } from '../modules/super-admin/liveTracking.service.js';
-import { getAsmByUserId } from '../modules/super-admin/asm.service.js';
+import { areaOfUser } from '../modules/super-admin/asmArea.js';
 import { ROLES } from '../config/constants.js';
 
 const TRACKING_ROOM = 'tracking:super-admin';
@@ -26,10 +26,10 @@ export function registerTrackingGateway(io) {
       }
       if (socket.user.role === ROLES.ASM) {
         try {
-          const asm = await getAsmByUserId(socket.user.id);
-          const cityId = asm.city?.id || asm.city?._id || asm.city;
-          if (!cityId) return ack?.({ ok: false, error: 'No zone assigned yet' });
-          socket.join(asmRoom(cityId));
+          if (!(socket.user.permissions || []).includes('tracking:view')) return ack?.({ ok: false, error: 'Missing permission: tracking:view' });
+          const area = await areaOfUser(socket.user.id);
+          if (!area?.ids.length) return ack?.({ ok: false, error: 'No zone assigned yet' });
+          for (const cityId of area.ids) socket.join(asmRoom(cityId));
           return ack?.({ ok: true });
         } catch (err) {
           return ack?.({ ok: false, error: err.message });

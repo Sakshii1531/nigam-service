@@ -10,6 +10,7 @@ import {
   Navigate,
 } from "react-router-dom";
 import { usePageTitle } from "./hooks/usePageTitle";
+import { asmCanOpen } from './components/super-admin/asmAccess';
 const Home = lazy(() => import("./pages/Home"));
 const Login = lazy(() => import("./pages/Login"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
@@ -399,7 +400,7 @@ const ScrollToTop = () => {
           ) {
             navigate("/super-admin/zone-dashboard", { replace: true });
             return;
-          } else if (!asmAllowedPaths.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+          } else if (!asmAllowedPaths.some((p) => pathname === p || pathname.startsWith(`${p}/`)) || !asmCanOpen(user, pathname)) {
             navigate("/super-admin/zone-dashboard", { replace: true });
             return;
           }

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Bell, Shield, Check } from 'lucide-react';
 import ServiceProviderBottomNav from '../../components/ServiceProviderBottomNav';
 import { apiRequest } from '../../lib/apiClient';
+import { PoliceVerificationCard } from '../../components/service-provider/PoliceVerification';
 import { LoadingSection, Skeleton, SkeletonList } from '../../components/common/Skeleton';
 
 const TONE = {
@@ -15,11 +16,13 @@ const Verification = () => {
   const navigate = useNavigate();
   const [documents, setDocuments] = useState(null); // null = still loading
   const [error, setError] = useState('');
+  const [active, setActive] = useState(false);
 
   useEffect(() => {
     apiRequest('/service-provider/profile/profile', { auth: true })
       .then((res) => {
         const v = res?.verification || {};
+        setActive(res?.status === 'Active');
         // Admin approval is the KYC review. Partners approved before approval
         // started recording per-document statuses still carry the 'Pending'
         // defaults, so an active account's pending documents read as verified.
@@ -108,7 +111,7 @@ const Verification = () => {
           </h2>
           <p className="text-xs text-slate-500 text-center">
             {allVerified
-              ? 'Your documents are verified. Job eligibility also depends on approval and kit receipt.'
+              ? active ? 'Your documents are verified.' : 'Your documents are verified. Jobs open after your kit is received and NCC gives the final approval.'
               : 'Some documents are still being reviewed. You will be notified once they clear.'}
           </p>
         </div>
@@ -119,6 +122,8 @@ const Verification = () => {
             {error}
           </div>
         )}
+
+        <PoliceVerificationCard />
 
         {/* Documents List */}
         <div className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm">
