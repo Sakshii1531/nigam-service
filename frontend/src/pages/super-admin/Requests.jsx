@@ -35,6 +35,15 @@ import {
   FileText,
 } from 'lucide-react';
 
+// Same buckets as the dashboard report (analytics.service.js).
+const countByStatus = (items) => items.reduce((n, { status }) => {
+  if (status === 'New') n.open += 1;
+  else if (status === 'Assigned') n.assigned += 1;
+  else if (status === 'Closed') n.completed += 1;
+  else if (status !== 'Cancelled') n.inProgress += 1;
+  return n;
+}, { open: 0, assigned: 0, inProgress: 0, completed: 0 });
+
 const STATUS_BUCKET = {
   New: 'Pending',
   Reschedule: 'Pending',
@@ -100,9 +109,11 @@ const Requests = () => {
   };
 
   const loadRequests = React.useCallback(async () => {
+    let loaded = null;
     try {
       const res = await apiRequest('/service-requests?limit=200&sort=-createdAt', { auth: true });
       const items = Array.isArray(res) ? res : [];
+      loaded = items;
       const nextRequests = items.map(item => {
         const bk = item.booking && typeof item.booking === 'object' ? item.booking : null;
         const addr = bk?.address || (item.user?.addresses?.length ? item.user.addresses[0] : null);
@@ -191,7 +202,9 @@ const Requests = () => {
       setStats(dashData?.requests || { open: 0, assigned: 0, inProgress: 0, completed: 0 });
       setOpenEscalations(dashData?.openEscalations ?? 0);
     } catch (err) {
-      console.warn('[requests] Could not load dashboard stats:', err.message);
+      // Area managers may not read the all-India report: count their own area's list instead.
+      if (loaded) setStats(countByStatus(loaded));
+      else console.warn('[requests] Could not load dashboard stats:', err.message);
     }
   }, []);
 

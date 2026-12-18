@@ -84,9 +84,9 @@ export default function OnboardingJourney() {
           <Tile to="/service-provider/skills-certifications" icon={Award} title="Skill & Certification" text="Take skill tests and earn NCC certificates." badge={data.certified ? <StatusBadge tone="green">Certified</StatusBadge> : null} />
           <Tile to="/service-provider/academy" icon={BookOpen} title="NCC Academy" text="Training videos to prepare for your skill tests." />
           <Tile to="/service-provider/profile" icon={User} title="Profile" text="Your details, password and settings." />
-          <Tile icon={Wrench} title="Jobs" text="Opens after activation." locked={!ready} to="/service-provider/dashboard" />
-          <Tile icon={Wallet} title="Earnings & payouts" text="Opens after activation." locked={!ready} to="/service-provider/earnings" />
-          <Tile icon={Boxes} title="Inventory & parts" text="Opens after activation." locked={!ready} to="/service-provider/inventory" />
+          <Tile icon={Wrench} title="Jobs" text={ready ? 'Job offers and your jobs in progress.' : 'Opens after activation.'} locked={!ready} to="/service-provider/dashboard" />
+          <Tile icon={Wallet} title="Earnings & payouts" text={ready ? 'What you have earned and your payouts.' : 'Opens after activation.'} locked={!ready} to="/service-provider/earnings" />
+          <Tile icon={Boxes} title="Inventory & parts" text={ready ? 'Your spare parts and stock.' : 'Opens after activation.'} locked={!ready} to="/service-provider/inventory" />
           <Tile icon={Package} title="Partner kit" text={data.canBuyKits ? 'Order your kit and track delivery.' : 'Opens after your E-KYC is verified.'} locked={!data.canBuyKits} to="/service-provider/kits" />
         </section>
         {app && app.submittedAt && <div className="grid items-start gap-6 lg:grid-cols-2">
