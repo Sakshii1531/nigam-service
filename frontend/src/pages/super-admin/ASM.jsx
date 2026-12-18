@@ -43,6 +43,7 @@ const ASM = () => {
   const [cities, setCities] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   // Deep-linked here from a service provider's row/profile (?asm=<id>) — see
@@ -117,11 +118,11 @@ const ASM = () => {
   const handleAddAsm = async (e) => {
     e.preventDefault();
     if (!newAsmCity) {
-      setError('Create a city first — an ASM must be assigned to one.');
+      setFormError('Create a city first — an ASM must be assigned to one.');
       return;
     }
     if (newAsmPassword.length < 6) {
-      setError('Set a temporary password of at least 6 characters — the ASM replaces it themselves on first login.');
+      setFormError('Set a temporary password of at least 6 characters — the ASM replaces it themselves on first login.');
       return;
     }
     setSaving(true);
@@ -145,7 +146,7 @@ const ASM = () => {
       setError('');
       showToast('New Area Service Manager added successfully!');
     } catch (err) {
-      setError(`Could not create ASM: ${err.message}`);
+      setFormError(`Could not create ASM: ${err.message}`);
     } finally {
       setSaving(false);
     }
@@ -161,6 +162,7 @@ const ASM = () => {
     setEditAsmPassword('');
     setEditAsmZones(asm.zones.map((z) => z.id || z._id));
     setEditAsmPermissions(asm.permissions || []);
+    setFormError('');
     setIsEditModalOpen(true);
   };
 
@@ -188,7 +190,7 @@ const ASM = () => {
   const handleEditAsm = async (e) => {
     e.preventDefault();
     if (editAsmPassword && editAsmPassword.length < 6) {
-      setError('New temporary password must be at least 6 characters.');
+      setFormError('New temporary password must be at least 6 characters.');
       return;
     }
     setSaving(true);
@@ -215,7 +217,7 @@ const ASM = () => {
       setIsEditModalOpen(false);
       showToast('ASM details updated successfully!');
     } catch (err) {
-      setError(`Could not update ASM: ${err.message}`);
+      setFormError(`Could not update ASM: ${err.message}`);
     } finally {
       setSaving(false);
     }
@@ -331,7 +333,7 @@ const ASM = () => {
             </div>
 
             <button 
-              onClick={() => setIsModalOpen(true)}
+              onClick={() => { setFormError(''); setIsModalOpen(true); }}
               className="bg-[#0D47A1] hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shadow-xs hover:shadow-md"
             >
               <UserPlus size={16} /> Add New ASM
@@ -529,6 +531,8 @@ const ASM = () => {
                 <p className="text-[10px] text-slate-400 mt-1">Share this with the ASM directly. It only gets them in the door — first login forces them to set their own password, and only they'll know it after that.</p>
               </div>
 
+              {formError && <p role="alert" className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">{formError}</p>}
+
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
@@ -618,6 +622,8 @@ const ASM = () => {
                 />
                 <p className="text-[10px] text-slate-400 mt-1">Setting this resets their login — they'll need this one-time password to sign in and will be asked to set their own again.</p>
               </div>
+
+              {formError && <p role="alert" className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">{formError}</p>}
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
