@@ -1032,11 +1032,11 @@ const Dashboard = ({ defaultType }) => {
             <div
               key={banner.id}
               className="bg-white rounded-2xl shadow-sm border border-border-color overflow-hidden min-w-[85vw] max-w-full sm:min-w-85 md:min-w-full md:w-full shrink-0 snap-center hover:shadow-md transition-shadow">
-              <div className="relative h-32 sm:h-36 md:h-auto md:aspect-[3.35/1] w-full">
+              <div className="relative h-32 sm:h-36 md:h-auto md:aspect-[3.35/1] w-full bg-white">
                 <img
                   src={banner.image}
                   alt="Service Banner"
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain"
                 />
               </div>
             </div>
@@ -1124,11 +1124,11 @@ const Dashboard = ({ defaultType }) => {
                 key={banner.id}
                 onClick={banner.link ? () => openCardLink(banner.link, navigate) : undefined}
                 className={`bg-white rounded-2xl shadow-sm border border-border-color overflow-hidden min-w-[85vw] max-w-full sm:min-w-85 md:min-w-full md:w-full shrink-0 snap-center hover:shadow-md transition-shadow ${banner.link ? "cursor-pointer" : ""}`}>
-                <div className="relative h-32 sm:h-36 md:h-auto md:aspect-[3.8/1] w-full">
+                <div className="relative h-32 sm:h-36 md:h-auto md:aspect-[3.8/1] w-full bg-white">
                   <img
                     src={banner.image}
                     alt="Warranty Banner"
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-contain"
                   />
                 </div>
               </div>
