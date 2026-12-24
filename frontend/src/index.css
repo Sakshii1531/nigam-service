@@ -267,9 +267,14 @@ html {
   }
 }
 
-/* Super Admin Sidebar toggle transitions */
-.admin-sidebar-collapsed .ml-64,
-.admin-sidebar-collapsed [class*="ml-64"] {
+/* Super Admin & Brand Admin Sidebar toggle transitions (strictly scoped per panel) */
+html.admin-sidebar-collapsed body.super-admin-active .ml-64,
+html.admin-sidebar-collapsed body.super-admin-active [class*="ml-64"] {
+  margin-left: 0 !important;
+}
+
+html.brand-sidebar-collapsed body.brand-admin-active .ml-64,
+html.brand-sidebar-collapsed body.brand-admin-active [class*="ml-64"] {
   margin-left: 0 !important;
 }
 

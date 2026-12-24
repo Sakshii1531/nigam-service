@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { Bell, ChevronDown, User, LogOut, Phone, Calendar, Copy, Check, Mail } from 'lucide-react';
+import { Bell, ChevronDown, User, LogOut, Phone, Calendar, Copy, Check, Mail, Menu } from 'lucide-react';
 import { useNotifications } from '../../context/NotificationContext';
 import { apiRequest } from '../../lib/apiClient';
 
@@ -66,10 +66,21 @@ const Topbar = ({ title, subtitle }) => {
   return (
     <div className="h-16 bg-white border-b border-[#E2E8F0] flex items-center justify-between px-6 sticky top-0 z-30 gap-4">
       
-      {/* Left: Title */}
-      <div className="flex flex-col justify-center min-w-40">
-        <h1 className="text-base font-bold text-[#1E293B] font-sans leading-tight">{title}</h1>
-        {subtitle && <p className="text-[10px] text-[#64748B] leading-tight">{subtitle}</p>}
+      {/* Left: Sidebar Toggle + Title */}
+      <div className="flex items-center gap-3 min-w-40">
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event('brand-sidebar:toggle'))}
+          aria-label="Toggle sidebar"
+          title="Toggle sidebar"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-[#334155] hover:bg-[#E8EFF7] hover:text-[#0D47A1] transition-colors cursor-pointer"
+        >
+          <Menu size={18} />
+        </button>
+        <div className="flex flex-col justify-center min-w-0">
+          <h1 className="text-base font-bold text-[#1E293B] font-sans leading-tight truncate">{title}</h1>
+          {subtitle && <p className="text-[10px] text-[#64748B] leading-tight truncate">{subtitle}</p>}
+        </div>
       </div>
 
       {/* Center: Toll-free + Date Range */}

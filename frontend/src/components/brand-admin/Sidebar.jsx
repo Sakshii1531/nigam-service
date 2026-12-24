@@ -32,6 +32,9 @@ import {
 
 const Sidebar = () => {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem('brand-sidebar-collapsed') === 'true'; } catch { return false; }
+  });
   const [openEscalations, setOpenEscalations] = useState(0);
   const [workCount,setWorkCount]=useState(0);
   const [supportPhone, setSupportPhone] = useState('');
@@ -121,12 +124,26 @@ const Sidebar = () => {
     }
   };
 
+  useEffect(() => {
+    document.documentElement.classList.toggle('brand-sidebar-collapsed', collapsed);
+    try { localStorage.setItem('brand-sidebar-collapsed', String(collapsed)); } catch { /* ignore */ }
+  }, [collapsed]);
+
+  useEffect(() => {
+    const onToggle = () => setCollapsed((c) => !c);
+    window.addEventListener('brand-sidebar:toggle', onToggle);
+    return () => {
+      window.removeEventListener('brand-sidebar:toggle', onToggle);
+      document.documentElement.classList.remove('brand-sidebar-collapsed');
+    };
+  }, []);
+
   const navLink = ({ isActive }) =>
     'flex items-center gap-2.5 px-3 py-2 rounded-xl text-[12px] font-semibold transition-all whitespace-nowrap ' +
     (isActive ? 'bg-[#1565C0] text-white shadow-sm' : 'text-blue-100 hover:bg-[#1a3a8a] hover:text-white');
 
   return (
-    <div className="w-64 bg-[#0D2B6B] h-screen flex flex-col fixed left-0 top-0 z-20">
+    <div className={`w-64 bg-[#0D2B6B] h-screen flex flex-col fixed left-0 top-0 z-20 transition-transform duration-300 ease-in-out ${collapsed ? '-translate-x-full' : 'translate-x-0'}`}>
       <div ref={scrollContainerRef} className="p-4 overflow-y-auto flex-1 pb-2 scrollbar-thin">
 
         {/* Logo */}
