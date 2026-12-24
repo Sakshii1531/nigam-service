@@ -1,17 +1,442 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Package, RefreshCw, Truck } from 'lucide-react';
-import { apiRequest } from '../../lib/apiClient';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Eye, IdCard, Package, RefreshCw, Search, Truck, X, CheckCircle2 } from 'lucide-react';
+import { apiRequest, resolveMediaUrl } from '../../lib/apiClient';
 import AdminFrame from '../../components/provider-onboarding/AdminFrame';
+import { PartnerIdCardModal } from '../../components/provider-onboarding/PartnerIdCard';
 import { buttonClass, inputClass, secondaryButtonClass, Field, Timeline, money, label, StatusBadge } from '../../components/provider-onboarding/shared';
-function Order({ order, refresh }) {
-  const [courier, setCourier] = useState(''), [tracking, setTracking] = useState(''), [exception, setException] = useState(''), [insert, setInsert] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const path = `/super-admin/provider-kit-orders/${order.id}`, next = { Processing: 'Packed', Packed: 'Shipped', Shipped: 'Delivered' }[order.status];
-  async function run(fn) { setBusy(true); setError(''); try { await fn(); await refresh(); } catch (e) { setError(e.message); } finally { setBusy(false); } }
-  return <article className="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm sm:p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Kit order</p><h2 className="mt-1 font-bold">{order.humanId}</h2><p className="mt-1 text-xs text-slate-500">{order.serviceProvider?.name || 'Provider'}</p></div><p className="text-xl font-extrabold">{money(order.total)}</p></div><div className="flex flex-wrap gap-2"><StatusBadge>{label(order.status)}</StatusBadge><StatusBadge tone={order.paymentStatus === 'Paid' ? 'green' : 'amber'}>Payment {label(order.paymentStatus)}</StatusBadge></div><ul className="space-y-2 rounded-xl bg-slate-50 p-4 text-xs text-slate-600">{order.items.map(i => <li key={i.kit}>{i.name} × {i.quantity}{i.qualifiesForOnboarding ? ' · Qualifying onboarding kit' : ''}</li>)}</ul><p className="rounded-xl border border-slate-100 p-4 text-xs leading-6 text-slate-500">Ship to <strong className="text-slate-700">{order.recipient.name}</strong>, {order.recipient.phone}<br />{order.recipient.house}, {order.recipient.landmark}, {order.recipient.city}, {order.recipient.state} {order.recipient.pincode}</p>{order.trackingNumber && <p>Courier {order.courier} · Tracking {order.trackingNumber}</p>}{error && <p role="alert" className="text-red-700">{error}</p>}{next && order.paymentStatus === 'Paid' && <form onSubmit={e => { e.preventDefault(); run(async () => { await apiRequest(`${path}/fulfil`, { method: 'POST', auth: true, body: { status: next, ...(next === 'Shipped' ? { courier, trackingNumber: tracking } : {}) } }); setInsert(null); }); }} className="space-y-3">{next === 'Shipped' && <><p className="text-amber-800">Print and place the receipt code inside the parcel before shipping.</p><Field title="Courier"><input className={inputClass} required value={courier} onChange={e => setCourier(e.target.value)} /></Field><Field title="Tracking number"><input className={inputClass} required value={tracking} onChange={e => setTracking(e.target.value)} /></Field></>}<button className={buttonClass} disabled={busy}>Mark {next}</button></form>}{order.status === 'Packed' && <div><button disabled={busy} className={buttonClass} onClick={() => run(async () => setInsert(await apiRequest(`${path}/packing-insert`, { auth: true })))}>Show receipt insert for packing</button>{insert && <section className="border-2 border-dashed p-5 mt-3" aria-label="Receipt insert"><h3 className="font-bold">Nigam Care kit receipt</h3><p>{insert.humanId}</p><p className="font-mono text-xl tracking-widest">{insert.code}</p><p>Enter this code in the provider app after receiving your kit.</p><button onClick={() => window.print()} className="underline">Print insert</button></section>}</div>}{['Shipped', 'Delivered'].includes(order.status) && <details className="rounded-xl border border-slate-100 p-4 text-xs"><summary className="mb-3 cursor-pointer font-semibold text-[#0D47A1]">Receipt verification exception</summary><p className="text-sm text-slate-600">Use only after confirming delivery with evidence when the parcel code cannot be recovered. The reason is audited.</p><form className="space-y-2" onSubmit={e => { e.preventDefault(); run(() => apiRequest(`${path}/receipt-exception`, { method: 'POST', auth: true, body: { exceptionReason: exception } })); }}><Field title="Verification evidence and exception reason"><textarea className={inputClass} minLength={3} required value={exception} onChange={e => setException(e.target.value)} /></Field><button className={buttonClass} disabled={busy}>Record verified receipt exception</button></form></details>}{['Paid', 'PaymentReview'].includes(order.paymentStatus) && <details className="rounded-xl border border-slate-100 p-4 text-xs"><summary className="mb-3 cursor-pointer font-semibold text-[#0D47A1]">Cancel / return and refund this kit order</summary><p className="text-sm text-slate-600">This refunds the full order amount. Refunding the only qualifying kit blocks new jobs; existing jobs and history remain.</p><form className="space-y-2" onSubmit={e => { e.preventDefault(); run(() => apiRequest(`${path}/refund`, { method: 'POST', auth: true, body: { reason: exception } })); }}><Field title="Refund reason"><textarea className={inputClass} required minLength={3} value={exception} onChange={e => setException(e.target.value)} /></Field><button className={buttonClass} disabled={busy}>Refund {money(order.total)}</button></form></details>}{order.paymentStatus === 'RefundPending' && <button className={buttonClass} disabled={busy} onClick={() => run(() => apiRequest(`${path}/recover-refund`, { method: 'POST', auth: true }))}>Check refund status</button>}<details className="rounded-xl border border-slate-100 p-4 text-xs"><summary className="mb-3 cursor-pointer font-semibold text-[#0D47A1]">Order events and delivery help</summary><Timeline events={order.events} /></details></article>;
+
+const TABS = [
+  { id: 'all', label: 'All' },
+  { id: 'to_pack', label: 'To pack', match: o => o.status === 'Processing' && o.paymentStatus === 'Paid' },
+  { id: 'ready', label: 'Ready to ship', match: o => o.status === 'Packed' && o.paymentStatus === 'Paid' },
+  { id: 'in_delivery', label: 'In delivery', match: o => o.status === 'Shipped' },
+  { id: 'delivered', label: 'Delivered', match: o => ['Delivered', 'ReceiptVerified'].includes(o.status) },
+  { id: 'closed', label: 'Cancelled / Failed', match: o => ['Cancelled', 'Returned'].includes(o.status) || o.paymentStatus === 'Failed' },
+];
+
+const NEXT_STATUS = { Processing: 'Packed', Packed: 'Shipped', Shipped: 'Delivered' };
+
+function statusTone(status) {
+  if (['Delivered', 'ReceiptVerified'].includes(status)) return 'green';
+  if (['Processing', 'Packed', 'Shipped'].includes(status)) return 'blue';
+  if (['Cancelled', 'Returned'].includes(status)) return 'red';
+  return 'slate';
 }
+
+function OrderDrawer({ order, onClose, refresh }) {
+  const [courier, setCourier] = useState(order.courier || '');
+  const [tracking, setTracking] = useState(order.trackingNumber || '');
+  const [exception, setException] = useState('');
+  const [refundReason, setRefundReason] = useState('');
+  const [showIdCard, setShowIdCard] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const path = `/super-admin/provider-kit-orders/${order.id}`;
+  const next = NEXT_STATUS[order.status];
+  const idPhoto = order.idCardPhotoUrl || order.serviceProvider?.avatar || '';
+  const hasQualifying = order.items?.some(i => i.qualifiesForOnboarding);
+
+  async function run(fn) {
+    setBusy(true);
+    setError('');
+    try {
+      await fn();
+      await refresh();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-xs" role="dialog" aria-modal="true" aria-labelledby="kit-drawer-title" onClick={onClose}>
+      <aside className="flex h-full w-full max-w-lg flex-col bg-white shadow-2xl" onClick={e => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-6 py-4">
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Kit Order Details</p>
+            <h2 id="kit-drawer-title" className="mt-0.5 truncate text-lg font-extrabold text-slate-900">{order.humanId}</h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {order.serviceProvider?.name || 'Provider'}
+              {order.serviceProvider?.humanId ? ` · ${order.serviceProvider.humanId}` : ''}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close details" className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              <StatusBadge tone={statusTone(order.status)}>{label(order.status)}</StatusBadge>
+              <StatusBadge tone={order.paymentStatus === 'Paid' ? 'green' : 'amber'}>Payment {label(order.paymentStatus)}</StatusBadge>
+            </div>
+            <p className="text-xl font-extrabold text-slate-900">{money(order.total)}</p>
+          </div>
+
+          {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">{error}</p>}
+
+          {hasQualifying && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50/60 p-3.5 text-xs">
+              <div className="flex items-center gap-3 min-w-0">
+                {idPhoto ? (
+                  <img src={resolveMediaUrl(idPhoto)} alt="ID card photo" className="h-14 w-14 shrink-0 rounded-xl border border-blue-200 bg-white object-cover" />
+                ) : (
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-white text-[#0D47A1]">
+                    <IdCard size={22} />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="font-bold text-[#0D47A1]">Partner ID Card</p>
+                  <p className="mt-0.5 text-slate-600">{order.idCardPhotoUrl ? 'Custom photo uploaded at checkout' : idPhoto ? 'Using partner profile photo' : 'No photo uploaded yet'}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowIdCard(true)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#0D47A1] px-3 py-2 text-xs font-bold text-white hover:bg-[#09377E]"
+              >
+                <IdCard size={13} />
+                Preview / Print ID Card
+              </button>
+            </div>
+          )}
+
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Items</p>
+            <ul className="mt-2 space-y-1.5 text-xs text-slate-700">
+              {order.items.map(i => (
+                <li key={i.kit} className="flex items-center justify-between gap-2">
+                  <span>{i.name} × {i.quantity}{i.qualifiesForOnboarding ? ' · Qualifying' : ''}</span>
+                  <span className="font-semibold">{money((i.price || 0) * i.quantity)}</span>
+                </li>
+              ))}
+            </ul>
+            {(order.gstTotal > 0 || order.subtotal != null) && (
+              <div className="mt-3 space-y-1 border-t border-slate-200 pt-3 text-xs text-slate-600">
+                <div className="flex justify-between"><span>Subtotal (before GST)</span><span>{money(order.subtotal)}</span></div>
+                {order.gstTotal > 0 && <div className="flex justify-between"><span>GST</span><span>{money(order.gstTotal)}</span></div>}
+                <div className="flex justify-between"><span>Shipping</span><span>{order.shipping ? money(order.shipping) : 'Free'}</span></div>
+                <div className="flex justify-between border-t border-slate-200 pt-1.5 font-bold text-slate-900"><span>Total</span><span>{money(order.total)}</span></div>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-200/80 p-4 text-xs leading-6 text-slate-600">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Shipping Address</p>
+            <p className="mt-1.5">
+              <strong className="text-slate-800">{order.recipient.name}</strong> · {order.recipient.phone}<br />
+              {order.recipient.house}{order.recipient.landmark ? `, ${order.recipient.landmark}` : ''}<br />
+              {order.recipient.city}, {order.recipient.state} {order.recipient.pincode}
+            </p>
+            {order.trackingNumber && (
+              <p className="mt-2 rounded-lg bg-blue-50 px-3 py-1.5 font-medium text-[#0D47A1]">
+                Courier: {order.courier} · Tracking: {order.trackingNumber}
+              </p>
+            )}
+          </div>
+
+          {next && order.paymentStatus === 'Paid' && (
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                run(async () => {
+                  await apiRequest(`${path}/fulfil`, {
+                    method: 'POST',
+                    auth: true,
+                    body: {
+                      status: next,
+                      ...(next === 'Shipped'
+                        ? {
+                            ...(courier.trim() ? { courier: courier.trim() } : {}),
+                            ...(tracking.trim() ? { trackingNumber: tracking.trim() } : {}),
+                          }
+                        : {}),
+                    },
+                  });
+                });
+              }}
+              className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4"
+            >
+              <p className="text-xs font-bold text-[#0D47A1]">Next step: Mark {next}</p>
+              {next === 'Delivered' && (
+                <p className="text-xs text-slate-600">Marking Delivered unlocks jobs automatically for an approved partner.</p>
+              )}
+              {next === 'Shipped' && (
+                <>
+                  <p className="text-xs text-slate-500">Courier &amp; tracking are optional (leave blank for local/hand delivery).</p>
+                  <Field title="Courier (optional)">
+                    <input className={inputClass} value={courier} onChange={e => setCourier(e.target.value)} placeholder="e.g. Delhivery" />
+                  </Field>
+                  <Field title="Tracking number (optional)">
+                    <input className={inputClass} value={tracking} onChange={e => setTracking(e.target.value)} placeholder="e.g. TRK123456" />
+                  </Field>
+                </>
+              )}
+              <button className={`${buttonClass} w-full`} disabled={busy}>
+                {busy ? 'Updating…' : `Mark ${next}`}
+              </button>
+            </form>
+          )}
+
+          {['Shipped', 'Delivered'].includes(order.status) && (
+            <details className="rounded-xl border border-slate-200 p-4 text-xs">
+              <summary className="cursor-pointer font-semibold text-slate-700">Receipt verification exception</summary>
+              <p className="mt-2 text-slate-500">Use only if recording verified receipt manually with evidence. Audited.</p>
+              <form className="mt-3 space-y-2" onSubmit={e => { e.preventDefault(); run(() => apiRequest(`${path}/receipt-exception`, { method: 'POST', auth: true, body: { exceptionReason: exception } })); }}>
+                <Field title="Verification evidence and reason">
+                  <textarea className={inputClass} minLength={3} required value={exception} onChange={e => setException(e.target.value)} />
+                </Field>
+                <button className={secondaryButtonClass} disabled={busy}>Record verified receipt</button>
+              </form>
+            </details>
+          )}
+
+          {['Paid', 'PaymentReview'].includes(order.paymentStatus) && (
+            <details className="rounded-xl border border-slate-200 p-4 text-xs">
+              <summary className="cursor-pointer font-semibold text-red-700">Cancel / return and refund</summary>
+              <p className="mt-2 text-slate-500">Refunds the full order amount. Refunding the only qualifying kit blocks new jobs.</p>
+              <form className="mt-3 space-y-2" onSubmit={e => { e.preventDefault(); run(() => apiRequest(`${path}/refund`, { method: 'POST', auth: true, body: { reason: refundReason } })); }}>
+                <Field title="Refund reason">
+                  <textarea className={inputClass} required minLength={3} value={refundReason} onChange={e => setRefundReason(e.target.value)} />
+                </Field>
+                <button className="inline-flex items-center justify-center rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50" disabled={busy}>
+                  Refund {money(order.total)}
+                </button>
+              </form>
+            </details>
+          )}
+
+          {order.paymentStatus === 'RefundPending' && (
+            <button className={buttonClass} disabled={busy} onClick={() => run(() => apiRequest(`${path}/recover-refund`, { method: 'POST', auth: true }))}>
+              Check refund status
+            </button>
+          )}
+
+          <details className="rounded-xl border border-slate-200 p-4 text-xs">
+            <summary className="cursor-pointer font-semibold text-slate-700">Order events &amp; delivery help</summary>
+            <div className="mt-3">
+              <Timeline events={order.events} />
+            </div>
+          </details>
+        </div>
+      </aside>
+      <PartnerIdCardModal
+        open={showIdCard}
+        onClose={() => setShowIdCard(false)}
+        card={{
+          name: order.serviceProvider?.name || order.recipient?.name,
+          humanId: order.serviceProvider?.humanId,
+          phone: order.serviceProvider?.phone || order.recipient?.phone,
+          city: order.serviceProvider?.serviceCityName || order.recipient?.city,
+          photoUrl: idPhoto,
+          issuedAt: order.createdAt,
+          status: ['Delivered', 'ReceiptVerified'].includes(order.status) ? 'Verified' : 'Authorized',
+        }}
+      />
+    </div>
+  );
+}
+
 export default function ProviderKitOrders() {
-  const [orders, setOrders] = useState([]), [error, setError] = useState(''), [filter, setFilter] = useState('');
-  const refresh = useCallback(async () => { try { setOrders(await apiRequest('/super-admin/provider-kit-orders', { auth: true })); setError(''); } catch (e) { setError(e.message); } }, []);
-  useEffect(() => { refresh(); const timer = setInterval(refresh, 15000); return () => clearInterval(timer); }, [refresh]);
-  return <AdminFrame title="Provider kit orders" subtitle="Payment, packing, shipping and receipt verification"><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#0D47A1]">Fulfillment desk</p><h2 className="mt-2 text-2xl font-extrabold tracking-tight">Partner kit deliveries</h2><p className="mt-2 text-sm text-slate-500">Pack, ship and follow each order through verified receipt.</p></div><button onClick={refresh} className={secondaryButtonClass}><RefreshCw size={15} />Refresh</button></div><div className="grid gap-3 sm:grid-cols-3">{[{ name: 'To pack', value: orders.filter(o => o.status === 'Processing' && o.paymentStatus === 'Paid').length, icon: Package }, { name: 'Ready to ship', value: orders.filter(o => o.status === 'Packed' && o.paymentStatus === 'Paid').length, icon: Truck }, { name: 'In delivery', value: orders.filter(o => o.status === 'Shipped').length, icon: Truck }].map(item => <div key={item.name} className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><item.icon size={22} className="text-[#0D47A1]" /><div><p className="text-xs text-slate-500">{item.name}</p><p className="mt-1 text-2xl font-extrabold">{item.value}</p></div></div>)}</div><div className="max-w-xs"><Field title="Order status"><select className={inputClass} value={filter} onChange={e => setFilter(e.target.value)}><option value="">All orders</option>{['AwaitingPayment', 'Processing', 'Packed', 'Shipped', 'Delivered', 'ReceiptVerified', 'Cancelled', 'Returned'].map(s => <option key={s}>{s}</option>)}</select></Field></div>{error && <p role="alert" className="text-red-700">{error}</p>}{orders.filter(o => !filter || o.status === filter).length === 0 && <p className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-400">No orders in this view.</p>}<div className="grid items-start gap-5 2xl:grid-cols-2">{orders.filter(o => !filter || o.status === filter).map(o => <Order key={o.id} order={o} refresh={refresh} />)}</div></AdminFrame>;
+  const [orders, setOrders] = useState([]);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState('all');
+  const [search, setSearch] = useState('');
+  const [selectedId, setSelectedId] = useState(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setOrders(await apiRequest('/super-admin/provider-kit-orders', { auth: true }));
+      setError('');
+    } catch (e) {
+      setError(e.message);
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, 15000);
+    return () => clearInterval(timer);
+  }, [refresh]);
+
+  const counts = useMemo(() => {
+    const out = { all: orders.length };
+    for (const t of TABS) {
+      if (t.match) out[t.id] = orders.filter(t.match).length;
+    }
+    return out;
+  }, [orders]);
+
+  const filtered = useMemo(() => {
+    const activeTab = TABS.find(t => t.id === tab);
+    const q = search.trim().toLowerCase();
+    return orders.filter(o => {
+      if (activeTab?.match && !activeTab.match(o)) return false;
+      if (!q) return true;
+      return [
+        o.humanId,
+        o.serviceProvider?.name,
+        o.serviceProvider?.humanId,
+        o.recipient?.phone,
+        o.recipient?.city,
+        o.items?.map(i => i.name).join(' '),
+      ].some(v => String(v || '').toLowerCase().includes(q));
+    });
+  }, [orders, tab, search]);
+
+  const selectedOrder = useMemo(() => orders.find(o => o.id === selectedId) || null, [orders, selectedId]);
+
+  return (
+    <AdminFrame title="Provider kit orders" subtitle="Payment, packing, shipping and delivery">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#0D47A1]">Fulfillment desk</p>
+          <h2 className="mt-1 text-2xl font-extrabold tracking-tight">Partner kit deliveries</h2>
+          <p className="mt-1 text-sm text-slate-500">Click any order to view ID card photo, GST breakup, shipping details and actions.</p>
+        </div>
+        <button onClick={refresh} className={secondaryButtonClass}>
+          <RefreshCw size={15} />Refresh
+        </button>
+      </div>
+
+      {/* Clickable Summary / Filter Tabs */}
+      <div className="grid gap-3 sm:grid-cols-4">
+        {[
+          { id: 'to_pack', name: 'To pack', value: counts.to_pack || 0, icon: Package },
+          { id: 'ready', name: 'Ready to ship', value: counts.ready || 0, icon: Truck },
+          { id: 'in_delivery', name: 'In delivery', value: counts.in_delivery || 0, icon: Truck },
+          { id: 'delivered', name: 'Delivered', value: counts.delivered || 0, icon: CheckCircle2 },
+        ].map(item => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setTab(tab === item.id ? 'all' : item.id)}
+            className={`flex items-center gap-4 rounded-2xl border p-4 text-left shadow-sm transition-all ${
+              tab === item.id
+                ? 'border-[#0D47A1] bg-blue-50/70 ring-1 ring-[#0D47A1]/20'
+                : 'border-slate-200 bg-white hover:border-blue-200'
+            }`}
+          >
+            <item.icon size={20} className="shrink-0 text-[#0D47A1]" />
+            <div>
+              <p className="text-xs text-slate-500">{item.name}</p>
+              <p className="mt-0.5 text-2xl font-extrabold text-slate-900">{item.value}</p>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      {/* Tabs + Search Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5">
+          {TABS.map(t => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                tab === t.id
+                  ? 'bg-[#0D47A1] text-white'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {t.label} <span className="ml-1 opacity-75">{counts[t.id] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+        <div className="relative w-full sm:w-72">
+          <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search order ID, partner, phone, city…"
+            className={`${inputClass} pl-9`}
+          />
+        </div>
+      </div>
+
+      {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+
+      {/* Compact Fulfillment Table */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Order</th>
+                <th className="px-4 py-3">Partner</th>
+                <th className="px-4 py-3">Kit</th>
+                <th className="px-4 py-3">Total</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Payment</th>
+                <th className="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-400">
+                    No kit orders match this filter.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map(o => {
+                  const next = NEXT_STATUS[o.status];
+                  return (
+                    <tr
+                      key={o.id}
+                      onClick={() => setSelectedId(o.id)}
+                      className="cursor-pointer transition-colors hover:bg-blue-50/40"
+                    >
+                      <td className="px-4 py-3 font-bold text-slate-900">{o.humanId}</td>
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-slate-800">{o.serviceProvider?.name || 'Provider'}</p>
+                        <p className="text-xs text-slate-500">
+                          {o.serviceProvider?.humanId || ''}{o.recipient?.city ? ` · ${o.recipient.city}` : ''}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600">
+                        {o.items?.map(i => `${i.name} × ${i.quantity}`).join(', ')}
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-bold text-slate-900">{money(o.total)}</p>
+                        {o.gstTotal > 0 && <p className="text-[11px] text-slate-400">GST {money(o.gstTotal)}</p>}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge tone={statusTone(o.status)}>{label(o.status)}</StatusBadge>
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge tone={o.paymentStatus === 'Paid' ? 'green' : 'amber'}>{label(o.paymentStatus)}</StatusBadge>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            setSelectedId(o.id);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-[#0D47A1] hover:border-blue-200 hover:bg-blue-50"
+                        >
+                          <Eye size={13} />
+                          {next && o.paymentStatus === 'Paid' ? `Mark ${next}` : 'View'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {selectedOrder && (
+        <OrderDrawer order={selectedOrder} onClose={() => setSelectedId(null)} refresh={refresh} />
+      )}
+    </AdminFrame>
+  );
 }

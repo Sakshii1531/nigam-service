@@ -122,7 +122,7 @@ export async function getAttempt(provider, id) {
  * new questions, so a partner cannot restart to find easier ones.
  */
 export async function startAttempt(provider, skillId) {
-  if (provider.status !== 'Active') throw new ApiError(403, 'Only active partners can take assessments');
+  if (!['Active', 'Pending'].includes(provider.status)) throw new ApiError(403, 'Only active or onboarding partners can take assessments');
   const liveKey = liveKeyFor(provider, skillId);
   const resume = async () => {
     const live = await SkillAssessment.findOne({ liveKey });

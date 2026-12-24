@@ -49,7 +49,7 @@ export async function getJourney(providerId, actor) {
     delete result.interviewNotes;
     result.events = result.events.map(({ action, at, message }) => ({ action, at, message }));
   }
-  return { provider: { id: provider.id, humanId: provider.humanId, name: provider.name, phone: provider.phone, city: provider.serviceCityName, status: provider.status, legacyExemption: provider.legacyExemption }, onboarding: result, eligibility, canBuyKits: eligibility.legacy || canOrderKit(onboarding, provider) };
+  return { provider: { id: provider.id, humanId: provider.humanId, name: provider.name, phone: provider.phone, city: provider.serviceCityName, avatar: provider.avatar || '', status: provider.status, legacyExemption: provider.legacyExemption }, onboarding: result, eligibility, canBuyKits: eligibility.legacy || canOrderKit(onboarding, provider) };
 }
 
 export async function listJourneys(actor, { state, search = '' } = {}) {

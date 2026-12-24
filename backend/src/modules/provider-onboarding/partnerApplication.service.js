@@ -446,8 +446,8 @@ async function journeyOf(provider, app, eligibility) {
     progress: [
       { key: 'registered', label: 'Registration', done: true },
       { key: 'ekyc', label: 'E-KYC', done: ekyc === 'Verified', status: ekyc },
-      { key: 'kit', label: 'Partner kit', done: kit.received, status: kit.status },
-      { key: 'verification', label: 'Verification', done: app.state === 'APPROVED' || checks.every(c => c.done) },
+      { key: 'kit', label: 'Partner kit', done: kit.paid || kit.received, status: kit.status },
+      { key: 'verification', label: 'Verification', done: app.state === 'APPROVED' || checks.filter(c => c.key !== 'kit' || !kit.paid).every(c => c.done) },
       { key: 'active', label: 'Approval & activation', done: eligibility.eligible },
     ],
   };
@@ -725,14 +725,16 @@ export async function decideApplication(id, actor, input) {
       app.state = 'CHANGES_REQUESTED';
     } else if (action === 'recommend') {
       if (!['ASM_REVIEW', 'INTERVIEW_SCHEDULED'].includes(app.state)) throw new ApiError(409, 'This application is not pending verification');
-      const open = (await checksFor(app, provider, session)).filter(c => !c.done);
+      const kit = await onboardingKit(provider._id, session);
+      const open = (await checksFor(app, provider, session)).filter(c => !c.done && !(c.key === 'kit' && kit.paid));
       if (open.length) throw new ApiError(409, `Finish these checks first: ${open.map(c => c.label).join(', ')}`, { open });
       app.state = 'SUPER_ADMIN_REVIEW'; app.recommendedBy = actor.id; app.recommendedAt = new Date();
     } else if (action === 'approve') {
       // Only a Super Admin is an authorised approving officer.
       if (actor.role !== 'super_admin') throw new ApiError(403, 'Only a Super Admin can give final approval');
       if (!REVIEW_STATES.includes(app.state)) throw new ApiError(409, 'This application is not waiting for approval');
-      const open = (await checksFor(app, provider, session)).filter(c => !c.done);
+      const kit = await onboardingKit(provider._id, session);
+      const open = (await checksFor(app, provider, session)).filter(c => !c.done && !(c.key === 'kit' && kit.paid));
       if (open.length) throw new ApiError(409, `Final approval is blocked until these checks are complete: ${open.map(c => c.label).join(', ')}`, { open });
       const allowed = app.approvedCategories.map(String);
       const chosen = input.approvedCategories?.length ? input.approvedCategories : allowed;
@@ -771,7 +773,7 @@ export async function decideApplication(id, actor, input) {
     return { provider, app };
   }, { required: true });
   const titles = { request_correction: 'Please correct your application', recommend: 'Application verified by your area manager', approve: 'Welcome to NCC: your application is approved', reject: 'Your application was not approved' };
-  const message = action === 'approve' ? `Your Partner ID is ${outcome.provider.humanId}. Go online in the app to receive jobs near you. ${reason}` : reason;
+  const message = action === 'approve' ? `Your Partner ID is ${outcome.provider.humanId}. ${outcome.provider.jobEligible ? 'Go online in the app to receive jobs near you.' : 'Jobs will unlock automatically once NCC marks your joining kit as delivered.'} ${reason}` : reason;
   await notifyJourney(outcome.provider, titles[action], message, { managers: action !== 'request_correction' });
   return adminProfile(id, actor);
 }

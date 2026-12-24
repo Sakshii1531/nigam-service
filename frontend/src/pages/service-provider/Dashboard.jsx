@@ -53,6 +53,9 @@ const Dashboard = () => {
   } = useTech();
 
   const isOnline = availability === "Available" || availability === "Busy";
+  const awaitingKitDelivery =
+    user?.providerAccess?.onboardingState === "APPROVED" &&
+    (user?.providerAccess?.reasons || []).includes("PAID_KIT_RECEIPT_REQUIRED");
   // null until the server answers — the pill must not claim "Offline" before we
   // actually know, and tapping it in that window would send the wrong target.
   const availabilityKnown = availability !== null;
@@ -61,12 +64,12 @@ const Dashboard = () => {
 
   // Automatically prompt the service provider if they are currently offline
   useEffect(() => {
-    if (!availabilityKnown) return;
+    if (!availabilityKnown || awaitingKitDelivery) return;
     const promptedInSession = sessionStorage.getItem("ncc_sp_duty_prompted");
     if (!isOnline && !promptedInSession) {
       setShowDutyPrompt(true);
     }
-  }, [availabilityKnown, isOnline]);
+  }, [availabilityKnown, isOnline, awaitingKitDelivery]);
 
   const handleConfirmOnline = async () => {
     sessionStorage.setItem("ncc_sp_duty_prompted", "true");
@@ -91,6 +94,10 @@ const Dashboard = () => {
   const handleToggleDuty = async () => {
     if (!availabilityKnown || availabilityBusy) return;
     if (!isOnline) {
+      if (awaitingKitDelivery) {
+        setDutyMessage("You're approved! Jobs will unlock automatically once your joining kit is delivered.");
+        return;
+      }
       setShowDutyPrompt(true);
       return;
     }
@@ -860,7 +867,7 @@ const Dashboard = () => {
 
       <div className="flex-1 px-4 pt-4 pb-2 md:px-6 md:py-6 xl:px-8 flex flex-col gap-4 md:gap-5 max-w-screen-xl mx-auto w-full">
         <div className="hidden lg:flex items-center justify-between gap-4 bg-white border border-slate-200 rounded-2xl p-4">
-          <div><p className="font-bold text-[#052355]">Job availability</p><p className="text-sm text-slate-500">Go online to receive eligible offers in your approved service area.</p></div>
+          <div><p className="font-bold text-[#052355]">Job availability</p><p className="text-sm text-slate-500">{!availabilityKnown ? 'Checking your availability status…' : awaitingKitDelivery ? 'Your joining kit is on the way — jobs unlock once NCC marks it delivered.' : availability === 'Busy' ? 'You are currently busy on an active job.' : isOnline ? 'You are online and ready to receive eligible offers in your approved service area.' : 'Go online to receive eligible offers in your approved service area.'}</p></div>
           <button type="button" role="switch" aria-label="Online availability" aria-checked={isOnline} onClick={handleToggleDuty} disabled={availabilityBusy || !availabilityKnown} className={`rounded-full px-5 py-3 font-semibold disabled:opacity-60 ${isOnline ? 'bg-green-100 text-green-800' : 'bg-slate-100 text-slate-700'}`}>
             {!availabilityKnown ? 'Checking status…' : availabilityBusy ? 'Updating…' : availability === 'Busy' ? 'Online · Busy' : isOnline ? 'Online · Ready for offers' : 'Offline · Go online'}
           </button>
@@ -941,6 +948,25 @@ const Dashboard = () => {
               ))}
             </div>
 
+            {awaitingKitDelivery && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Clock size={18} className="mt-0.5 shrink-0 text-amber-600" />
+                  <div>
+                    <p className="font-bold">Approved — joining kit on the way</p>
+                    <p className="mt-0.5 text-xs text-amber-800">
+                      Jobs will unlock automatically once NCC marks your joining kit as delivered.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate("/service-provider/kits")}
+                  className="shrink-0 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-amber-700">
+                  Track kit
+                </button>
+              </div>
+            )}
             <PoliceReminder />
             <PartnerBanners />
 

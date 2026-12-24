@@ -7,6 +7,8 @@ const schema = new mongoose.Schema({
   contents: [String],
   imageUrl: String,
   price: { type: Number, required: true, min: 0 },
+  gstPercent: { type: Number, default: 18, min: 0, max: 28 },
+  gstInclusive: { type: Boolean, default: true },
   shippingCharge: { type: Number, default: 0, min: 0 },
   stockRevision: { type: Number, default: 0 },
   stock: { type: Number, default: 0, min: 0 },

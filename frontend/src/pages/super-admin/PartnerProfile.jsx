@@ -147,8 +147,9 @@ export function SkillsReview({ id, app, canManage, onSaved }) {
 export function Decision({ id, data, isSuper, canManage, onSaved }) {
   const app = data.application;
   const [action, setAction] = useState(''), [reason, setReason] = useState(''), [cats, setCats] = useState(app.approvedCategories.map(c => c.id)), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const allDone = data.checks.every(c => c.done);
-  const paidKit = data.kitOrders.find(o => o.paymentStatus === 'Paid');
+  const paidKit = data.kitOrders.find(o => o.paymentStatus === 'Paid' && o.items?.some(i => i.qualifiesForOnboarding));
+  const kitReady = Boolean(paidKit);
+  const allDone = data.checks.every(c => c.done || (c.key === 'kit' && kitReady));
   if (!canManage) return <p className="text-sm text-slate-500">You have view-only access.</p>;
   if (app.state === 'DRAFT') return <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">The applicant has not submitted yet. Nothing to decide.</p>;
   if (app.state === 'APPROVED') return <p className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">Approved on {date(app.finalAt)}. {data.account.partnerId ? `Partner ID ${data.account.partnerId}.` : ''}</p>;
@@ -156,7 +157,7 @@ export function Decision({ id, data, isSuper, canManage, onSaved }) {
   const options = [
     REVIEW.includes(app.state) && ['request_correction', 'Request correction', 'The applicant can edit and must resubmit.'],
     !isSuper && ['ASM_REVIEW', 'INTERVIEW_SCHEDULED'].includes(app.state) && ['recommend', 'Recommend for final approval', allDone ? 'All checks are complete.' : 'Finish every check first.'],
-    isSuper && REVIEW.includes(app.state) && ['approve', 'Approve application', allDone ? 'Activates the partner, assigns the Partner ID and opens jobs.' : 'Blocked until every check is complete.'],
+    isSuper && REVIEW.includes(app.state) && ['approve', 'Approve application', allDone ? (data.checks.find(c => c.key === 'kit')?.done ? 'Activates the partner, assigns the Partner ID and opens jobs.' : 'Approves the partner now — jobs unlock once NCC marks the kit as delivered.') : 'Blocked until every check is complete.'],
     ['reject', 'Reject application', 'Ends the application. It stays on record under Rejected Applications.'],
   ].filter(Boolean);
   async function go(e) {
@@ -176,7 +177,7 @@ export function Decision({ id, data, isSuper, canManage, onSaved }) {
 
 /** Step 3: the partner's kit. Shared by the profile and the one-by-one review. */
 export function KitCard({ data, isSuper }) {
-  return <Card title="Partner kit" icon={Package} description="Ordered after E-KYC is verified. Final approval waits until the partner confirms delivery with the code inside the parcel.">
+  return <Card title="Partner kit" icon={Package} description="Ordered after E-KYC is verified. Once paid, onboarding and final approval can continue — jobs unlock automatically once NCC marks the kit as delivered.">
     <div className="mb-4 flex flex-wrap gap-2">{data.application && data.application.state !== 'APPROVED' ? <DocStatus status={data.checks.find(c => c.key === 'kit')?.status} /> : data.eligibility.eligible ? <StatusBadge tone="green">Eligible for jobs</StatusBadge> : data.eligibility.reasons.map(r => <StatusBadge key={r} tone="slate">{nice(r)}</StatusBadge>)}</div>
     {data.kitOrders.length ? <ul className="space-y-3">{data.kitOrders.map(o => <li key={o.id} className="rounded-xl border border-slate-200 p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{o.humanId}</strong><span className="flex gap-1.5"><StatusBadge tone={o.paymentStatus === 'Paid' ? 'green' : 'amber'}>{nice(o.paymentStatus)}</StatusBadge><StatusBadge>{nice(o.status)}</StatusBadge></span></div><p className="mt-1 text-xs text-slate-500">{o.items.map(i => `${i.name} × ${i.quantity}`).join(', ')} · {date(o.createdAt)}{o.receiptVerifiedAt ? ` · delivery confirmed ${date(o.receiptVerifiedAt)}` : ''}</p></li>)}</ul> : <p className="text-sm text-slate-500">{['Verified', 'Not required'].includes(data.ekyc?.status || 'Not required') ? 'No kit ordered yet. The partner can order it from their app.' : 'The partner can order the kit once their E-KYC is verified.'}</p>}
     {isSuper && <Link to="/super-admin/provider-kit-orders" className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#0D47A1]">Open Kit Payments &amp; Delivery →</Link>}

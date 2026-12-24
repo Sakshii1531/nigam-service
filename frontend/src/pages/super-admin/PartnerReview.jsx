@@ -141,7 +141,8 @@ export default function PartnerReview() {
     const list = ORDER.filter(k => docs[k] && (docs[k].required || docs[k].uploaded.length || docs[k].status !== 'Not Submitted')).map(k => ({ key: k, label: docs[k].label, done: DONE.includes(docs[k].status), status: docs[k].status }));
     const skills = data?.checks?.find(c => c.key === 'skills');
     const kit = data?.checks?.find(c => c.key === 'kit');
-    return [...list, { key: 'kit', label: 'Partner kit', done: Boolean(kit?.done), status: kit?.status }, { key: 'skills', label: 'Skills', done: Boolean(skills?.done), status: skills?.status }, { key: 'decision', label: 'Decision', done: data?.application?.state === 'APPROVED' }];
+    const kitPaid = Boolean(kit?.done) || (data?.kitOrders || []).some(o => o.paymentStatus === 'Paid' && o.items?.some(i => i.qualifiesForOnboarding));
+    return [...list, { key: 'kit', label: 'Partner kit', done: kitPaid, status: kit?.status }, { key: 'skills', label: 'Skills', done: Boolean(skills?.done), status: skills?.status }, { key: 'decision', label: 'Decision', done: data?.application?.state === 'APPROVED' }];
   }, [data]);
   // Start at the first thing that still needs a decision.
   useEffect(() => { if (data && at === null) setAt(Math.max(0, steps.findIndex(s => !s.done))); }, [data, steps, at]);
@@ -173,6 +174,7 @@ export default function PartnerReview() {
     </div> : step.key === 'skills' ? <section className="max-w-3xl space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 className="flex items-center gap-2 text-lg font-extrabold"><Wrench size={18} className="text-[#0D47A1]" />Skills and service categories</h2>
       <p className="text-sm text-slate-600">Experience: <strong>{app.profile?.experienceYears != null ? `${app.profile.experienceYears}+ years` : '—'}</strong> · Qualification: <strong>{app.profile?.qualification || '—'}</strong>{acc.certifications?.some(c => c.certificateId) ? <> · NCC certificate: <strong>{acc.certifications.filter(c => c.certificateId).map(c => c.name).join(', ')}</strong></> : null}</p>
+      {(() => { const cert = data?.checks?.find(c => c.key === 'certification'); return <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 text-sm ${cert?.done ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950' : 'border-blue-100 bg-blue-50/60 text-blue-950'}`}><div className="flex items-center gap-2">{cert?.done ? <CheckCircle2 size={16} className="shrink-0 text-emerald-600" /> : <XCircle size={16} className="shrink-0 text-amber-500" />}<span><strong>NCC Skill Certification:</strong> {cert?.done ? 'Verified' : 'Pending test result approval'}</span></div>{isSuper && <Link to="/super-admin/service-provider-app-customization?tab=skills" className="inline-flex items-center gap-1 text-xs font-bold text-[#0D47A1] hover:underline">View &amp; approve test results<ArrowRight size={13} /></Link>}</div>; })()}
       <SkillsReview key={app.revision} id={id} app={app} canManage={canManage} onSaved={d => { setData(d); }} />
       <button type="button" onClick={next} className="inline-flex items-center gap-1 text-sm font-semibold text-slate-500 hover:text-slate-800">Next<ArrowRight size={14} /></button>
     </section>

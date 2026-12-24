@@ -13,7 +13,19 @@ import { getJourney, notifyJourney, scopedProvider } from './onboarding.service.
 import { eligibilityFor } from './eligibility.service.js';
 import { canOrderKit } from './partnerApplication.js';
 
-const money = n => Math.round(n * 100) / 100;
+const money = n => Math.round((n + Number.EPSILON) * 100) / 100;
+function computeKitLineTax({ price, quantity, gstPercent = 18, gstInclusive = true }) {
+  const lineAmount = money(price * quantity);
+  const rate = Math.max(0, Math.min(28, Number(gstPercent) || 0));
+  if (gstInclusive) {
+    const taxableAmount = money(lineAmount / (1 + rate / 100));
+    const gstAmount = money(lineAmount - taxableAmount);
+    return { gstPercent: rate, gstInclusive: true, taxableAmount, gstAmount, lineTotal: lineAmount };
+  }
+  const taxableAmount = lineAmount;
+  const gstAmount = money((taxableAmount * rate) / 100);
+  return { gstPercent: rate, gstInclusive: false, taxableAmount, gstAmount, lineTotal: money(taxableAmount + gstAmount) };
+}
 const digest = value => createHash('sha256').update(value).digest('hex');
 const key = () => createHash('sha256').update(process.env.PROVIDER_RECEIPT_KEY || env.jwt.accessSecret).digest();
 function encrypt(code) {
@@ -35,6 +47,10 @@ export async function saveKit(actor, input, id) {
   const kit = id ? await ProviderKit.findById(id) : new ProviderKit();
   if (!kit) throw new ApiError(404, 'Kit not found');
   if (id && input.expectedStockRevision !== kit.stockRevision) throw new ApiError(409, 'Kit stock changed. Reload the catalog before saving.');
+  if (id && kit.qualifiesForOnboarding && kit.isActive && (!input.qualifiesForOnboarding || !input.isActive)) {
+    const others = await ProviderKit.countDocuments({ _id: { $ne: kit._id }, qualifiesForOnboarding: true, isActive: true });
+    if (others === 0) throw new ApiError(409, 'At least one published mandatory joining kit must remain available.');
+  }
   const { expectedStockRevision: _revision, ...updates } = input;
   Object.assign(kit, updates);
   kit.stockRevision++;
@@ -42,12 +58,23 @@ export async function saveKit(actor, input, id) {
   await logAudit({ user: actor.id, action: id ? 'provider_kit.updated' : 'provider_kit.created', type: 'Finance', entityType: 'ProviderKit', entityId: kit._id });
   return kit;
 }
+export async function deleteKit(actor, id) {
+  const kit = await ProviderKit.findById(id);
+  if (!kit) throw new ApiError(404, 'Kit not found');
+  if (kit.qualifiesForOnboarding && kit.isActive) {
+    const others = await ProviderKit.countDocuments({ _id: { $ne: kit._id }, qualifiesForOnboarding: true, isActive: true });
+    if (others === 0) throw new ApiError(409, 'Cannot delete the only published mandatory joining kit. Create or publish another qualifying kit first.');
+  }
+  await ProviderKit.deleteOne({ _id: kit._id });
+  await logAudit({ user: actor.id, action: 'provider_kit.deleted', type: 'Finance', entityType: 'ProviderKit', entityId: kit._id, meta: { sku: kit.sku, name: kit.name } });
+  return { deleted: true, id: String(kit._id) };
+}
 export async function listKits(admin = false) { return ProviderKit.find(admin ? {} : { isActive: true }).sort({ createdAt: -1 }); }
 export async function listKitOrders(actor, providerId) {
   if (actor.role === 'service_provider') return ProviderKitOrder.find({ user: actor.id }).sort({ createdAt: -1 }).limit(100);
   if (providerId) { await scopedProvider(providerId, actor); return ProviderKitOrder.find({ serviceProvider: providerId }).sort({ createdAt: -1 }).limit(100); }
   if (actor.role === 'asm') throw new ApiError(400, 'Select a provider from your area');
-  return ProviderKitOrder.find().populate('serviceProvider', 'name phone serviceCityName').sort({ createdAt: -1 }).limit(200);
+  return ProviderKitOrder.find().populate('serviceProvider', 'name phone serviceCityName humanId avatar').sort({ createdAt: -1 }).limit(200);
 }
 async function ownedOrder(id, actor, session = null, secret = false) {
   const query = ProviderKitOrder.findById(id).session(session);
@@ -63,7 +90,7 @@ function checkoutView(order) {
 export async function checkoutKits(providerId, actor, input) {
   const journey = await getJourney(providerId, actor);
   if (!journey.canBuyKits) throw new ApiError(409, 'Kits can be ordered once NCC has verified your E-KYC');
-  const fingerprint = digest(JSON.stringify({ items: input.items, recipient: input.recipient }));
+  const fingerprint = digest(JSON.stringify({ items: input.items, recipient: input.recipient, idCardPhotoUrl: input.idCardPhotoUrl || '' }));
   const existing = await ProviderKitOrder.findOne({ user: actor.id, checkoutKey: input.checkoutKey });
   if (existing) {
     if (existing.checkoutFingerprint !== fingerprint) throw new ApiError(409, 'Checkout details changed. Start a new checkout.');
@@ -81,11 +108,15 @@ export async function checkoutKits(providerId, actor, input) {
     for (const item of input.items) {
       const kit = await ProviderKit.findOneAndUpdate({ _id: item.kit, isActive: true, stock: { $gte: item.quantity } }, { $inc: { stock: -item.quantity, stockRevision: 1 } }, { new: true, session });
       if (!kit) throw new ApiError(409, 'A selected kit is unavailable or out of stock');
-      items.push({ kit: kit._id, sku: kit.sku, name: kit.name, price: kit.price, shippingCharge: kit.shippingCharge, quantity: item.quantity, qualifiesForOnboarding: kit.qualifiesForOnboarding });
+      const tax = computeKitLineTax({ price: kit.price, quantity: item.quantity, gstPercent: kit.gstPercent ?? 18, gstInclusive: kit.gstInclusive !== false });
+      items.push({ kit: kit._id, sku: kit.sku, name: kit.name, price: kit.price, gstPercent: tax.gstPercent, gstInclusive: tax.gstInclusive, taxableAmount: tax.taxableAmount, gstAmount: tax.gstAmount, shippingCharge: kit.shippingCharge, quantity: item.quantity, qualifiesForOnboarding: kit.qualifiesForOnboarding });
     }
-    const subtotal = money(items.reduce((n, i) => n + i.price * i.quantity, 0)), shipping = money(items.reduce((n, i) => n + i.shippingCharge * i.quantity, 0));
-    if (subtotal + shipping <= 0) throw new ApiError(400, 'Online kit checkout requires a positive total');
-    const [created] = await ProviderKitOrder.create([{ user: actor.id, serviceProvider: p._id, checkoutKey: input.checkoutKey, checkoutFingerprint: fingerprint, humanId: `KIT-${randomUUID().slice(0, 12).toUpperCase()}`, items, recipient: input.recipient, subtotal, shipping, total: money(subtotal + shipping), expiresAt: new Date(Date.now() + 30 * 60000), events: [{ action: 'checkout.created', actor: actor.id }] }], { session });
+    const subtotal = money(items.reduce((n, i) => n + i.taxableAmount, 0));
+    const gstTotal = money(items.reduce((n, i) => n + i.gstAmount, 0));
+    const shipping = money(items.reduce((n, i) => n + i.shippingCharge * i.quantity, 0));
+    const total = money(subtotal + gstTotal + shipping);
+    if (total <= 0) throw new ApiError(400, 'Online kit checkout requires a positive total');
+    const [created] = await ProviderKitOrder.create([{ user: actor.id, serviceProvider: p._id, checkoutKey: input.checkoutKey, checkoutFingerprint: fingerprint, humanId: `KIT-${randomUUID().slice(0, 12).toUpperCase()}`, items, recipient: input.recipient, ...(input.idCardPhotoUrl ? { idCardPhotoUrl: input.idCardPhotoUrl } : {}), subtotal, gstTotal, shipping, total, expiresAt: new Date(Date.now() + 30 * 60000), events: [{ action: 'checkout.created', actor: actor.id }] }], { session });
     const [payment] = await Payment.create([{ user: actor.id, targetType: 'provider_kit_order', targetId: created._id, amount: created.total, method: 'UPI', status: 'Pending' }], { session });
     created.payment = payment._id; await created.save({ session });
     return created;
@@ -172,18 +203,25 @@ export async function fulfilKitOrder(id, actor, input) {
       order.receiptHash = digest(code); order.receiptCodeEncrypted = encrypt(code);
     }
     if (input.status === 'Shipped') {
-      if (!input.courier?.trim() || !input.trackingNumber?.trim()) throw new ApiError(400, 'Enter the courier and actual tracking number');
-      order.courier = input.courier; order.trackingNumber = input.trackingNumber;
+      if (input.courier?.trim()) order.courier = input.courier.trim();
+      if (input.trackingNumber?.trim()) order.trackingNumber = input.trackingNumber.trim();
       order.receiptCodeEncrypted = undefined;
     }
     order.status = input.status;
     order.events.push({ action: `fulfilment.${input.status}`, actor: actor.id, message: input.reason });
     await order.save({ session });
+    if (input.status === 'Delivered' && order.items.some(i => i.qualifiesForOnboarding)) {
+      await ProviderOnboarding.updateOne({ serviceProvider: order.serviceProvider }, { $set: { qualifyingOrder: order._id, receiptVerifiedAt: order.receiptVerifiedAt || new Date() }, $inc: { revision: 1 }, $push: { events: { action: 'kit.delivered', actor: actor.id, actorRole: actor.role, at: new Date(), message: order.humanId } } }, { session });
+      const p = await ServiceProvider.findById(order.serviceProvider).session(session);
+      const readiness = await eligibilityFor(p, { session });
+      await ServiceProvider.updateOne({ _id: p._id }, { $set: { jobEligible: readiness.eligible }, $inc: { eligibilityRevision: 1 } }, { session });
+    }
     await logAudit({ user: actor.id, action: `provider_kit.${input.status}`, type: 'Inventory', entityType: 'ProviderKitOrder', entityId: order._id }, { session });
     return orderView(order);
   }, { required: true });
   const p = await ServiceProvider.findById(result.serviceProvider);
-  await notifyJourney(p, `Kit order ${result.status}`, `${result.humanId}: ${result.status === 'Delivered' ? 'Enter the code inside your parcel to verify receipt.' : result.status}`, { managers: false });
+  const ready = result.status === 'Delivered' ? await eligibilityFor(p) : null;
+  await notifyJourney(p, result.status === 'Delivered' && ready?.eligible ? 'Ready for jobs — go online' : `Kit order ${result.status}`, result.status === 'Delivered' ? (ready?.eligible ? `${result.humanId}: Your joining kit is delivered. Go online to start accepting jobs!` : `${result.humanId}: Your joining kit has been delivered.`) : result.status, { managers: result.status === 'Delivered' });
   return result;
 }
 export async function packingCode(id, actor) {

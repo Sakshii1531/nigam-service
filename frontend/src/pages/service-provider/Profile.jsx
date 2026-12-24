@@ -5,12 +5,13 @@ import {
   ClipboardList, Star, ChevronRight,
   ShieldCheck, Award, Settings, LogOut, HelpCircle, Bell, Sparkles,
   TrendingUp, Building2, BadgeCheck,
-  Clock, Pencil, ChevronLeft, Wallet, ArrowUpRight, ArrowRight, UserCheck, Shield
+  Clock, Pencil, ChevronLeft, Wallet, ArrowUpRight, ArrowRight, UserCheck, Shield, IdCard
 } from 'lucide-react';
 import { useTech } from '../../context/ServiceProviderContext';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
-import { apiRequest } from '../../lib/apiClient';
+import { apiRequest, resolveMediaUrl } from '../../lib/apiClient';
+import { PartnerIdCardModal } from '../../components/provider-onboarding/PartnerIdCard';
 import { goBack } from '../../lib/navigation';
 import ServiceProviderBottomNav from '../../components/ServiceProviderBottomNav';
 import serviceProviderAvatar from '../../assets/service_provider_avatar.png';
@@ -24,6 +25,8 @@ const ProfilePage = () => {
   const { unreadCount: unreadNotificationsCount } = useNotifications();
 
   const [profile, setProfile] = useState(null);
+  const [qualifyingOrder, setQualifyingOrder] = useState(null);
+  const [showIdCard, setShowIdCard] = useState(false);
   const { summary } = useServiceProviderSummary();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
@@ -31,11 +34,18 @@ const ProfilePage = () => {
     apiRequest('/service-provider/profile/profile', { auth: true })
       .then((res) => setProfile(res))
       .catch((err) => console.warn('Could not load profile:', err.message));
+    apiRequest('/service-provider/kits/orders', { auth: true })
+      .then((orders) => {
+        const list = Array.isArray(orders) ? orders : [];
+        setQualifyingOrder(list.find((o) => o.paymentStatus === 'Paid' && o.items?.some((i) => i.qualifiesForOnboarding)) || null);
+      })
+      .catch(() => {});
   }, []);
 
   const primaryPayout = profile?.payoutMethods?.find(m => m.isPrimary) || profile?.payoutMethods?.[0] || null;
 
-  const avatarDisplay = profile?.avatarUrl || user?.avatarUrl || serviceProviderAvatar;
+  const idCardPhoto = qualifyingOrder?.idCardPhotoUrl || profile?.avatarUrl || profile?.avatar || user?.avatarUrl || '';
+  const avatarDisplay = idCardPhoto ? resolveMediaUrl(idCardPhoto) : serviceProviderAvatar;
   const serviceProviderName = profile?.name || user?.name || 'Service Partner';
   const serviceProviderSpecs = profile?.specs?.length ? profile.specs.join(', ') : 'Service categories awaiting approval';
   const serviceProviderRating = summary?.rating ?? null;
@@ -189,18 +199,6 @@ const ProfilePage = () => {
 
           <div className="flex items-center gap-3">
             <button
-              onClick={() => navigate('/service-provider/notifications')}
-              className="flex items-center gap-2 px-4 py-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-2xl text-xs font-bold text-slate-700 transition-colors relative cursor-pointer shadow-2xs"
-            >
-              <Bell size={16} className="text-[#0D47A1]" />
-              <span>Notifications</span>
-              {unreadNotificationsCount > 0 && (
-                <span className="px-1.5 py-0.2 bg-red-500 text-white rounded-full text-[10px] font-black leading-none">
-                  {unreadNotificationsCount}
-                </span>
-              )}
-            </button>
-            <button
               onClick={() => navigate('/service-provider/settings')}
               className="p-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-2xl text-slate-600 hover:text-slate-900 transition-colors cursor-pointer shadow-2xs"
               title="App Settings"
@@ -289,7 +287,7 @@ const ProfilePage = () => {
             </div>
 
             {/* Identification Bar */}
-            <div className="border-t border-slate-100 pt-3 flex items-center justify-between text-xs">
+            <div className="border-t border-slate-100 pt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-1.5 text-slate-400 font-medium">
                 <Shield className="w-3.5 h-3.5 text-slate-400" />
                 <span>Partner ID</span>
@@ -298,9 +296,33 @@ const ProfilePage = () => {
                 <span className="font-mono font-black text-[#06214D] bg-slate-50 border border-slate-200 px-3 py-1 rounded-xl text-xs tracking-wider shadow-2xs">
                   {serviceProviderPartnerId}
                 </span>
+                {qualifyingOrder && (
+                  <button
+                    type="button"
+                    onClick={() => setShowIdCard(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 border border-blue-200 px-3 py-1 text-xs font-bold text-[#0D47A1] hover:bg-blue-100 transition-colors cursor-pointer"
+                  >
+                    <IdCard size={13} />
+                    ID Card
+                  </button>
+                )}
               </div>
             </div>
           </div>
+          <PartnerIdCardModal
+            open={showIdCard}
+            onClose={() => setShowIdCard(false)}
+            card={{
+              name: serviceProviderName,
+              humanId: serviceProviderPartnerId,
+              phone: profile?.phone || user?.phone,
+              city: profile?.serviceCityName || qualifyingOrder?.recipient?.city,
+              photoUrl: idCardPhoto,
+              categories: profile?.specs || [],
+              issuedAt: qualifyingOrder?.createdAt || profile?.joinedAt,
+              status: isVerifiedPartner ? 'Verified' : 'Authorized',
+            }}
+          />
 
           {/* 2. WALLET BALANCE & WITHDRAWAL CARD */}
           <div className="bg-linear-to-br from-[#06214D] via-[#092B65] to-[#0D47A1] text-white rounded-3xl p-3.5 sm:p-5 shadow-[0_12px_35px_rgba(9,43,101,0.22)] border border-blue-900/40 flex flex-col gap-3.5 sm:gap-4 relative overflow-hidden">

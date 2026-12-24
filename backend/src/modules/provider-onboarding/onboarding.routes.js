@@ -15,8 +15,8 @@ const oid = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid ID');
 const reason = z.string().trim().min(3).max(2000);
 const wrap = fn => async (req, res, next) => { try { await fn(req, res); } catch (e) { next(e); } };
 const actor = req => req.user;
-const kitSchema = z.object({ expectedStockRevision: z.number().int().min(0).optional(), sku: z.string().trim().min(1).max(80), name: z.string().trim().min(1).max(150), description: z.string().max(4000).default(''), contents: z.array(z.string().trim().min(1).max(200)).max(50).default([]), imageUrl: z.string().max(2000).default(''), price: z.number().finite().positive().max(1000000).multipleOf(0.01), shippingCharge: z.number().finite().min(0).max(100000).multipleOf(0.01).default(0), stock: z.number().int().min(0).max(100000), qualifiesForOnboarding: z.boolean(), isActive: z.boolean().default(true) }).strict();
-const checkoutSchema = z.object({ checkoutKey: z.string().min(10).max(100), items: z.array(z.object({ kit: oid, quantity: z.number().int().min(1).max(20) }).strict()).min(1).max(30), recipient: z.object({ name: z.string().trim().min(2).max(120), phone: z.string().regex(/^\d{10}$/, 'Enter a 10-digit shipping phone'), house: z.string().trim().min(3).max(300), landmark: z.string().trim().max(200).default(''), city: z.string().trim().min(2).max(100), state: z.string().trim().min(2).max(100), pincode: z.string().regex(/^\d{6}$/, 'Enter a six-digit pincode') }).strict() }).strict();
+const kitSchema = z.object({ expectedStockRevision: z.number().int().min(0).optional(), sku: z.string().trim().min(1).max(80), name: z.string().trim().min(1).max(150), description: z.string().max(4000).default(''), contents: z.array(z.string().trim().min(1).max(200)).max(50).default([]), imageUrl: z.string().max(2000).default(''), price: z.number().finite().positive().max(1000000).multipleOf(0.01), gstPercent: z.number().finite().min(0).max(28).default(18), gstInclusive: z.boolean().default(true), shippingCharge: z.number().finite().min(0).max(100000).multipleOf(0.01).default(0), stock: z.number().int().min(0).max(100000), qualifiesForOnboarding: z.boolean(), isActive: z.boolean().default(true) }).strict();
+const checkoutSchema = z.object({ checkoutKey: z.string().min(10).max(100), idCardPhotoUrl: z.string().max(2000).optional(), items: z.array(z.object({ kit: oid, quantity: z.number().int().min(1).max(20) }).strict()).min(1).max(30), recipient: z.object({ name: z.string().trim().min(2).max(120), phone: z.string().regex(/^\d{10}$/, 'Enter a 10-digit shipping phone'), house: z.string().trim().min(3).max(300), landmark: z.string().trim().max(200).default(''), city: z.string().trim().min(2).max(100), state: z.string().trim().min(2).max(100), pincode: z.string().regex(/^\d{6}$/, 'Enter a six-digit pincode') }).strict() }).strict();
 
 export const providerOnboardingRouter = Router();
 providerOnboardingRouter.use(requireAuth, requireRole('service_provider'), attachServiceProvider);
@@ -59,6 +59,7 @@ adminKitRouter.use(requireAuth, requireRole('super_admin'));
 adminKitRouter.get('/', wrap(async (_req, res) => ok(res, await kits.listKits(true))));
 adminKitRouter.post('/', validate(kitSchema), wrap(async (req, res) => ok(res, await kits.saveKit(actor(req), req.body), {}, 201)));
 adminKitRouter.patch('/:id', validate(z.object({ id: oid }), 'params'), validate(kitSchema), wrap(async (req, res) => ok(res, await kits.saveKit(actor(req), req.body, req.params.id))));
+adminKitRouter.delete('/:id', validate(z.object({ id: oid }), 'params'), wrap(async (req, res) => ok(res, await kits.deleteKit(actor(req), req.params.id))));
 
 export const adminKitOrderRouter = Router();
 adminKitOrderRouter.use(requireAuth, requireRole('super_admin'));

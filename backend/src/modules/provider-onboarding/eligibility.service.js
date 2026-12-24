@@ -72,11 +72,12 @@ export async function migrateLegacyProviders() {
 }
 
 const KIT_STATUS = { Processing: 'Ordered', Packed: 'Ordered', Shipped: 'Shipped', Delivered: 'Delivered' };
-/** Step 3 of onboarding: the paid qualifying kit, and whether its delivery is confirmed. */
+/** Step 3 of onboarding: the paid qualifying kit, and whether it has been delivered (or receipt verified). */
 export async function onboardingKit(providerId, session = null) {
   const orders = await ProviderKitOrder.find({ serviceProvider: providerId, paymentStatus: 'Paid', 'items.qualifiesForOnboarding': true }).select('status receiptVerifiedAt').sort({ createdAt: -1 }).session(session).lean();
-  const received = orders.some(o => o.status === 'ReceiptVerified' && o.receiptVerifiedAt);
-  return { paid: orders.length > 0, received, status: received ? 'Received' : KIT_STATUS[orders[0]?.status] || 'Not ordered' };
+  const received = orders.some(o => ['Delivered', 'ReceiptVerified'].includes(o.status));
+  const verified = orders.some(o => o.status === 'ReceiptVerified');
+  return { paid: orders.length > 0, received, status: verified ? 'Received' : KIT_STATUS[orders[0]?.status] || 'Not ordered' };
 }
 
 export async function eligibilityFor(providerOrId, { category, session } = {}) {
