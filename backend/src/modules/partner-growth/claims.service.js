@@ -164,8 +164,21 @@ export function partnerClaimView(claim) {
   };
 }
 
-export async function listPartnerClaims(partnerId) {
-  return (await BenefitClaim.find({ partner: partnerId }).sort({ createdAt: -1 }).limit(200)).map(partnerClaimView);
+export async function listPartnerClaims(partnerId, { page, limit } = {}) {
+  const filter = { partner: partnerId };
+  if (page !== undefined || limit !== undefined) {
+    const p = Math.max(1, Number.parseInt(page, 10) || 1);
+    const l = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 25));
+    const [rows, total] = await Promise.all([
+      BenefitClaim.find(filter).sort({ createdAt: -1 }).skip((p - 1) * l).limit(l),
+      BenefitClaim.countDocuments(filter),
+    ]);
+    return {
+      items: rows.map(partnerClaimView),
+      meta: { page: p, limit: l, total, totalPages: Math.max(1, Math.ceil(total / l)) },
+    };
+  }
+  return (await BenefitClaim.find(filter).sort({ createdAt: -1 }).limit(200)).map(partnerClaimView);
 }
 
 export async function resubmitClaim(partnerId, claimId, { note }, files, userId) {

@@ -87,13 +87,22 @@ export async function listGroups() {
 }
 
 /** Brands offered to customers, optionally within one group and/or matching a name search. */
-export async function listBrands({ group, q } = {}) {
+export async function listBrands({ group, q, page, limit } = {}) {
   const filter = { ...LISTED_BRAND };
   if (group) {
     const g = await findGroup(group);
     filter.coverage = { $in: await activeCategoryIds(g.categories) };
   }
   if (q && q.trim()) filter.name = new RegExp(escapeRegex(q.trim()), 'i');
+  if (page !== undefined || limit !== undefined) {
+    const p = Math.max(1, Number.parseInt(page, 10) || 1);
+    const l = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 25));
+    const [brands, total] = await Promise.all([
+      Brand.find(filter).sort({ name: 1 }).skip((p - 1) * l).limit(l).lean(),
+      Brand.countDocuments(filter),
+    ]);
+    return { items: brands.map(brandView), meta: { page: p, limit: l, total, totalPages: Math.max(1, Math.ceil(total / l)) } };
+  }
   const brands = await Brand.find(filter).sort({ name: 1 }).limit(200).lean();
   return brands.map(brandView);
 }

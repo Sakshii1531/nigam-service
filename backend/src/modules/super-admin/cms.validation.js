@@ -23,15 +23,26 @@ export const listBannersQuerySchema = z.object({
 
 const storySlideSchema = z.object({
   image: mediaUrl().optional(),
+  mediaType: z.enum(['image', 'video']).optional(),
   caption: z.string().optional(),
   subCaption: z.string().optional(),
 });
 
-export const createStorySchema = z.object({
+const validateStoryDates = (data, ctx) => {
+  if (data.startsAt && data.endsAt && data.endsAt <= data.startsAt) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['endsAt'], message: 'End date must be after the start date' });
+  }
+};
+
+const storyFieldsSchema = z.object({
   title: z.string().min(1),
   type: z.enum(['Promo Banner', 'Customer Help Slider', 'Informational']),
   mediaUrl: mediaUrl().optional(),
+  mediaType: z.enum(['image', 'video']).optional(),
   aspectRatio: z.string().optional(),
+  sortOrder: z.number().int().min(0).optional(),
+  startsAt: z.coerce.date().nullable().optional(),
+  endsAt: z.coerce.date().nullable().optional(),
   slides: z.array(storySlideSchema).optional(),
   target: z
     .object({ productType: z.string().regex(/^[a-f0-9]{24}$/i).nullable().optional(), service: z.string().regex(/^[a-f0-9]{24}$/i) })
@@ -39,7 +50,9 @@ export const createStorySchema = z.object({
     .optional(),
   status: z.enum(['Active', 'Scheduled']).optional(),
 });
-export const updateStorySchema = createStorySchema.partial();
+
+export const createStorySchema = storyFieldsSchema.superRefine(validateStoryDates);
+export const updateStorySchema = storyFieldsSchema.partial().superRefine(validateStoryDates);
 
 // An uploaded file, or a web link (YouTube or a direct video file).
 const videoLink = (v) => /^https?:\/\//i.test(v) || v.startsWith('/uploads/');

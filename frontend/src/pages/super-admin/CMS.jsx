@@ -43,6 +43,7 @@ const CMS = () => {
   const getSlug = (tab) => {
     if (tab === 'policy') return 'privacy-policy';
     if (tab === 'terms') return 'terms-and-conditions';
+    if (tab === 'partner-consents') return 'partner-consents';
     if (tab === 'about') return 'about-ncc';
     return 'faqs';
   };
@@ -117,7 +118,7 @@ const CMS = () => {
         body: payload
       });
 
-      showToast(`${activeTab === 'faqs' ? 'FAQs' : activeTab === 'policy' ? 'Privacy Policy' : activeTab === 'about' ? 'About Us' : 'Terms & Conditions'} published successfully!`);
+      showToast(`${activeTab === 'faqs' ? 'FAQs' : activeTab === 'policy' ? 'Privacy Policy' : activeTab === 'partner-consents' ? 'Partner Consents' : activeTab === 'about' ? 'About Us' : 'Terms & Conditions'} published successfully!`);
     } catch (err) {
       console.warn('Error saving CMS page:', err);
       showToast(err.message || 'Failed to publish page content');
@@ -277,6 +278,14 @@ const CMS = () => {
                   }`}
                 >
                   <Scale className="h-4 w-4" /> Terms & Conditions
+                </button>
+                <button 
+                  onClick={() => setActiveTab('partner-consents')}
+                  className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
+                    activeTab === 'partner-consents' ? 'bg-[#0D47A1] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-200/70'
+                  }`}
+                >
+                  <FileText className="h-4 w-4" /> Partner Consents
                 </button>
               </div>
 

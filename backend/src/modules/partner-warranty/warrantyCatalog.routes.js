@@ -37,7 +37,15 @@ const byId = validate(idParamSchema, 'params');
 export const warrantyCatalogPublicRouter = Router();
 
 warrantyCatalogPublicRouter.get('/groups', handle(() => catalog.listGroups()));
-warrantyCatalogPublicRouter.get('/brands', validate(listBrandsQuerySchema, 'query'), handle((req) => catalog.listBrands(req.query)));
+warrantyCatalogPublicRouter.get('/brands', validate(listBrandsQuerySchema, 'query'), async (req, res, next) => {
+  try {
+    const result = await catalog.listBrands(req.query);
+    if (result && !Array.isArray(result) && result.meta) return ok(res, result.items, result.meta);
+    return ok(res, result);
+  } catch (err) {
+    next(err);
+  }
+});
 warrantyCatalogPublicRouter.get(
   '/brands/:brandId/products',
   validate(brandIdParamSchema, 'params'),

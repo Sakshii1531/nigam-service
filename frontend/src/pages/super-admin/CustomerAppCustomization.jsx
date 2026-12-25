@@ -4,7 +4,7 @@ import BrandCardsEditor from "../../components/super-admin/home/BrandCardsEditor
 import HomeLayoutEditor from "../../components/super-admin/home/HomeLayoutEditor";
 import ServiceGroupSelect from "../../components/super-admin/home/ServiceGroupSelect";
 import { groupIdToTarget, targetToGroupId } from "../../components/super-admin/home/serviceGroupTarget";
-import { apiRequest } from "../../lib/apiClient";
+import { apiRequest, resolveMediaUrl } from "../../lib/apiClient";
 import { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Sidebar from "../../components/super-admin/Sidebar";
@@ -16,12 +16,16 @@ import {
   RotateCcw,
   Sparkles,
   LayoutGrid,
+  ArrowUp,
+  ArrowDown,
+  Eye,
+  Film,
 } from "lucide-react";
 
 // Default static banners imported in Dashboard.jsx
 
 // Brand images
-import { uploadImage, isImageUrl } from "../../lib/uploadImage";
+import { uploadImage, uploadMedia, isImageUrl, isVideoUrl } from "../../lib/uploadImage";
 
 // Stories assets
 
@@ -679,14 +683,35 @@ async function writeTiles(key, list) {
   return updatedList;
 }
 
+function toLocalDateTimeInput(value) {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function shapeStory(s) {
+  const rawCover = s.mediaUrl || s.slides?.[0]?.image || "";
+  const coverUrl = resolveMediaUrl(rawCover);
+  const coverType = s.mediaType || (isVideoUrl(rawCover, s.slides?.[0]?.mediaType) ? "video" : "image");
   return {
     id: s.id,
     title: s.title,
     type: s.type,
-    image: s.mediaUrl || s.slides?.[0]?.image || "",
-    slides: (s.slides || []).map((sl, i) => ({ id: i + 1, ...sl })),
+    image: coverUrl,
+    mediaType: coverType,
+    slides: (s.slides || []).map((sl, i) => ({
+      id: i + 1,
+      ...sl,
+      image: resolveMediaUrl(sl.image),
+      mediaType: sl.mediaType || (isVideoUrl(sl.image) ? "video" : "image"),
+    })),
     groupId: targetToGroupId(s.target),
+    clicks: s.clicks ?? 0,
+    sortOrder: s.sortOrder ?? 0,
+    startsAt: s.startsAt || null,
+    endsAt: s.endsAt || null,
     status: s.status || "Active",
   };
 }
@@ -717,11 +742,17 @@ const CustomerAppCustomization = () => {
   const [storyForm, setStoryForm] = useState({
     title: "",
     image: "",
+    mediaType: "image",
     groupId: "",
     type: "Customer Help Slider",
     status: "Active",
+    startsAt: "",
+    endsAt: "",
+    sortOrder: 0,
   });
   const [storySlides, setStorySlides] = useState([]);
+  const [storyToDelete, setStoryToDelete] = useState(null);
+  const [storyUploading, setStoryUploading] = useState(false);
 
   // Category State
   const [categories, setCategories] = useState([]);
@@ -1007,14 +1038,15 @@ const CustomerAppCustomization = () => {
   // --- Brands Handlers ---
   // --- Stories Handlers ---
   const handleStoryFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      uploadImage(file)
-        .then((url) => {
-        setStoryForm((prev) => ({ ...prev, image: url }));
-        })
-        .catch((err) => showToast(err.message || "Image upload failed."));
-    }
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setStoryUploading(true);
+    uploadMedia(file)
+      .then(({ url, mediaType }) => {
+        setStoryForm((prev) => ({ ...prev, image: url, mediaType }));
+      })
+      .catch((err) => showToast(err.message || "Media upload failed."))
+      .finally(() => setStoryUploading(false));
   };
 
   const handleOpenAddStory = () => {
@@ -1022,12 +1054,16 @@ const CustomerAppCustomization = () => {
     setStoryForm({
       title: "",
       image: "",
+      mediaType: "image",
       groupId: "",
       type: "Customer Help Slider",
       status: "Active",
+      startsAt: "",
+      endsAt: "",
+      sortOrder: storiesList.length,
     });
     setStorySlides([
-      { id: Date.now() + 1, image: "", caption: "", subCaption: "" },
+      { id: Date.now() + 1, image: "", mediaType: "image", caption: "", subCaption: "" },
     ]);
     setShowStoryModal(true);
   };
@@ -1039,14 +1075,19 @@ const CustomerAppCustomization = () => {
     setStoryForm({
       title: story.title || "",
       image: story.image || "",
+      mediaType: story.mediaType || (isVideoUrl(story.image) ? "video" : "image"),
       groupId: story.groupId || "",
       type: story.type || "Customer Help Slider",
       status: story.status || "Active",
+      startsAt: toLocalDateTimeInput(story.startsAt),
+      endsAt: toLocalDateTimeInput(story.endsAt),
+      sortOrder: story.sortOrder ?? index,
     });
 
     const slides = (story.slides || []).map((slide) => ({
       id: slide.id || Math.random() + Math.random(),
       image: slide.image || "",
+      mediaType: slide.mediaType || (isVideoUrl(slide.image) ? "video" : "image"),
       caption: slide.caption || "",
       subCaption: slide.subCaption || "",
     }));
@@ -1055,15 +1096,17 @@ const CustomerAppCustomization = () => {
     setShowStoryModal(true);
   };
 
-  const handleDeleteStory = async (index) => {
-    const story = storiesList[index];
-    if (
-      !window.confirm(`Are you sure you want to delete story "${story.title}"?`)
-    )
-      return;
+  const handleDeleteStory = (index) => {
+    setStoryToDelete({ story: storiesList[index], index });
+  };
+
+  const handleConfirmDeleteStory = async () => {
+    if (!storyToDelete?.story) return;
+    const { story } = storyToDelete;
+    setStoryToDelete(null);
 
     const previous = storiesList;
-    setStoriesList(storiesList.filter((_, i) => i !== index));
+    setStoriesList(storiesList.filter((item) => item.id !== story.id));
     try {
       await apiRequest(`/cms/stories/${story.id}`, {
         method: "DELETE",
@@ -1076,6 +1119,35 @@ const CustomerAppCustomization = () => {
     }
   };
 
+  const handleMoveStory = async (index, direction) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= storiesList.length) return;
+    const reordered = [...storiesList];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(targetIdx, 0, moved);
+    const updated = reordered.map((item, idx) => ({ ...item, sortOrder: idx }));
+    const previous = storiesList;
+    setStoriesList(updated);
+    try {
+      await Promise.all([
+        apiRequest(`/cms/stories/${updated[index].id}`, {
+          method: "PUT",
+          auth: true,
+          body: { sortOrder: index },
+        }),
+        apiRequest(`/cms/stories/${updated[targetIdx].id}`, {
+          method: "PUT",
+          auth: true,
+          body: { sortOrder: targetIdx },
+        }),
+      ]);
+      showToast("Story order updated.");
+    } catch (err) {
+      setStoriesList(previous);
+      showToast(`Could not reorder stories: ${err.message}`);
+    }
+  };
+
   const handleSaveStory = async (e) => {
     e.preventDefault();
     if (!storyForm.title.trim()) return;
@@ -1085,26 +1157,47 @@ const CustomerAppCustomization = () => {
       return;
     }
     if (!storyForm.image && !storySlides.some((slide) => slide.image)) {
-      showToast("Upload a cover or slide image before saving the story.");
+      showToast("Upload a cover or slide image/video before saving the story.");
+      return;
+    }
+    if (storyForm.startsAt && storyForm.endsAt && new Date(storyForm.endsAt) <= new Date(storyForm.startsAt)) {
+      showToast("End date must be after the start date.");
       return;
     }
 
-    const parsedSlides = storySlides.map((slide, idx) => ({
-      id: idx + 1,
-      image: slide.image || storyForm.image,
-      caption: slide.caption || storyForm.title,
-      subCaption: slide.subCaption || "",
-    }));
+    const parsedSlides = storySlides.map((slide, idx) => {
+      const url = slide.image || storyForm.image;
+      const mediaType = slide.image
+        ? slide.mediaType || (isVideoUrl(url) ? "video" : "image")
+        : storyForm.mediaType || (isVideoUrl(url) ? "video" : "image");
+      return {
+        id: idx + 1,
+        image: url,
+        mediaType,
+        caption: slide.caption || storyForm.title,
+        subCaption: slide.subCaption || "",
+      };
+    });
+
+    const coverUrl = storyForm.image || parsedSlides[0]?.image || "";
+    const coverType = storyForm.image
+      ? storyForm.mediaType || (isVideoUrl(coverUrl) ? "video" : "image")
+      : parsedSlides[0]?.mediaType || (isVideoUrl(coverUrl) ? "video" : "image");
 
     const body = {
       title: storyForm.title,
       type: storyForm.type || "Customer Help Slider",
-      mediaUrl: storyForm.image || parsedSlides[0]?.image || "",
+      mediaUrl: coverUrl,
+      mediaType: coverType,
       // Optional "Book now" — a real catalogue service (Phase 22).
       target: groupIdToTarget(storyForm.groupId),
       status: storyForm.status || "Active",
-      slides: parsedSlides.map(({ image, caption, subCaption }) => ({
+      sortOrder: Number.isFinite(Number(storyForm.sortOrder)) ? Number(storyForm.sortOrder) : 0,
+      startsAt: storyForm.startsAt ? new Date(storyForm.startsAt).toISOString() : null,
+      endsAt: storyForm.endsAt ? new Date(storyForm.endsAt).toISOString() : null,
+      slides: parsedSlides.map(({ image, mediaType, caption, subCaption }) => ({
         image,
+        mediaType,
         caption,
         subCaption,
       })),
@@ -1355,40 +1448,94 @@ const CustomerAppCustomization = () => {
                 </div>
               </div>
 
-              <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-xs overflow-hidden">
+              <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-xs overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-slate-50 text-[#64748B] font-semibold border-b border-[#E2E8F0]">
                       <th className="px-6 py-4">Position</th>
                       <th className="px-6 py-4">Story Cover Title</th>
-                      <th className="px-6 py-4">Total Slides</th>
-                      <th className="px-6 py-4">Cover Image Preview</th>
+                      <th className="px-6 py-4">Slides</th>
+                      <th className="px-6 py-4">Preview</th>
+                      <th className="px-6 py-4">Clicks</th>
                       <th className="px-6 py-4">Publication</th>
                       <th className="px-6 py-4 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2E8F0]">
+                    {storiesList.length === 0 && (
+                      <tr>
+                        <td colSpan={7} className="px-6 py-10 text-center text-slate-400 font-semibold">
+                          No stories yet. Click &quot;Add Story Card&quot; to publish your first image or video story.
+                        </td>
+                      </tr>
+                    )}
                     {storiesList.map((story, idx) => (
                       <tr
                         key={story.id || idx}
                         className="hover:bg-slate-50/50 transition-colors">
                         <td className="px-6 py-4 font-bold text-slate-500">
-                          {idx + 1}
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-5">{idx + 1}</span>
+                            <div className="flex flex-col">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => handleMoveStory(idx, -1)}
+                                title="Move up"
+                                className="text-slate-400 hover:text-[#0D47A1] disabled:opacity-30 cursor-pointer">
+                                <ArrowUp size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === storiesList.length - 1}
+                                onClick={() => handleMoveStory(idx, 1)}
+                                title="Move down"
+                                className="text-slate-400 hover:text-[#0D47A1] disabled:opacity-30 cursor-pointer">
+                                <ArrowDown size={12} />
+                              </button>
+                            </div>
+                          </div>
                         </td>
                         <td className="px-6 py-4 font-bold text-[#1E293B]">
-                          {story.title}
+                          <div className="flex items-center gap-1.5">
+                            <span>{story.title}</span>
+                            {isVideoUrl(story.image, story.mediaType) && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[9px] font-bold uppercase">
+                                <Film size={10} /> Video
+                              </span>
+                            )}
+                          </div>
+                          {(story.startsAt || story.endsAt) && (
+                            <p className="text-[10px] font-medium text-slate-400 mt-0.5">
+                              {story.startsAt ? `From ${new Date(story.startsAt).toLocaleDateString()}` : "Now"}
+                              {" → "}
+                              {story.endsAt ? new Date(story.endsAt).toLocaleDateString() : "No end"}
+                            </p>
+                          )}
                         </td>
                         <td className="px-6 py-4 font-bold text-slate-600">
                           {story.slides?.length || 0} Slides
                         </td>
                         <td className="px-6 py-4">
-                          {story.image && (
+                          {story.image && (isVideoUrl(story.image, story.mediaType) ? (
+                            <video
+                              src={story.image}
+                              muted
+                              playsInline
+                              className="w-10 h-10 object-cover border border-slate-200 rounded-lg bg-slate-900"
+                            />
+                          ) : (
                             <img
                               src={story.image}
                               alt={story.title}
                               className="w-10 h-10 object-cover border border-slate-200 rounded-lg p-0.5 bg-slate-50"
                             />
-                          )}
+                          ))}
+                        </td>
+                        <td className="px-6 py-4 font-bold text-slate-700">
+                          <span className="inline-flex items-center gap-1">
+                            <Eye size={12} className="text-slate-400" /> {story.clicks ?? 0}
+                          </span>
                         </td>
                         <td className="px-6 py-4">
                           <button
@@ -1402,11 +1549,13 @@ const CustomerAppCustomization = () => {
                           <div className="flex gap-2 justify-end">
                             <button
                               onClick={() => handleOpenEditStory(idx)}
+                              title="Edit story"
                               className="p-1.5 text-slate-500 hover:text-[#0D47A1] hover:bg-slate-100 rounded-lg transition-colors">
                               <Edit2 size={14} />
                             </button>
                             <button
                               onClick={() => handleDeleteStory(idx)}
+                              title="Delete story"
                               className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
                               <Trash2 size={14} />
                             </button>
@@ -1787,6 +1936,27 @@ const CustomerAppCustomization = () => {
                     </div>
                   </div>
 
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-semibold text-[#64748B] mb-1 block">Start date (optional)</label>
+                      <input
+                        type="datetime-local"
+                        value={storyForm.startsAt || ""}
+                        onChange={(e) => setStoryForm({ ...storyForm, startsAt: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:border-[#0D47A1]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-[#64748B] mb-1 block">End date (optional)</label>
+                      <input
+                        type="datetime-local"
+                        value={storyForm.endsAt || ""}
+                        onChange={(e) => setStoryForm({ ...storyForm, endsAt: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:border-[#0D47A1]"
+                      />
+                    </div>
+                  </div>
+
                   <div>
                     <label htmlFor="story-book-service" className="text-xs font-semibold text-[#64748B] mb-1 block">
                       &quot;Book now&quot; service
@@ -1802,23 +1972,31 @@ const CustomerAppCustomization = () => {
 
                   <div>
                     <label className="text-xs font-semibold text-[#64748B] mb-1 block">
-                      Upload Cover Image *
+                      Upload Cover Image or Video *
                     </label>
                     <div className="flex items-center gap-3 bg-white border border-dashed border-slate-200 rounded-lg p-1.5">
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/*,video/mp4,video/webm,video/quicktime"
                         onChange={handleStoryFileChange}
                         className="w-full text-xs text-slate-500 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-[9.5px] file:font-semibold file:bg-blue-50 file:text-[#0D47A1] hover:file:bg-blue-100 cursor-pointer"
                       />
-                      {storyForm.image && (
+                      {storyForm.image && (isVideoUrl(storyForm.image, storyForm.mediaType) ? (
+                        <video
+                          src={storyForm.image}
+                          muted
+                          playsInline
+                          className="w-10 h-8 object-cover border border-slate-200 rounded-md bg-slate-900 shrink-0"
+                        />
+                      ) : (
                         <img
                           src={storyForm.image}
                           alt="Preview"
                           className="w-10 h-8 object-contain border border-slate-200 rounded-md bg-white shrink-0"
                         />
-                      )}
+                      ))}
                     </div>
+                    <p className="text-[10px] text-slate-400 mt-1">Images up to 10 MB, videos (MP4, WebM, MOV) up to 50 MB.</p>
                   </div>
                 </div>
 
@@ -1869,37 +2047,46 @@ const CustomerAppCustomization = () => {
 
                           <div>
                             <label className="text-[9px] font-bold text-slate-400 block mb-0.5">
-                              Upload Slide Image *
+                              Upload Slide Image or Video *
                             </label>
                             <div className="flex items-center gap-2 bg-slate-50 border border-dashed border-slate-200 rounded-md p-1">
                               <input
                                 type="file"
-                                accept="image/*"
+                                accept="image/*,video/mp4,video/webm,video/quicktime"
                                 onChange={(e) => {
-                                  const file = e.target.files[0];
+                                  const file = e.target.files?.[0];
                                   if (file) {
-                                    uploadImage(file)
-                                      .then((url) => {
-                                      setStorySlides((prev) =>
-                                        prev.map((s) =>
-                                          s.id === slide.id
-                                            ? { ...s, image: url }
-                                            : s,
-                                        ),
-                                      );
+                                    setStoryUploading(true);
+                                    uploadMedia(file)
+                                      .then(({ url, mediaType }) => {
+                                        setStorySlides((prev) =>
+                                          prev.map((s) =>
+                                            s.id === slide.id
+                                              ? { ...s, image: url, mediaType }
+                                              : s,
+                                          ),
+                                        );
                                       })
-                                      .catch((err) => showToast(err.message || "Image upload failed."));
+                                      .catch((err) => showToast(err.message || "Media upload failed."))
+                                      .finally(() => setStoryUploading(false));
                                   }
                                 }}
                                 className="w-full text-[10px] text-slate-500 file:mr-2 file:py-0.5 file:px-1.5 file:rounded file:border-0 file:text-[9px] file:font-semibold file:bg-blue-50 file:text-[#0D47A1] hover:file:bg-blue-100 cursor-pointer"
                               />
-                              {slide.image && (
+                              {slide.image && (isVideoUrl(slide.image, slide.mediaType) ? (
+                                <video
+                                  src={slide.image}
+                                  muted
+                                  playsInline
+                                  className="w-10 h-8 object-cover border border-slate-200 rounded bg-slate-900 shrink-0"
+                                />
+                              ) : (
                                 <img
                                   src={slide.image}
                                   alt=""
                                   className="w-10 h-8 object-contain border border-slate-200 rounded bg-white shrink-0"
                                 />
-                              )}
+                              ))}
                             </div>
                           </div>
 
@@ -1966,12 +2153,38 @@ const CustomerAppCustomization = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={storySlides.length === 0}
+                  disabled={storySlides.length === 0 || storyUploading}
                   className="flex-1 bg-[#0D47A1] hover:bg-blue-800 text-white font-semibold py-2.5 rounded-lg text-xs transition-all shadow-sm disabled:opacity-50">
-                  Save Story Card
+                  {storyUploading ? "Uploading media..." : "Save Story Card"}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* In-app Delete Story Confirmation Modal */}
+      {storyToDelete && (
+        <div className="fixed inset-0 bg-[#052355]/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-sm p-6 shadow-2xl border border-slate-100 space-y-4">
+            <h3 className="text-base font-bold text-[#1E293B]">Delete story?</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Remove <span className="font-bold text-slate-800">&quot;{storyToDelete.story.title}&quot;</span> from the customer app? This action cannot be undone.
+            </p>
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setStoryToDelete(null)}
+                className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2 rounded-lg text-xs transition-all">
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteStory}
+                className="flex-1 bg-red-600 hover:bg-red-700 text-white font-semibold py-2 rounded-lg text-xs transition-all">
+                Delete
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -79,17 +79,23 @@ export default function SparePartDetail() {
   const [dialog, setDialog] = useState(null);
   const [activeImage, setActiveImage] = useState(0);
   const [appliances, setAppliances] = useState({});
+  const [movementPage, setMovementPage] = useState(1);
 
   const load = useCallback(
-    () => apiRequest(`/super-admin/spare-parts/${id}`, { auth: true }).then(setPart).catch((err) => setError(err.message || 'Could not load this part.')),
-    [id],
+    (page = movementPage) =>
+      apiRequest(`/super-admin/spare-parts/${id}?page=${page}&limit=25`, { auth: true })
+        .then(setPart)
+        .catch((err) => setError(err.message || 'Could not load this part.')),
+    [id, movementPage],
   );
   useEffect(() => {
-    load();
+    load(movementPage);
+  }, [load, movementPage]);
+  useEffect(() => {
     apiRequest('/catalog/categories', { silentError: true })
       .then((list) => setAppliances(Object.fromEntries((list || []).map((c) => [c.key, c.name]))))
       .catch(() => {});
-  }, [load]);
+  }, []);
   useEffect(() => {
     if (!toast) return undefined;
     const t = setTimeout(() => setToast(''), 3000);
@@ -216,6 +222,7 @@ export default function SparePartDetail() {
                 <section className="bg-white rounded-2xl border border-slate-200/80 p-5">
                   <h2 className="text-sm font-extrabold text-slate-800 mb-3 flex items-center gap-1.5"><History size={15} /> Stock history</h2>
                   {part.movements.length ? (
+                    <>
                     <div className="overflow-x-auto">
                       <table className="w-full text-xs">
                         <thead>
@@ -242,6 +249,33 @@ export default function SparePartDetail() {
                         </tbody>
                       </table>
                     </div>
+                    {part.movementsMeta && part.movementsMeta.total > 0 && (
+                      <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                        <span>
+                          Showing <b className="text-slate-800">{(part.movementsMeta.page - 1) * part.movementsMeta.limit + 1}–{Math.min(part.movementsMeta.total, part.movementsMeta.page * part.movementsMeta.limit)}</b> of <b className="text-slate-800">{part.movementsMeta.total}</b> movements
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={part.movementsMeta.page <= 1}
+                            onClick={() => setMovementPage((p) => Math.max(1, p - 1))}
+                            className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                          >
+                            Previous
+                          </button>
+                          <span className="font-semibold text-slate-700">Page {part.movementsMeta.page} of {part.movementsMeta.totalPages}</span>
+                          <button
+                            type="button"
+                            disabled={part.movementsMeta.page >= part.movementsMeta.totalPages}
+                            onClick={() => setMovementPage((p) => Math.min(part.movementsMeta.totalPages, p + 1))}
+                            className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                          >
+                            Next
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    </>
                   ) : (
                     <p className="text-xs text-slate-400">No stock changes recorded yet.</p>
                   )}
@@ -302,6 +336,7 @@ export default function SparePartDetail() {
             onClose={() => setDialog(null)}
             onSaved={(updated) => {
               setPart(updated);
+              setMovementPage(1);
               setDialog(null);
               setToast('Stock updated.');
             }}

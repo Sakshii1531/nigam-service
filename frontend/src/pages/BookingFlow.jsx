@@ -574,16 +574,22 @@ const BookingFlow = () => {
   }, [selectedDate]);
 
   // ── Catalogue: load the tree, resolve the selection, get the quote ─────────
+  const state = address.state || currentLocation?.state || "";
   const city = address.city || currentLocation?.city || "";
+  const pincode = address.pincode || address.pin || currentLocation?.pincode || currentLocation?.pin || "";
   const deepLinkApplied = useRef(false);
   const entry = useRef({ search: location.search, resuming: Boolean(resumeBooking) });
   useEffect(() => {
     let alive = true;
-    getCategoryTree(category, { city })
+    getCategoryTree(category, { state, city, pincode })
       .then((t) => {
         if (!alive) return;
         setTree(t);
-        setTreeError("");
+        setTreeError(
+          Array.isArray(t?.offerings) && t.offerings.length === 0
+            ? "This service is currently not available in your city."
+            : ""
+        );
         // Search results, home tiles and other entry points open the flow
         // with the selection in the URL; apply it once, on a fresh start.
         if (!deepLinkApplied.current && !entry.current.resuming && hasDeepLink(entry.current.search)) {
@@ -598,11 +604,11 @@ const BookingFlow = () => {
         }
         deepLinkApplied.current = true;
       })
-      .catch((err) => alive && setTreeError(err.message || "This service isn't available right now."));
+      .catch((err) => alive && setTreeError(err.message || "This service is currently not available in your city."));
     return () => {
       alive = false;
     };
-  }, [category, city]);
+  }, [category, state, city, pincode]);
 
   const productTypes = tree?.productTypes || [];
   const standaloneServices = tree?.standaloneServices || [];
@@ -668,7 +674,7 @@ const BookingFlow = () => {
         couponCode: singleLine && couponCode ? couponCode : undefined,
         useCoins: singleLine && signedIn && availableCoins > 0 && useCoins ? true : undefined,
         paymentMode,
-        location: city ? { city } : undefined,
+        location: state || city || pincode ? { state: state || undefined, city: city || undefined, pincode: pincode || undefined } : undefined,
         // The appliance's brand lets the server detect warranty / AMC / EW
         // coverage for a signed-in customer — the same check the booking
         // runs — so a covered visit shows ₹0 here before confirming.
@@ -682,13 +688,13 @@ const BookingFlow = () => {
   useEffect(() => {
     if (!primaryCode) return undefined;
     let alive = true;
-    getOffering(primaryCode, { city })
+    getOffering(primaryCode, { state, city, pincode })
       .then((d) => alive && setOfferingDetail(d))
       .catch(() => alive && setOfferingDetail(null));
     return () => {
       alive = false;
     };
-  }, [primaryCode, city]);
+  }, [primaryCode, state, city, pincode]);
   const detail = offeringDetail && offeringDetail.code === primaryCode ? offeringDetail : null;
   const requiredQuestions = detail?.requiredInfo || [];
 

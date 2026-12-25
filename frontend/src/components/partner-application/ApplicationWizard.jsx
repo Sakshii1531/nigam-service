@@ -5,7 +5,7 @@
 // NCC onboarding executives use the same screens (assisted E-KYC).
 import { useEffect, useMemo, useState } from 'react';
 import {
-  AirVent, AlertTriangle, BellRing, Rocket, ArrowLeft, BriefcaseBusiness, CalendarDays, Camera, Check, CheckCircle2, ChevronDown, Droplets, Fan, Flame, House, IdCard,
+  AirVent, AlertTriangle, BellRing, Rocket, ArrowLeft, BriefcaseBusiness, CalendarDays, Camera, Check, CheckCircle2, ChevronDown, ChevronUp, Droplets, Fan, Flame, House, IdCard,
   Landmark, LoaderCircle, LocateFixed, Mail, MapPin, Microwave, Plus, Refrigerator, ShieldCheck, Trash2, Tv, UserRound, Users, WashingMachine, Wrench,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
@@ -22,21 +22,17 @@ const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').
 const NOT_LISTED = 'not-listed';
 const addressReady = ad => Boolean(ad.city.trim() && ad.district.trim() && ad.state && ad.pincode.length === 6);
 
-/** Shown when the partner lives where NCC does not work yet. */
-function ComingSoon({ address, waiting, assisted, busy, onNotify }) {
+/** Shown when the partner lives where NCC does not work yet (auto-saved on Step 2 Save). */
+function ComingSoon({ address }) {
   const town = address.city.trim();
-  const listed = waiting?.city && same(waiting.city, town) && (!waiting.state || same(waiting.state, address.state));
-  return <section role="status" className="space-y-3 rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-yellow-50 p-4 text-center shadow-sm">
-    <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#FFD200] text-[#0D47A1]">{listed ? <BellRing size={22} /> : <Rocket size={22} />}</span>
-    {listed ? <>
-      <h3 className="text-base font-extrabold text-slate-900">You are on the list for {waiting.city}</h3>
-      <p className="text-xs leading-5 text-slate-600">We will send you a message the day NCC starts in {waiting.city}. Your details are saved, so you can continue from here.</p>
-    </> : <>
-      <h3 className="text-base font-extrabold text-slate-900">NCC is coming soon to {town || 'your city'}!</h3>
-      <p className="text-xs leading-5 text-slate-600">We do not take partners in {town || 'your city'} yet. {assisted ? 'Ask the partner to tap “Notify me” in their app.' : 'Tap below and we will tell you as soon as NCC starts there.'}</p>
-      {!assisted && <button type="button" onClick={onNotify} disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0D47A1] py-3 text-sm font-bold text-white disabled:opacity-60">{busy ? <LoaderCircle size={16} className="animate-spin" /> : <BellRing size={16} />}Notify me when NCC starts in {town || 'my city'}</button>}
-    </>}
-    <p className="text-[11px] text-slate-500">Can you work in one of NCC's cities instead? Choose it in “Working city” above.</p>
+  return <section role="status" className="space-y-2.5 rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-yellow-50 p-4 text-center shadow-sm">
+    <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[#FFD200] text-[#0D47A1]"><Rocket size={20} /></span>
+    <h3 className="text-base font-extrabold text-slate-900">NCC is coming soon to {town || 'your city'}!</h3>
+    <p className="text-xs leading-5 text-slate-600">
+      When you tap <strong>Save &amp; Continue</strong>, we&apos;ll automatically save your city and notify you as soon as NCC launches there.
+      You can complete your onboarding right now — jobs will unlock once your city goes live.
+    </p>
+    <p className="text-[11px] text-slate-500">Can you work in an active NCC city instead? Choose it in &ldquo;Working city&rdquo; above.</p>
   </section>;
 }
 
@@ -128,13 +124,21 @@ const CONSENTS = [
 
 function Consent({ checked, onChange, title, text }) {
   const [open, setOpen] = useState(false);
-  return <div className="py-2">
+  return <div className="py-3">
     <div className="flex items-center gap-2.5">
-      <input id={`consent-${title}`} type="checkbox" className="h-4 w-4 shrink-0 accent-[#0D47A1]" checked={checked} onChange={e => onChange(e.target.checked)} />
+      <input id={`consent-${title}`} type="checkbox" className="h-4 w-4 shrink-0 accent-[#0D47A1] cursor-pointer" checked={checked} onChange={e => onChange(e.target.checked)} />
       <label htmlFor={`consent-${title}`} className="flex-1 cursor-pointer text-sm font-semibold text-[#0D47A1]">{title}</label>
-      <button type="button" className="text-[11px] font-semibold text-slate-500" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Read'}</button>
+      <button
+        type="button"
+        className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-[#0D47A1] hover:bg-blue-100 transition-colors cursor-pointer"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? 'Hide' : 'Read'}
+        {open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+      </button>
     </div>
-    {open && <p className="mt-2 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600">{text}</p>}
+    {open && <p className="mt-2 rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs leading-5 text-slate-600">{text}</p>}
   </div>;
 }
 
@@ -168,11 +172,24 @@ export default function ApplicationWizard({ data, onChange, onSubmitted, base = 
   const [step, setStep] = useState(firstProblem);
   const [form, setForm] = useState(() => formFrom(data));
   const [cities, setCities] = useState(null), [categories, setCategories] = useState([]);
+  const [consentItems, setConsentItems] = useState(CONSENTS);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState(''), [locating, setLocating] = useState(false), [allCategories, setAllCategories] = useState(false);
   const [aadhaarConsent, setAadhaarConsent] = useState(Boolean(a.documents.aadhaar.details?.aadhaarLast4));
   useEffect(() => {
     apiRequest('/super-admin/cities/public').then(list => setCities(Array.isArray(list) ? list : [])).catch(() => setCities([]));
     apiRequest('/catalog/categories').then(list => setCategories(Array.isArray(list) ? list : [])).catch(() => {});
+    apiRequest('/cms/pages/partner-consents', { silentError: true })
+      .then(page => {
+        const sections = Array.isArray(page?.sections) ? page.sections : [];
+        if (sections.length >= 4) {
+          setConsentItems(CONSENTS.map(([key, fallbackTitle, fallbackText], idx) => [
+            key,
+            sections[idx]?.heading || fallbackTitle,
+            sections[idx]?.text || fallbackText,
+          ]));
+        }
+      })
+      .catch(() => {});
   }, []);
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'smooth' }); setError(''); setSaved(''); }, [step]);
   const f = form[step];
@@ -208,7 +225,10 @@ export default function ApplicationWizard({ data, onChange, onSubmitted, base = 
   function payload() {
     if (step === 1) return { ...f, fatherName: f.fatherName.trim() };
     if (step === 2) {
-      if (f.cityId === NOT_LISTED) throw new Error('NCC does not work in your city yet. Tap “Notify me” below, or choose a city where you can work.');
+      if (f.cityId === NOT_LISTED || !f.cityId) {
+        if (!addressReady(f.currentAddress)) throw new Error('Fill in your village / city, district, state and 6-digit PIN code first.');
+        return { ...f, cityId: NOT_LISTED, permanentAddress: f.sameAsCurrent ? undefined : f.permanentAddress };
+      }
       return { ...f, permanentAddress: f.sameAsCurrent ? undefined : f.permanentAddress };
     }
     if (step === 3) {
@@ -276,7 +296,7 @@ export default function ApplicationWizard({ data, onChange, onSubmitted, base = 
       <Card title="Working city" hint="Jobs come from this city. It is filled from your address when NCC serves it.">
         <Field label="Working city" required><IconInput icon={MapPin} as="select" value={f.cityId} onChange={e => set({ cityId: e.target.value })}><option value="">Select a city</option>{(cities || []).map(c => <option key={c.id} value={c.id}>{c.name}{c.state ? `, ${c.state}` : ''}</option>)}<option value={NOT_LISTED}>My city is not in this list</option></IconInput></Field>
       </Card>
-      {cities && (f.cityId === NOT_LISTED || (!f.cityId && addressReady(f.currentAddress) && !cityFor(f.currentAddress))) && <ComingSoon address={f.currentAddress} waiting={a.profile.waitingForCity} assisted={assisted} busy={notifying} onNotify={notifyMe} />}
+      {cities && (f.cityId === NOT_LISTED || (!f.cityId && addressReady(f.currentAddress) && !cityFor(f.currentAddress))) && <ComingSoon address={f.currentAddress} />}
       <Card title="Address proof" hint="A recent bill, rent agreement or other proof of your current address.">
         <Field label="Proof type" required><select className={input} value={f.addressProofType} onChange={e => set({ addressProofType: e.target.value })}><option value="">Select</option>{ADDRESS_PROOFS.map(t => <option key={t}>{t}</option>)}</select></Field>
         <DocTiles doc={docs.addressProof} onUpload={upload} base={docBase} labels={{ front: 'Upload proof' }} />
@@ -388,7 +408,32 @@ export default function ApplicationWizard({ data, onChange, onSubmitted, base = 
         })}</ul>
       </Card>
       <Card title="Agreement & consent">
-        <div className="divide-y divide-slate-100">{CONSENTS.map(([key, t, text]) => <Consent key={key} title={t} text={text} checked={f.consents[key]} onChange={v => set({ consents: { ...f.consents, [key]: v } })} />)}</div>
+        <div className="mb-2 flex items-center gap-2.5 rounded-xl border border-blue-100 bg-blue-50/70 px-3 py-2.5">
+          <input
+            id="consent-agree-all"
+            type="checkbox"
+            className="h-4 w-4 shrink-0 accent-[#0D47A1] cursor-pointer"
+            checked={Object.values(f.consents).every(Boolean)}
+            onChange={e => {
+              const all = e.target.checked;
+              set({ consents: { agreement: all, terms: all, privacy: all, declaration: all } });
+            }}
+          />
+          <label htmlFor="consent-agree-all" className="flex-1 cursor-pointer text-xs font-extrabold text-[#0D47A1]">
+            Agree to all (select all 4 statements below)
+          </label>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {consentItems.map(([key, t, text]) => (
+            <Consent
+              key={key}
+              title={t}
+              text={text}
+              checked={f.consents[key]}
+              onChange={v => set({ consents: { ...f.consents, [key]: v } })}
+            />
+          ))}
+        </div>
       </Card>
       {!assisted && <Permissions />}
     </>}

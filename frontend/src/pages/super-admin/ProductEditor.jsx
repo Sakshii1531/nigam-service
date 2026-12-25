@@ -7,6 +7,7 @@ import { apiRequest } from '../../lib/apiClient';
 import { Field, inputClass, Toggle, ErrorNote, PrimaryButton, SecondaryButton } from '../../components/super-admin/catalogue/ui';
 import { Section, ImageGalleryInput, ListInput, SpecGroupsEditor } from '../../components/super-admin/store/formParts';
 import { cleanGroups, rupees } from '../../components/super-admin/store/storeFormat';
+import LocationCoveragePicker from '../../components/super-admin/LocationCoveragePicker';
 
 // Super Admin → NCC Products → Add / Edit (docs/master-catalogue Phase 20).
 // A full listing like a marketplace product page: pictures, highlights,
@@ -38,6 +39,7 @@ const BLANK = {
   installationIncluded: false,
   manufacturer: '',
   countryOfOrigin: 'India',
+  availability: { mode: 'ALL', states: [], cities: [], pinCodes: [] },
   isActive: true,
 };
 
@@ -46,6 +48,12 @@ const toForm = (p) => ({
   ...Object.fromEntries(Object.entries(p).filter(([k]) => k in BLANK && p[k] != null)),
   images: p.images?.length ? p.images : p.imageUrl ? [p.imageUrl] : [],
   specifications: (p.specifications || []).map((g) => ({ group: g.group, items: g.items.map((i) => ({ ...i })) })),
+  availability: {
+    mode: p.availability?.mode || 'ALL',
+    states: p.availability?.states || [],
+    cities: p.availability?.cities || [],
+    pinCodes: p.availability?.pinCodes || [],
+  },
 });
 
 const skuFor = (form) => {
@@ -122,6 +130,12 @@ export default function ProductEditor() {
       installationIncluded: form.installationIncluded,
       manufacturer: form.manufacturer.trim(),
       countryOfOrigin: form.countryOfOrigin.trim(),
+      availability: {
+        mode: form.availability?.mode || 'ALL',
+        states: form.availability?.mode === 'STATES' ? form.availability.states || [] : [],
+        cities: form.availability?.mode === 'CITIES' ? form.availability.cities || [] : [],
+        pinCodes: form.availability?.mode === 'PINCODES' ? form.availability.pinCodes || [] : [],
+      },
       isActive: form.isActive,
     };
     setSaving(true);
@@ -274,6 +288,14 @@ export default function ProductEditor() {
                   <input className={inputClass} value={form.countryOfOrigin} onChange={set('countryOfOrigin')} />
                 </Field>
               </div>
+            </Section>
+
+            <Section title="Product Availability / Sales Coverage" hint="Control where customers can buy and receive delivery for this product (separate from service availability).">
+              <LocationCoveragePicker
+                title="Sales Coverage"
+                value={form.availability}
+                onChange={(next) => setForm((f) => ({ ...f, availability: next }))}
+              />
             </Section>
 
             <div className="sticky bottom-0 bg-[#F8FAFC]/95 backdrop-blur py-3 flex items-center justify-between gap-3 border-t border-slate-200">

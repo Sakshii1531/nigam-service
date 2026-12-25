@@ -68,8 +68,15 @@ const IMAGE_MATCHERS = [
   [/air cooler/i, iconCooler],
 ];
 
-function getCategoryImage(name) {
-  const match = IMAGE_MATCHERS.find(([re]) => re.test(name));
+function formatGroupLabel(groupId) {
+  return String(groupId || '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function getCategoryImage(cat) {
+  if (cat?.imageUrl) return cat.imageUrl;
+  const match = IMAGE_MATCHERS.find(([re]) => re.test(cat?.name || ''));
   return match ? match[1] : null;
 }
 
@@ -88,9 +95,34 @@ const Categories = () => {
       .finally(() => setLoading(false));
   }, []);
 
+  // Only show categories that actually have at least one active bookable service
+  // or product type on the customer browse page (admin and onboarding still see
+  // empty categories so they can configure or select them).
+  const bookableCategories = useMemo(
+    () => categories.filter((c) => (c.services?.length || 0) > 0 || (c.productTypes?.length || 0) > 0),
+    [categories],
+  );
+
+  // Preserve the curated 6 tabs (order + artwork), and dynamically append any
+  // extra group key configured in Super Admin so new groups never disappear.
+  const sidebarTabs = useMemo(() => {
+    const known = new Set(SIDEBAR_TABS.map((t) => t.id));
+    const extras = [];
+    const seen = new Set();
+    bookableCategories.forEach((cat) => {
+      (cat.groups || []).forEach((g) => {
+        if (!g || known.has(g) || seen.has(g)) return;
+        seen.add(g);
+        const label = formatGroupLabel(g);
+        extras.push({ id: g, name: label, shortName: label, image: iconWrench });
+      });
+    });
+    return [...SIDEBAR_TABS, ...extras];
+  }, [bookableCategories]);
+
   const activeCategories = useMemo(
-    () => categories.filter((c) => (c.groups || []).includes(activeTab)),
-    [categories, activeTab],
+    () => bookableCategories.filter((c) => (c.groups || []).includes(activeTab)),
+    [bookableCategories, activeTab],
   );
 
   // Group the active tab's categories by their `section` field (e.g.
@@ -116,12 +148,12 @@ const Categories = () => {
   const searchResults = useMemo(() => {
     if (!searchQuery.trim()) return null;
     const query = searchQuery.toLowerCase().trim();
-    return categories.filter(
+    return bookableCategories.filter(
       (c) => c.name.toLowerCase().includes(query) || (c.section || '').toLowerCase().includes(query),
     );
-  }, [categories, searchQuery]);
+  }, [bookableCategories, searchQuery]);
 
-  const activeTabInfo = SIDEBAR_TABS.find((t) => t.id === activeTab);
+  const activeTabInfo = sidebarTabs.find((t) => t.id === activeTab);
 
   // Every category — appliance repair or general handyman/cleaning/etc —
   // goes into the same step-based booking flow, which reads this exact
@@ -162,7 +194,7 @@ const Categories = () => {
             the exact same fixed-size rail; the min-[Npx] tiers below scale it
             down on narrow phones and back up on wider ones. */}
         <div className="w-16 min-[380px]:w-18 min-[425px]:w-20.5 sm:w-28 md:w-36 lg:w-44 bg-slate-50/90 border-r border-slate-200/60 flex flex-col py-2 overflow-y-auto no-scrollbar select-none shrink-0 gap-1 min-[380px]:gap-1.5 sm:gap-2">
-          {SIDEBAR_TABS.map((tab) => {
+          {sidebarTabs.map((tab) => {
             const isActive = activeTab === tab.id && !searchQuery.trim();
             return (
               <button
@@ -261,7 +293,7 @@ const Categories = () => {
               {searchResults.length > 0 ? (
                 <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 min-[380px]:gap-2.5 sm:gap-4">
                   {searchResults.map((cat) => {
-                    const img = getCategoryImage(cat.name);
+                    const img = getCategoryImage(cat);
                     return (
                       <div
                         key={cat.id}
@@ -272,7 +304,7 @@ const Categories = () => {
                           className="w-11 h-11 min-[380px]:w-12.5 min-[380px]:h-12.5 min-[425px]:w-14 min-[425px]:h-14 sm:w-18 sm:h-18 md:w-20 md:h-20 rounded-lg min-[380px]:rounded-xl p-1.5 min-[425px]:p-2 flex items-center justify-center transition-all duration-200 border border-slate-100/90 shadow-2xs"
                           style={{ backgroundColor: cat.lightBg || '#F1F5F9' }}
                         >
-                          <img src={img || iconWrench} alt={cat.name} className="w-full h-full object-contain group-hover:scale-108 transition-transform duration-300 drop-shadow-2xs" />
+                          <img src={img || iconWrench} alt={cat.name} loading="lazy" decoding="async" className="w-full h-full object-contain group-hover:scale-108 transition-transform duration-300 drop-shadow-2xs" />
                         </div>
                         <div className="mt-1.5 min-[380px]:mt-2 text-center w-full">
                           <span className="text-[7.5px] min-[380px]:text-[8.5px] min-[425px]:text-[9px] font-extrabold text-brand-blue uppercase tracking-wider block mb-0.5 line-clamp-1">
@@ -329,7 +361,7 @@ const Categories = () => {
                         applied to the product-detail assurance grid. */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 min-[380px]:gap-2.5 sm:gap-4">
                       {section.items.map((cat) => {
-                        const img = getCategoryImage(cat.name);
+                        const img = getCategoryImage(cat);
                         return (
                           <div
                             key={cat.id}
@@ -343,6 +375,8 @@ const Categories = () => {
                               <img
                                 src={img || iconWrench}
                                 alt={cat.name}
+                                loading="lazy"
+                                decoding="async"
                                 className="w-full h-full object-contain group-hover:scale-108 transition-transform duration-300 drop-shadow-2xs"
                               />
                             </div>

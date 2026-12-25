@@ -22,6 +22,111 @@ import SearchableSelect from '../../components/common/SearchableSelect';
 import CityInterestPanel from '../../components/super-admin/CityInterestPanel';
 import { INDIAN_STATES, getCitiesForState, normalizeStateName } from '../../utils/indiaGeoData';
 
+const parsePinCodesInput = (raw, existing = []) => {
+  const tokens = String(raw || '')
+    .split(/[\s,;]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  const valid = [];
+  const invalid = [];
+  const seen = new Set(existing);
+  for (const t of tokens) {
+    if (/^\d{6}$/.test(t)) {
+      if (!seen.has(t)) {
+        seen.add(t);
+        valid.push(t);
+      }
+    } else {
+      invalid.push(t);
+    }
+  }
+  return { next: [...seen].sort(), added: valid.length, invalid };
+};
+
+const PinCodeEditor = ({ pinCodes = [], onChange }) => {
+  const [input, setInput] = useState('');
+  const [error, setError] = useState('');
+
+  const handleAdd = () => {
+    if (!input.trim()) return;
+    const { next, invalid } = parsePinCodesInput(input, pinCodes);
+    onChange(next);
+    if (invalid.length > 0) {
+      setError(`Skipped invalid PIN(s): ${invalid.slice(0, 3).join(', ')} (use 6 digits).`);
+    } else {
+      setError('');
+    }
+    setInput('');
+  };
+
+  const handleRemove = (pin) => {
+    onChange(pinCodes.filter((p) => p !== pin));
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <label className="text-xs font-semibold text-[#64748B]">
+          Mapped PIN Codes
+        </label>
+        <span className="text-[10px] font-bold text-[#0D47A1] bg-blue-50 px-2 py-0.5 rounded-full">
+          {pinCodes.length} mapped
+        </span>
+      </div>
+      <div className="flex gap-2">
+        <input
+          type="text"
+          value={input}
+          onChange={(e) => {
+            setInput(e.target.value);
+            if (error) setError('');
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              handleAdd();
+            }
+          }}
+          placeholder="e.g. 411001, 411002, 411014"
+          className="flex-1 px-3.5 py-2 border border-[#E2E8F0] rounded-xl focus:ring-2 focus:ring-[#0D47A1] outline-none text-xs font-medium text-slate-800 bg-[#F8FAFC]"
+        />
+        <button
+          type="button"
+          onClick={handleAdd}
+          className="px-3.5 py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold hover:bg-slate-800 transition-colors shrink-0"
+        >
+          Add
+        </button>
+      </div>
+      {error && <p className="text-[11px] font-medium text-rose-600">{error}</p>}
+      {pinCodes.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl">
+          {pinCodes.map((pin) => (
+            <span
+              key={pin}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[11px] font-mono font-semibold text-slate-700"
+            >
+              {pin}
+              <button
+                type="button"
+                onClick={() => handleRemove(pin)}
+                className="text-slate-400 hover:text-rose-600"
+                aria-label={`Remove PIN ${pin}`}
+              >
+                <X size={11} />
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : (
+        <p className="text-[11px] text-slate-400">
+          Optional: paste one or more comma-separated 6-digit PIN codes to map them to this city.
+        </p>
+      )}
+    </div>
+  );
+};
+
 const Cities = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('All Statuses');
@@ -37,6 +142,7 @@ const Cities = () => {
     name: '', 
     state: '', 
     district: '', 
+    pinCodes: [],
     area: '', 
     techs: '0', 
     status: 'Active' 
@@ -58,6 +164,7 @@ const Cities = () => {
     name: item.name,
     state: normalizeStateName(item.state) || item.state || '—',
     district: item.district || item.name,
+    pinCodes: Array.isArray(item.pinCodes) ? item.pinCodes : [],
     area: item.coverageAreaSqkm ? `${item.coverageAreaSqkm} sq km` : (item.area || '—'),
     techs: item.serviceProvidersCount || item.techs || 0,
     status: item.status || 'Active'
@@ -170,11 +277,12 @@ const Cities = () => {
         name: cityName,
         state: stateName,
         district: districtName,
+        pinCodes: Array.isArray(newCity.pinCodes) ? newCity.pinCodes : [],
         coverageAreaSqkm: newCity.area ? Number(String(newCity.area).replace(/[^0-9.]/g, '')) || undefined : undefined,
         status: newCity.status,
       };
       await apiRequest('/super-admin/cities', { method: 'POST', auth: true, body: payload });
-      setNewCity({ name: '', state: '', district: '', area: '', techs: '0', status: 'Active' });
+      setNewCity({ name: '', state: '', district: '', pinCodes: [], area: '', techs: '0', status: 'Active' });
       setShowAddModal(false);
       showToast(`Operational city "${payload.name}, ${payload.state}" added successfully!`);
       await fetchCities();
@@ -215,6 +323,7 @@ const Cities = () => {
         name: cityName,
         state: stateName,
         district: districtName,
+        pinCodes: Array.isArray(editingCity.pinCodes) ? editingCity.pinCodes : [],
         coverageAreaSqkm: editingCity.area ? Number(String(editingCity.area).replace(/[^0-9.]/g, '')) || undefined : undefined,
         status: editingCity.status,
       };
@@ -262,7 +371,8 @@ const Cities = () => {
                           (c.cityId || '').toLowerCase().includes(query) ||
                           (c.id || '').toLowerCase().includes(query) ||
                           (c.state || '').toLowerCase().includes(query) ||
-                          (c.district || '').toLowerCase().includes(query);
+                          (c.district || '').toLowerCase().includes(query) ||
+                          (c.pinCodes || []).some((p) => String(p).includes(query));
     const matchesStatus = selectedStatus === 'All Statuses' || c.status === selectedStatus;
     return matchesSearch && matchesStatus;
   });
@@ -288,7 +398,7 @@ const Cities = () => {
             </div>
             <button 
               onClick={() => {
-                setNewCity({ name: '', state: '', district: '', area: '', techs: '0', status: 'Active' });
+                setNewCity({ name: '', state: '', district: '', pinCodes: [], area: '', techs: '0', status: 'Active' });
                 setShowAddModal(true);
               }}
               className="bg-[#0D47A1] text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-blue-800 transition-all flex items-center gap-2 shadow-sm shadow-blue-900/10 active:scale-[0.98]"
@@ -299,7 +409,7 @@ const Cities = () => {
 
           <CityInterestPanel refreshKey={interestKey} onAddCity={g => {
             const state = normalizeStateName(g.state) || g.state || '';
-            setNewCity({ name: g.city, state, district: g.city, area: '', techs: '0', status: 'Active' });
+            setNewCity({ name: g.city, state, district: g.city, pinCodes: g.pincode && /^\d{6}$/.test(g.pincode) ? [g.pincode] : [], area: '', techs: '0', status: 'Active' });
             setShowAddModal(true);
           }} />
 
@@ -314,7 +424,7 @@ const Cities = () => {
                 <input
                   type="text"
                   className="w-full pl-10 pr-4 py-2.5 border border-[#E2E8F0] rounded-xl focus:ring-2 focus:ring-[#0D47A1] focus:border-[#0D47A1] outline-none transition-all text-xs bg-[#F8FAFC] text-slate-800 font-medium"
-                  placeholder="Search City, District, or State..."
+                  placeholder="Search City, District, State, or PIN..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
@@ -348,6 +458,7 @@ const Cities = () => {
                     <th className="px-6 py-4">Operational City</th>
                     <th className="px-6 py-4">State / Territory</th>
                     <th className="px-6 py-4">District</th>
+                    <th className="px-6 py-4">PIN Codes</th>
                     <th className="px-6 py-4">Coverage Area</th>
                     <th className="px-6 py-4">Active Techs</th>
                     <th className="px-6 py-4">Status</th>
@@ -357,7 +468,7 @@ const Cities = () => {
                 <tbody className="divide-y divide-[#E2E8F0]">
                   {loadingCities ? (
                     <tr>
-                      <td colSpan={8} className="px-6 py-12 text-center text-sm text-slate-400 font-medium">
+                      <td colSpan={9} className="px-6 py-12 text-center text-sm text-slate-400 font-medium">
                         <div className="flex items-center justify-center gap-2">
                           <Loader2 size={18} className="animate-spin text-[#0D47A1]" />
                           <span>Loading operational cities...</span>
@@ -366,7 +477,7 @@ const Cities = () => {
                     </tr>
                   ) : filteredCities.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-6 py-12 text-center text-sm text-slate-400 font-medium">
+                      <td colSpan={9} className="px-6 py-12 text-center text-sm text-slate-400 font-medium">
                         <MapPin size={24} className="mx-auto text-slate-300 mb-2" />
                         No operational cities found. Click <strong>+ Add Operational City</strong> to configure a service hub.
                       </td>
@@ -388,6 +499,24 @@ const Cities = () => {
                         </span>
                       </td>
                       <td className="px-6 py-4 text-slate-600 font-medium">{city.district}</td>
+                      <td className="px-6 py-4">
+                        {city.pinCodes?.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-1 max-w-[180px]">
+                            {city.pinCodes.slice(0, 2).map((pin) => (
+                              <span key={pin} className="px-1.5 py-0.5 rounded bg-blue-50 text-[#0D47A1] font-mono text-[10px] font-bold">
+                                {pin}
+                              </span>
+                            ))}
+                            {city.pinCodes.length > 2 && (
+                              <span className="text-[10px] font-bold text-slate-500">
+                                +{city.pinCodes.length - 2}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">None mapped</span>
+                        )}
+                      </td>
                       <td className="px-6 py-4 text-slate-500 font-medium">{city.area}</td>
                       <td className="px-6 py-4 font-semibold text-[#1E293B]">{city.techs}</td>
                       <td className="px-6 py-4">
@@ -587,6 +716,11 @@ const Cities = () => {
                 </div>
               </div>
 
+              <PinCodeEditor
+                pinCodes={newCity.pinCodes || []}
+                onChange={(pinCodes) => setNewCity((prev) => ({ ...prev, pinCodes }))}
+              />
+
               {/* Active Techs & Status */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
@@ -760,6 +894,11 @@ const Cities = () => {
                   />
                 </div>
               </div>
+
+              <PinCodeEditor
+                pinCodes={editingCity.pinCodes || []}
+                onChange={(pinCodes) => setEditingCity((prev) => ({ ...prev, pinCodes }))}
+              />
 
               {/* Active Techs & Status */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

@@ -31,6 +31,11 @@ export const updateAsmSchema = z.object({
   permissions: permissionsField,
 });
 
+export const transferZoneSchema = z.object({
+  cityId: z.string().regex(/^[a-f\d]{24}$/i, 'Select a valid zone city'),
+  toAsmId: z.string().regex(/^[a-f\d]{24}$/i, 'Select a target ASM'),
+});
+
 export const listQuerySchema = z.object({ city: z.string().optional() });
 
 export const idParamSchema = z.object({ id: z.string().min(1) });

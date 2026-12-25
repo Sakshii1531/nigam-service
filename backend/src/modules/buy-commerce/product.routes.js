@@ -41,7 +41,7 @@ productRouter.get('/manage/:id', requireAdmin, validate(idParamSchema, 'params')
 
 productRouter.get('/:id', validate(idParamSchema, 'params'), async (req, res, next) => {
   try {
-    ok(res, await productService.getProduct(req.params.id));
+    ok(res, await productService.getProduct(req.params.id, req.query));
   } catch (err) {
     next(err);
   }
@@ -49,7 +49,7 @@ productRouter.get('/:id', validate(idParamSchema, 'params'), async (req, res, ne
 
 productRouter.post('/', requireAdmin, validate(createProductSchema), async (req, res, next) => {
   try {
-    created(res, await productService.createProduct(req.body));
+    created(res, await productService.createProduct(req.body, req.user));
   } catch (err) {
     next(err);
   }
@@ -62,7 +62,7 @@ productRouter.put(
   validate(updateProductSchema),
   async (req, res, next) => {
     try {
-      ok(res, await productService.updateProduct(req.params.id, req.body));
+      ok(res, await productService.updateProduct(req.params.id, req.body, req.user));
     } catch (err) {
       next(err);
     }

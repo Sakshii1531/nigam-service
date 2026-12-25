@@ -52,7 +52,7 @@ export async function getJourney(providerId, actor) {
   return { provider: { id: provider.id, humanId: provider.humanId, name: provider.name, phone: provider.phone, city: provider.serviceCityName, avatar: provider.avatar || '', status: provider.status, legacyExemption: provider.legacyExemption }, onboarding: result, eligibility, canBuyKits: eligibility.legacy || canOrderKit(onboarding, provider) };
 }
 
-export async function listJourneys(actor, { state, search = '' } = {}) {
+export async function listJourneys(actor, { state, search = '', page, limit } = {}) {
   const query = {};
   if (actor.role === 'asm') {
     const area = await areaOfUser(actor.id);
@@ -60,8 +60,30 @@ export async function listJourneys(actor, { state, search = '' } = {}) {
     query.city = { $in: area.ids };
   }
   if (search) query.name = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-  const providers = await ServiceProvider.find(query).select('name phone city serviceCityName status onboardingPolicyVersion legacyExemption').sort({ createdAt: -1 }).limit(200);
-  const apps = await ProviderOnboarding.find({ serviceProvider: { $in: providers.map(p => p._id) }, ...(state ? { state } : {}) }).populate('requestedCategories approvedCategories', 'name key').lean();
+  if (state) {
+    const matchingApps = await ProviderOnboarding.find({ state }).select('serviceProvider').lean();
+    query._id = { $in: matchingApps.map(a => a.serviceProvider) };
+  }
+
+  const paginated = page !== undefined || limit !== undefined;
+  const p = Math.max(1, Number.parseInt(page, 10) || 1);
+  const l = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 25));
+
+  const cursor = ServiceProvider.find(query)
+    .select('name phone city serviceCityName status onboardingPolicyVersion legacyExemption')
+    .sort({ createdAt: -1 });
+  if (paginated) cursor.skip((p - 1) * l).limit(l);
+  else cursor.limit(200);
+
+  const [providers, total] = await Promise.all([
+    cursor,
+    paginated ? ServiceProvider.countDocuments(query) : Promise.resolve(0),
+  ]);
+  const apps = await ProviderOnboarding.find({ serviceProvider: { $in: providers.map(pr => pr._id) }, ...(state ? { state } : {}) }).populate('requestedCategories approvedCategories', 'name key').lean();
   const byId = new Map(apps.map(a => [String(a.serviceProvider), { ...a, id: String(a._id) }]));
-  return providers.filter(p => !state || byId.has(String(p._id))).map(p => ({ ...p.toJSON(), onboarding: byId.get(String(p._id)) || null }));
+  const items = providers.filter(pr => !state || byId.has(String(pr._id))).map(pr => ({ ...pr.toJSON(), onboarding: byId.get(String(pr._id)) || null }));
+  if (paginated) {
+    return { items, meta: { page: p, limit: l, total, totalPages: Math.max(1, Math.ceil(total / l)) } };
+  }
+  return items;
 }

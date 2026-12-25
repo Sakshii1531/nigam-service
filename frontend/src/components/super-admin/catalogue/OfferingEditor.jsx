@@ -5,6 +5,8 @@ import { Field, inputClass, Toggle, ErrorNote, PrimaryButton, SecondaryButton, D
 import { listToText, textToList } from './listText';
 import RateHistoryPanel from './RateHistoryPanel';
 import LocalPricesPanel from './LocalPricesPanel';
+import LocationCoveragePicker from '../LocationCoveragePicker';
+import LocationHistoryPanel from '../LocationHistoryPanel';
 
 // Create / edit one Service Offering — every field from the client brief
 // (Req 20). An offering's code and the combination it prices are fixed once
@@ -50,7 +52,9 @@ function blankForm() {
     isActive: true,
     displayOrder: 0,
     serviceabilityMode: 'ALL',
+    states: [],
     cities: [],
+    pinCodes: [],
     availableFrom: '',
     availableUntil: '',
     internalNotes: '',
@@ -84,7 +88,9 @@ function formFromOffering(o) {
     isActive: o.isActive,
     displayOrder: o.displayOrder ?? 0,
     serviceabilityMode: o.serviceability?.mode || 'ALL',
+    states: o.serviceability?.states || [],
     cities: o.serviceability?.cities || [],
+    pinCodes: o.serviceability?.pinCodes || [],
     availableFrom: toDateInput(o.availableFrom),
     availableUntil: toDateInput(o.availableUntil),
     internalNotes: o.internalNotes || '',
@@ -117,7 +123,12 @@ function contentBody(form) {
         required: Boolean(r.required),
       })),
     displayOrder: Number(form.displayOrder) || 0,
-    serviceability: { mode: form.serviceabilityMode, cities: form.serviceabilityMode === 'CITIES' ? form.cities : [] },
+    serviceability: {
+      mode: form.serviceabilityMode,
+      states: form.serviceabilityMode === 'STATES' ? form.states : [],
+      cities: form.serviceabilityMode === 'CITIES' ? form.cities : [],
+      pinCodes: form.serviceabilityMode === 'PINCODES' ? form.pinCodes : [],
+    },
     availableFrom: fromDateInput(form.availableFrom),
     availableUntil: fromDateInput(form.availableUntil),
     internalNotes: form.internalNotes.trim(),
@@ -590,34 +601,31 @@ export default function OfferingEditor({ mode, offeringId, categoryId, structure
                     <input type="number" value={form.displayOrder} onChange={set('displayOrder')} className={inputClass} />
                   </Field>
                 </div>
-                <Field label="Serviceability" group>
-                  <div className="flex gap-4 text-sm">
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input type="radio" checked={form.serviceabilityMode === 'ALL'} onChange={() => setForm((f) => ({ ...f, serviceabilityMode: 'ALL' }))} /> All cities
-                    </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input type="radio" checked={form.serviceabilityMode === 'CITIES'} onChange={() => setForm((f) => ({ ...f, serviceabilityMode: 'CITIES' }))} /> Only selected cities
-                    </label>
-                  </div>
-                </Field>
-                {form.serviceabilityMode === 'CITIES' && (
-                  <div className="flex flex-wrap gap-2">
-                    {cities.length === 0 && <p className="text-xs text-slate-400">No cities configured — add them under Cities.</p>}
-                    {cities.map((city) => {
-                      const on = form.cities.includes(city);
-                      return (
-                        <button
-                          key={city}
-                          type="button"
-                          aria-pressed={on}
-                          onClick={() => setForm((f) => ({ ...f, cities: on ? f.cities.filter((c) => c !== city) : [...f.cities, city] }))}
-                          className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${on ? 'bg-[#0D47A1] text-white border-[#0D47A1]' : 'bg-white text-slate-600 border-slate-200'}`}
-                        >
-                          {city}
-                        </button>
-                      );
-                    })}
-                  </div>
+                <LocationCoveragePicker
+                  title="Service Availability / Location Coverage"
+                  fallbackCities={cities}
+                  value={{
+                    mode: form.serviceabilityMode,
+                    states: form.states,
+                    cities: form.cities,
+                    pinCodes: form.pinCodes,
+                  }}
+                  onChange={(next) =>
+                    setForm((f) => ({
+                      ...f,
+                      serviceabilityMode: next.mode,
+                      states: next.states || [],
+                      cities: next.cities || [],
+                      pinCodes: next.pinCodes || [],
+                    }))
+                  }
+                />
+                {!isCreate && offering?.id && (
+                  <LocationHistoryPanel
+                    entityType="service_availability"
+                    entityId={offering.id}
+                    refreshKey={rateVersionKey}
+                  />
                 )}
               </>
             )}

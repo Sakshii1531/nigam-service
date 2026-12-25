@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { X } from 'lucide-react';
+import { X, Volume2, VolumeX } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { isVideoUrl } from '../../lib/uploadImage';
 
 // Duration each slide is shown (ms)
 const SLIDE_DURATION = 4000;
@@ -12,12 +13,16 @@ const StoryPanel = ({ story, isActive, onFinished, onClose }) => {
   const [slideIndex, setSlideIndex] = useState(0);
   const [progress, setProgress] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [muted, setMuted] = useState(true);
   const intervalRef = useRef(null);
+  const videoRef = useRef(null);
   const startTimeRef = useRef(null);
   const pausedAtRef = useRef(0);
   const pointerDownTime = useRef(0);
 
   const totalSlides = slides.length;
+  const currentSlide = slides[slideIndex];
+  const currentIsVideo = isVideoUrl(currentSlide?.image, currentSlide?.mediaType);
 
   // Reset when this panel becomes active
   useEffect(() => {
@@ -46,9 +51,9 @@ const StoryPanel = ({ story, isActive, onFinished, onClose }) => {
     }
   }, [slideIndex]);
 
-  // Auto-progress timer — only runs when this panel is active
+  // Auto-progress timer for image slides — only runs when this panel is active
   useEffect(() => {
-    if (!isActive || paused) return;
+    if (!isActive || paused || currentIsVideo) return;
 
     startTimeRef.current = Date.now() - (pausedAtRef.current / 100) * SLIDE_DURATION;
 
@@ -63,7 +68,18 @@ const StoryPanel = ({ story, isActive, onFinished, onClose }) => {
     }, 50);
 
     return () => clearInterval(intervalRef.current);
-  }, [slideIndex, isActive, paused, goNext]);
+  }, [slideIndex, isActive, paused, currentIsVideo, goNext]);
+
+  // Keep video playback in sync with active slide and hold-to-pause gesture
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid || !currentIsVideo) return;
+    if (isActive && !paused) {
+      vid.play().catch(() => {});
+    } else {
+      vid.pause();
+    }
+  }, [isActive, paused, currentIsVideo, slideIndex]);
 
   const handlePointerDown = () => {
     pointerDownTime.current = Date.now();
@@ -83,8 +99,6 @@ const StoryPanel = ({ story, isActive, onFinished, onClose }) => {
     }
   };
 
-  const currentSlide = slides[slideIndex];
-
   return (
     <div
       className="relative w-full shrink-0 select-none"
@@ -93,14 +107,34 @@ const StoryPanel = ({ story, isActive, onFinished, onClose }) => {
       onPointerUp={handlePointerUp}
       onPointerLeave={() => setPaused(false)}
     >
-      {/* Background image */}
-      <img
-        src={currentSlide?.image}
-        alt={currentSlide?.caption}
-        className="absolute inset-0 w-full h-full object-cover"
-        style={{ userSelect: 'none', pointerEvents: 'none' }}
-        draggable={false}
-      />
+      {/* Background media (image or video) */}
+      {currentIsVideo ? (
+        <video
+          key={`${slideIndex}-${currentSlide?.image}`}
+          ref={videoRef}
+          src={currentSlide?.image}
+          muted={muted}
+          autoPlay={isActive && !paused}
+          playsInline
+          onTimeUpdate={(e) => {
+            const vid = e.currentTarget;
+            if (vid.duration > 0) {
+              setProgress(Math.min((vid.currentTime / vid.duration) * 100, 100));
+            }
+          }}
+          onEnded={goNext}
+          className="absolute inset-0 w-full h-full object-cover"
+          style={{ userSelect: 'none', pointerEvents: 'none' }}
+        />
+      ) : (
+        <img
+          src={currentSlide?.image}
+          alt={currentSlide?.caption}
+          className="absolute inset-0 w-full h-full object-cover"
+          style={{ userSelect: 'none', pointerEvents: 'none' }}
+          draggable={false}
+        />
+      )}
 
       {/* Gradient overlay */}
       <div className="absolute inset-0 bg-linear-to-b from-black/45 via-transparent to-black/65 pointer-events-none" />
@@ -130,12 +164,21 @@ const StoryPanel = ({ story, isActive, onFinished, onClose }) => {
       {/* Header */}
       <div className="absolute top-7 left-0 right-0 flex items-center justify-between px-4 pt-1 z-10">
         <div className="flex items-center gap-2 pointer-events-none">
-          <div className="w-9 h-9 rounded-full overflow-hidden border-2 border-white shadow-md shrink-0">
-            <img
-              src={story.image}
-              alt={story.title}
-              className="w-full h-full object-cover"
-            />
+          <div className="w-9 h-9 rounded-full overflow-hidden border-2 border-white shadow-md shrink-0 bg-slate-900">
+            {isVideoUrl(story.image, story.mediaType) ? (
+              <video
+                src={story.image}
+                muted
+                playsInline
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <img
+                src={story.image}
+                alt={story.title}
+                className="w-full h-full object-cover"
+              />
+            )}
           </div>
           <div className="flex flex-col">
             <span className="text-white text-[13px] font-semibold leading-tight drop-shadow">
@@ -144,16 +187,33 @@ const StoryPanel = ({ story, isActive, onFinished, onClose }) => {
             <span className="text-white/70 text-[10px] leading-tight">NCC</span>
           </div>
         </div>
-        <button
-          type="button"
-          aria-label="Close stories"
-          className="w-8 h-8 flex items-center justify-center rounded-full bg-black/30 text-white"
-          onPointerDown={(e) => e.stopPropagation()}
-          onPointerUp={(e) => e.stopPropagation()}
-          onClick={(e) => { e.stopPropagation(); onClose(); }}
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-2">
+          {currentIsVideo && (
+            <button
+              type="button"
+              aria-label={muted ? 'Unmute video' : 'Mute video'}
+              className="w-8 h-8 flex items-center justify-center rounded-full bg-black/30 text-white"
+              onPointerDown={(e) => e.stopPropagation()}
+              onPointerUp={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMuted((m) => !m);
+              }}
+            >
+              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="Close stories"
+            className="w-8 h-8 flex items-center justify-center rounded-full bg-black/30 text-white"
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            onClick={(e) => { e.stopPropagation(); onClose(); }}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* "Book now" — only when the story is linked to a bookable catalogue
@@ -164,7 +224,8 @@ const StoryPanel = ({ story, isActive, onFinished, onClose }) => {
             type="button"
             className="w-full py-3 rounded-2xl bg-white text-[#0B4EA2] text-sm font-black shadow-lg cursor-pointer"
             onPointerDown={(e) => e.stopPropagation()}
-            onPointerUp={(e) => {
+            onPointerUp={(e) => e.stopPropagation()}
+            onClick={(e) => {
               e.stopPropagation();
               onClose();
               navigate(story.bookLink);

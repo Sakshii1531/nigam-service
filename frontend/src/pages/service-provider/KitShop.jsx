@@ -565,6 +565,11 @@ export default function KitShop() {
             You can order your kit once NCC has verified your E-KYC.
           </p>
         )}
+        {!loading && canBuy && providerInfo && !providerInfo.cityId && (
+          <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 sm:text-sm">
+            <strong>Note:</strong> Your city{providerInfo.city ? ` (${providerInfo.city})` : ''} isn&apos;t live yet. You can complete onboarding and order your kit now — jobs will unlock automatically once NCC launches in your city and your kit is delivered.
+          </p>
+        )}
 
         {/* Clean 2-Tab Bar */}
         <div className="flex w-full rounded-2xl border border-slate-200 bg-white p-1 shadow-xs sm:w-fit">

@@ -98,7 +98,12 @@ const offeringContentSchema = z.object({
   ),
   internalNotes: text(2000),
   displayOrder: z.coerce.number().int(),
-  serviceability: z.object({ mode: z.enum(['ALL', 'CITIES']), cities: z.array(text(80)) }),
+  serviceability: z.object({
+    mode: z.enum(['ALL', 'STATES', 'CITIES', 'PINCODES']),
+    states: z.array(text(80)).optional().default([]),
+    cities: z.array(text(80)).optional().default([]),
+    pinCodes: z.array(z.string().trim().regex(/^\d{6}$/, 'PIN codes must be 6 digits')).optional().default([]),
+  }),
   availableFrom: z.coerce.date().nullable(),
   availableUntil: z.coerce.date().nullable(),
   keywords: z.array(text(60)),

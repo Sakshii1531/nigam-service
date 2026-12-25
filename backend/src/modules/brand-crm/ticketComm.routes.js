@@ -10,7 +10,7 @@ import { initiateBrandCall, brandCallEnabled } from '../calls/call.service.js';
 import { contactSchema, rescheduleSchema, documentSchema, callSchema, CONTACT_CHANNELS, CONTACT_OUTCOMES } from './ticketComm.validation.js';
 export const ticketCommRouter=Router();
 const handle=fn=>async(req,res,next)=>{try{ok(res,await fn(req));}catch(e){next(e);}};
-ticketCommRouter.get('/my-work',handle(req=>service.myWork(req.user)));
+ticketCommRouter.get('/my-work',handle(req=>service.myWork(req.user,new Date(),{section:req.query.section||null,page:req.query.page,limit:req.query.limit})));
 ticketCommRouter.get('/tickets/communication-options',handle(()=>({channels:CONTACT_CHANNELS,outcomes:CONTACT_OUTCOMES,callEnabled:brandCallEnabled()})));
 for(const [path,schema,fn] of [['contacts',contactSchema,service.logContact],['reschedule',rescheduleSchema,service.reschedule],['documents',documentSchema,service.addDocuments],['call',callSchema,initiateBrandCall]])ticketCommRouter.post(`/tickets/:id/${path}`,validate(claimIdParamSchema,'params'),validate(schema),handle(req=>fn(req.user,req.params.id,req.body)));
 

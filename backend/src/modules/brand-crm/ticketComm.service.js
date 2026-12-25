@@ -98,13 +98,18 @@ export async function respondToTicketReschedule(serviceProviderId,job,action,rea
   return {status:action==='accept'?'ACCEPTED':'REJECTED',visit:c.visit};
 }
 function indiaDay(now){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);}
-export async function myWork(user,now=new Date(),{countsOnly=false}={}) {
+export async function myWork(user,now=new Date(),{countsOnly=false,section=null,page=1,limit=25}={}) {
   const base={brand:user.brand,status:{$nin:terminal}},own={'assignedCce.user':user.id};
   const start=new Date(`${indiaDay(now)}T00:00:00+05:30`),end=new Date(start.getTime()+86400000);
   const queries={assigned:{...base,...own},contacts:{...base,...own,contactRequests:{$elemMatch:{status:'open'}}},callbacks:{...base,callbacks:{$elemMatch:{assignedTo:user.id,dueAt:{$gte:start,$lt:end},completedAt:null}}},awaitingCustomer:{...base,'registeredBy.user':user.id,status:'Info Requested'}};
   if(countsOnly) return {counts:Object.fromEntries(await Promise.all(Object.entries(queries).map(async([key,q])=>[key,await WarrantyClaim.countDocuments(q)])))};
+  const p=Math.max(1,Number.parseInt(page,10)||1);
+  const l=Math.min(100,Math.max(1,Number.parseInt(limit,10)||25));
+  const targetEntries=section&&queries[section]?[[section,queries[section]]]:Object.entries(queries);
   const sections={};
-  await Promise.all(Object.entries(queries).map(async([key,q])=>{const [items,total]=await Promise.all([WarrantyClaim.find(q).select('humanId brandTicketNo status priority source productName issueName warranty registeredBy assignedCce createdAt callbacks contactRequests').sort({updatedAt:-1}).limit(100).lean(),WarrantyClaim.countDocuments(q)]);sections[key]={total,items:items.map(c=>({...toBrandSummary(c),id:String(c._id),callbacks:(c.callbacks||[]).filter(r=>String(r.assignedTo)===user.id&&r.dueAt>=start&&r.dueAt<end&&!r.completedAt).map(r=>({id:String(r._id),dueAt:r.dueAt,remarks:r.remarks,notifiedAt:r.notifiedAt||null})),contactRequests:(c.contactRequests||[]).filter(r=>r.status==='open').map(r=>({id:String(r._id),reason:r.reason}))}))};}));
+  const mapClaim=c=>({...toBrandSummary(c),id:String(c._id),callbacks:(c.callbacks||[]).filter(r=>String(r.assignedTo)===user.id&&r.dueAt>=start&&r.dueAt<end&&!r.completedAt).map(r=>({id:String(r._id),dueAt:r.dueAt,remarks:r.remarks,notifiedAt:r.notifiedAt||null})),contactRequests:(c.contactRequests||[]).filter(r=>r.status==='open').map(r=>({id:String(r._id),reason:r.reason}))});
+  await Promise.all(targetEntries.map(async([key,q])=>{const [items,total]=await Promise.all([WarrantyClaim.find(q).select('humanId brandTicketNo status priority source productName issueName warranty registeredBy assignedCce createdAt callbacks contactRequests').sort({updatedAt:-1}).skip((p-1)*l).limit(l).lean(),WarrantyClaim.countDocuments(q)]);sections[key]={total,page:p,limit:l,totalPages:Math.max(1,Math.ceil(total/l)),items:items.map(mapClaim)};}));
+  if(section&&queries[section]) return {section,data:sections[section]};
   return {sections,counts:Object.fromEntries(Object.entries(sections).map(([k,v])=>[k,v.total]))};
 }
 export async function runCallbackSweep(now=new Date()) {

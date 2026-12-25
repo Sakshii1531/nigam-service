@@ -15,7 +15,8 @@ import {
   CheckCircle2,
   TrendingUp,
   Eye,
-  X
+  X,
+  ArrowLeftRight
 } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
 import AsmAreaFields, { DEFAULT_ASM_PERMISSIONS } from '../../components/super-admin/AsmAreaFields';
@@ -28,6 +29,7 @@ function shape(asm) {
     email: asm.email || '—',
     phone: asm.phone || '—',
     city: asm.city?.name || 'Unassigned',
+    cityState: asm.city?.state || '',
     zones: asm.zones || [],
     rating: asm.rating ?? 0,
     permissions: asm.permissions || [],
@@ -71,6 +73,13 @@ const ASM = () => {
   const [editAsmPassword, setEditAsmPassword] = useState('');
   const [editAsmZones, setEditAsmZones] = useState([]);
   const [editAsmPermissions, setEditAsmPermissions] = useState(DEFAULT_ASM_PERMISSIONS);
+
+  // Modal State for 1-click Zone Transfer
+  const [isTransferOpen, setIsTransferOpen] = useState(false);
+  const [transferCityId, setTransferCityId] = useState('');
+  const [transferToAsmId, setTransferToAsmId] = useState('');
+  const [transferError, setTransferError] = useState('');
+  const [transferring, setTransferring] = useState(false);
 
   // Which other manager each city belongs to, so it can't be given twice.
   const ownersExcept = (id) => Object.fromEntries(asms.filter((a) => a.id !== id).flatMap((a) => [[a.rawCityId, a.name], ...a.zones.map((z) => [z.id || z._id, a.name])]));
@@ -223,6 +232,36 @@ const ASM = () => {
     }
   };
 
+  const handleTransferZone = async (e) => {
+    e.preventDefault();
+    if (!transferCityId || !transferToAsmId) {
+      setTransferError('Select both a zone city and a target ASM.');
+      return;
+    }
+    setTransferring(true);
+    setTransferError('');
+    try {
+      const res = await apiRequest('/super-admin/asms/transfer-zone', {
+        method: 'POST',
+        auth: true,
+        body: { cityId: transferCityId, toAsmId: transferToAsmId },
+      });
+      await loadData();
+      setIsTransferOpen(false);
+      setTransferCityId('');
+      setTransferToAsmId('');
+      showToast(
+        res?.fromAsm
+          ? `Transferred ${res.city?.name} from ${res.fromAsm.name} to ${res.toAsm?.name}.`
+          : `Assigned ${res?.city?.name} to ${res?.toAsm?.name}.`
+      );
+    } catch (err) {
+      setTransferError(err.message || 'Could not transfer zone.');
+    } finally {
+      setTransferring(false);
+    }
+  };
+
   const handleDeleteAsm = async (id, name) => {
     if (!window.confirm(`Are you sure you want to remove ${name}?`)) return;
     try {
@@ -332,12 +371,26 @@ const ASM = () => {
               </select>
             </div>
 
-            <button 
-              onClick={() => { setFormError(''); setIsModalOpen(true); }}
-              className="bg-[#0D47A1] hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shadow-xs hover:shadow-md"
-            >
-              <UserPlus size={16} /> Add New ASM
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setTransferError('');
+                  setTransferCityId('');
+                  setTransferToAsmId('');
+                  setIsTransferOpen(true);
+                }}
+                className="bg-white hover:bg-slate-50 text-[#0D47A1] border border-blue-200 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer"
+              >
+                <ArrowLeftRight size={15} /> Transfer Zone
+              </button>
+              <button 
+                onClick={() => { setFormError(''); setIsModalOpen(true); }}
+                className="bg-[#0D47A1] hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shadow-xs hover:shadow-md"
+              >
+                <UserPlus size={16} /> Add New ASM
+              </button>
+            </div>
           </div>
 
           {/* Data Table */}
@@ -348,7 +401,8 @@ const ASM = () => {
                   <tr className="bg-[#F8FAFC] border-b border-slate-200/80 text-slate-400 text-[11px] font-black tracking-wider uppercase">
                     <th className="py-3.5 px-6">ASM Details</th>
                     <th className="py-3.5 px-4">Contact Details</th>
-                    <th className="py-3.5 px-4">Region</th>
+                    <th className="py-3.5 px-4">Base City</th>
+                    <th className="py-3.5 px-4">Assigned Zones</th>
                     <th className="py-3.5 px-4">Performance</th>
                     <th className="py-3.5 px-6 text-right">Actions</th>
                   </tr>
@@ -385,7 +439,7 @@ const ASM = () => {
                         </p>
                       </td>
 
-                      {/* Region Badge */}
+                      {/* Base City */}
                       <td className="py-4 px-4">
                         <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${
                           asm.city !== 'Unassigned' && asm.city !== '—'
@@ -395,7 +449,22 @@ const ASM = () => {
                           <MapPin size={12} className={asm.city !== 'Unassigned' && asm.city !== '—' ? 'text-[#0D47A1]' : 'text-slate-400'} /> 
                           {asm.city}
                         </span>
-                        {asm.zones.length > 0 && <p className="mt-1 text-[11px] text-slate-500">+ {asm.zones.map((z) => z.name).join(', ')}</p>}
+                        {asm.cityState && <p className="mt-1 text-[10px] font-medium text-slate-400 pl-1">{asm.cityState}</p>}
+                      </td>
+
+                      {/* Assigned Zones */}
+                      <td className="py-4 px-4">
+                        {asm.zones.length > 0 ? (
+                          <div className="flex flex-wrap gap-1 max-w-[200px]">
+                            {asm.zones.map((z) => (
+                              <span key={z.id || z._id || z.name} className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold">
+                                {z.name}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">None</span>
+                        )}
                       </td>
 
                       {/* Rating / Performance */}
@@ -464,13 +533,15 @@ const ASM = () => {
       {/* Form Modal for Add ASM */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center z-50 animate-in fade-in duration-200 p-4 text-left">
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-6 space-y-5 animate-in zoom-in-95 duration-200">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+          <form onSubmit={handleAddAsm} autoComplete="off" className="bg-white rounded-2xl border border-slate-100 shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+            {/* Sticky Header */}
+            <div className="flex justify-between items-center border-b border-slate-100 px-6 py-4 shrink-0">
               <div>
                 <h3 className="font-extrabold text-base text-slate-900">Add New Area Manager</h3>
-                <p className="text-xs text-slate-500 font-medium">Create a new ASM profile and assign region</p>
+                <p className="text-xs text-slate-500 font-medium">Create an ASM account and assign base city &amp; zones</p>
               </div>
               <button 
+                type="button"
                 onClick={() => setIsModalOpen(false)} 
                 className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
               >
@@ -478,92 +549,101 @@ const ASM = () => {
               </button>
             </div>
             
-            <form onSubmit={handleAddAsm} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Full Name *</label>
-                <input 
-                  type="text" 
-                  required
-                  placeholder="e.g. Rajesh Kumar" 
-                  className="w-full border border-slate-200 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
-                  value={newAsmName}
-                  onChange={(e) => setNewAsmName(e.target.value)}
-                />
-              </div>
-              
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Email Address *</label>
-                <input 
-                  type="email" 
-                  required
-                  placeholder="e.g. name@ncc.com" 
-                  className="w-full border border-slate-200 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
-                  value={newAsmEmail}
-                  onChange={(e) => setNewAsmEmail(e.target.value)}
-                />
-              </div>
-              
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Phone Number *</label>
-                <input 
-                  type="tel" 
-                  required
-                  placeholder="e.g. +91 98765 43210" 
-                  className="w-full border border-slate-200 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
-                  value={newAsmPhone}
-                  onChange={(e) => setNewAsmPhone(e.target.value)}
-                />
+            {/* Scrollable Body */}
+            <div className="p-6 overflow-y-auto flex-1 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wide mb-1">Full Name *</label>
+                  <input 
+                    type="text" 
+                    required
+                    autoComplete="off"
+                    placeholder="e.g. Rajesh Kumar" 
+                    className="w-full border border-slate-200 px-3 py-2 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
+                    value={newAsmName}
+                    onChange={(e) => setNewAsmName(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wide mb-1">Phone Number *</label>
+                  <input 
+                    type="tel" 
+                    required
+                    autoComplete="off"
+                    placeholder="e.g. +91 98765 43210" 
+                    className="w-full border border-slate-200 px-3 py-2 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
+                    value={newAsmPhone}
+                    onChange={(e) => setNewAsmPhone(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wide mb-1">Email Address *</label>
+                  <input 
+                    type="email" 
+                    required
+                    autoComplete="new-email"
+                    placeholder="e.g. name@ncc.com" 
+                    className="w-full border border-slate-200 px-3 py-2 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
+                    value={newAsmEmail}
+                    onChange={(e) => setNewAsmEmail(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wide mb-1">One-Time Password *</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    placeholder="At least 6 characters"
+                    className="w-full border border-slate-200 px-3 py-2 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
+                    value={newAsmPassword}
+                    onChange={(e) => setNewAsmPassword(e.target.value)}
+                  />
+                </div>
               </div>
               
               <AsmAreaFields cities={cities} city={newAsmCity} setCity={setNewAsmCity} zones={newAsmZones} setZones={setNewAsmZones} permissions={newAsmPermissions} setPermissions={setNewAsmPermissions} owners={ownersExcept(null)} />
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">One-Time Password *</label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  placeholder="At least 6 characters"
-                  className="w-full border border-slate-200 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
-                  value={newAsmPassword}
-                  onChange={(e) => setNewAsmPassword(e.target.value)}
-                />
-                <p className="text-[10px] text-slate-400 mt-1">Share this with the ASM directly. It only gets them in the door — first login forces them to set their own password, and only they'll know it after that.</p>
-              </div>
-
               {formError && <p role="alert" className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">{formError}</p>}
+            </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            {/* Sticky Footer */}
+            <div className="flex items-center justify-between gap-2 px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 shrink-0">
+              <p className="text-[10px] text-slate-400 hidden sm:block">First login forces the ASM to set their own password.</p>
+              <div className="flex gap-2 ml-auto">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer border border-slate-200"
+                  className="px-4 py-2 text-xs font-bold text-slate-600 bg-white hover:bg-slate-100 rounded-xl transition-colors cursor-pointer border border-slate-200"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 text-xs font-bold bg-[#0D47A1] text-white rounded-xl hover:bg-blue-700 transition-colors cursor-pointer shadow-xs disabled:opacity-60"
+                  className="px-5 py-2 text-xs font-bold bg-[#0D47A1] text-white rounded-xl hover:bg-blue-700 transition-colors cursor-pointer shadow-xs disabled:opacity-60"
                 >
                   {saving ? 'Saving…' : 'Save ASM'}
                 </button>
               </div>
-            </form>
-          </div>
+            </div>
+          </form>
         </div>
       )}
 
       {/* Form Modal for Edit ASM */}
       {isEditModalOpen && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center z-50 animate-in fade-in duration-200 p-4 text-left">
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-6 space-y-5 animate-in zoom-in-95 duration-200">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+          <form onSubmit={handleEditAsm} autoComplete="off" className="bg-white rounded-2xl border border-slate-100 shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+            {/* Sticky Header */}
+            <div className="flex justify-between items-center border-b border-slate-100 px-6 py-4 shrink-0">
               <div>
                 <h3 className="font-extrabold text-base text-slate-900">Edit Area Manager</h3>
                 <p className="text-xs text-slate-500 font-medium">Update ASM profile information and territory</p>
               </div>
               <button 
+                type="button"
                 onClick={() => setIsEditModalOpen(false)} 
                 className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
               >
@@ -571,74 +651,172 @@ const ASM = () => {
               </button>
             </div>
             
-            <form onSubmit={handleEditAsm} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Full Name *</label>
-                <input 
-                  type="text" 
-                  required
-                  placeholder="e.g. Rajesh Kumar" 
-                  className="w-full border border-slate-200 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
-                  value={editAsmName}
-                  onChange={(e) => setEditAsmName(e.target.value)}
-                />
-              </div>
-              
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Email Address *</label>
-                <input 
-                  type="email" 
-                  required
-                  placeholder="e.g. name@ncc.com" 
-                  className="w-full border border-slate-200 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
-                  value={editAsmEmail}
-                  onChange={(e) => setEditAsmEmail(e.target.value)}
-                />
-              </div>
-              
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Phone Number *</label>
-                <input 
-                  type="tel" 
-                  required
-                  placeholder="e.g. +91 98765 43210" 
-                  className="w-full border border-slate-200 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
-                  value={editAsmPhone}
-                  onChange={(e) => setEditAsmPhone(e.target.value)}
-                />
+            {/* Scrollable Body */}
+            <div className="p-6 overflow-y-auto flex-1 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wide mb-1">Full Name *</label>
+                  <input 
+                    type="text" 
+                    required
+                    autoComplete="off"
+                    placeholder="e.g. Rajesh Kumar" 
+                    className="w-full border border-slate-200 px-3 py-2 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
+                    value={editAsmName}
+                    onChange={(e) => setEditAsmName(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wide mb-1">Phone Number *</label>
+                  <input 
+                    type="tel" 
+                    required
+                    autoComplete="off"
+                    placeholder="e.g. +91 98765 43210" 
+                    className="w-full border border-slate-200 px-3 py-2 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
+                    value={editAsmPhone}
+                    onChange={(e) => setEditAsmPhone(e.target.value)}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wide mb-1">Email Address *</label>
+                  <input 
+                    type="email" 
+                    required
+                    autoComplete="new-email"
+                    placeholder="e.g. name@ncc.com" 
+                    className="w-full border border-slate-200 px-3 py-2 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
+                    value={editAsmEmail}
+                    onChange={(e) => setEditAsmEmail(e.target.value)}
+                  />
+                </div>
               </div>
               
               <AsmAreaFields cities={cities} city={editAsmCity} setCity={setEditAsmCity} zones={editAsmZones} setZones={setEditAsmZones} permissions={editAsmPermissions} setPermissions={setEditAsmPermissions} owners={ownersExcept(editingAsmId)} />
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Issue New One-Time Password (optional)</label>
+              <div className="pt-2 border-t border-slate-100">
+                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wide mb-1">Issue New One-Time Password (optional)</label>
                 <input
                   type="password"
                   minLength={6}
+                  autoComplete="new-password"
                   placeholder="Leave blank to keep the current password"
-                  className="w-full border border-slate-200 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
+                  className="w-full border border-slate-200 px-3 py-2 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800"
                   value={editAsmPassword}
                   onChange={(e) => setEditAsmPassword(e.target.value)}
                 />
-                <p className="text-[10px] text-slate-400 mt-1">Setting this resets their login — they'll need this one-time password to sign in and will be asked to set their own again.</p>
               </div>
 
               {formError && <p role="alert" className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">{formError}</p>}
+            </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            {/* Sticky Footer */}
+            <div className="flex items-center justify-between gap-2 px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 shrink-0">
+              <p className="text-[10px] text-slate-400 hidden sm:block">Setting a new password forces a reset on next login.</p>
+              <div className="flex gap-2 ml-auto">
                 <button
                   type="button"
                   onClick={() => setIsEditModalOpen(false)}
-                  className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer border border-slate-200"
+                  className="px-4 py-2 text-xs font-bold text-slate-600 bg-white hover:bg-slate-100 rounded-xl transition-colors cursor-pointer border border-slate-200"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 text-xs font-bold bg-[#0D47A1] text-white rounded-xl hover:bg-blue-700 transition-colors cursor-pointer shadow-xs disabled:opacity-60"
+                  className="px-5 py-2 text-xs font-bold bg-[#0D47A1] text-white rounded-xl hover:bg-blue-700 transition-colors cursor-pointer shadow-xs disabled:opacity-60"
                 >
                   {saving ? 'Updating…' : 'Update ASM'}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Success Toast */}
+      {/* Toast Notification */}
+      {isTransferOpen && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <ArrowLeftRight size={17} className="text-[#0D47A1]" /> Transfer Operational Zone
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Move a zone to another ASM. Past bookings &amp; historical records stay completely safe.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsTransferOpen(false)}
+                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {transferError && (
+              <div className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                {transferError}
+              </div>
+            )}
+
+            <form onSubmit={handleTransferZone} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Zone City *</label>
+                <select
+                  value={transferCityId}
+                  onChange={(e) => setTransferCityId(e.target.value)}
+                  className="w-full border border-slate-200 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800 bg-white"
+                  required
+                >
+                  <option value="">Select zone to transfer...</option>
+                  {cities.map((c) => {
+                    const currentOwner = asms.find((a) => a.rawCityId === c.id || a.zones.some((z) => (z.id || z._id) === c.id));
+                    const isBase = currentOwner?.rawCityId === c.id;
+                    return (
+                      <option key={c.id} value={c.id} disabled={isBase}>
+                        {c.name}{c.state ? ` (${c.state})` : ''}
+                        {currentOwner ? (isBase ? ` — Base city of ${currentOwner.name}` : ` — Currently: ${currentOwner.name}`) : ' — Unassigned'}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Assign to ASM *</label>
+                <select
+                  value={transferToAsmId}
+                  onChange={(e) => setTransferToAsmId(e.target.value)}
+                  className="w-full border border-slate-200 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-[#0D47A1] text-xs font-semibold text-slate-800 bg-white"
+                  required
+                >
+                  <option value="">Select target ASM...</option>
+                  {asms.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({a.city})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsTransferOpen(false)}
+                  className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2.5 rounded-xl text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={transferring}
+                  className="flex-1 bg-[#0D47A1] hover:bg-blue-800 text-white font-semibold py-2.5 rounded-xl text-xs disabled:opacity-50"
+                >
+                  {transferring ? 'Transferring...' : 'Confirm Transfer'}
                 </button>
               </div>
             </form>
@@ -646,7 +824,6 @@ const ASM = () => {
         </div>
       )}
 
-      {/* Success Toast */}
       {successMessage && (
         <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-emerald-600 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2 animate-bounce">
           <CheckCircle2 className="h-4 w-4" />

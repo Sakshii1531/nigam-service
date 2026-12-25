@@ -108,6 +108,13 @@ cmsRouter.delete('/stories/:id', ...requireAdmin, validate(idParamSchema, 'param
     next(err);
   }
 });
+cmsRouter.post('/stories/:id/click', validate(idParamSchema, 'params'), async (req, res, next) => {
+  try {
+    ok(res, await cmsService.recordStoryClick(req.params.id));
+  } catch (err) {
+    next(err);
+  }
+});
 
 // Videos
 cmsRouter.get('/videos', async (req, res, next) => {

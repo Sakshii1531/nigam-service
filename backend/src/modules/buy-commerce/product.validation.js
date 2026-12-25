@@ -5,6 +5,10 @@ export const listProductsQuerySchema = z.object({
   category: z.string().optional(),
   condition: z.enum(['New', 'Refurbished']).optional(),
   search: z.string().optional(),
+  state: z.string().trim().min(1).optional(),
+  city: z.string().trim().min(1).optional(),
+  pincode: z.string().trim().min(1).optional(),
+  onlyAvailable: z.enum(['true', 'false']).optional(),
   page: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().positive().optional(),
   sort: z.string().optional(),
@@ -51,6 +55,14 @@ export const createProductSchema = z
     sku: z.string().optional(),
     imageUrl: mediaUrl().optional(),
     images: z.array(mediaUrl()).max(10).optional(),
+    availability: z
+      .object({
+        mode: z.enum(['ALL', 'STATES', 'CITIES', 'PINCODES']),
+        states: z.array(text(80)).optional().default([]),
+        cities: z.array(text(80)).optional().default([]),
+        pinCodes: z.array(z.string().trim().regex(/^\d{6}$/, 'PIN codes must be 6 digits')).optional().default([]),
+      })
+      .optional(),
     isActive: z.boolean().optional(),
   })
   .refine((p) => p.originalPrice == null || p.originalPrice >= p.price, {

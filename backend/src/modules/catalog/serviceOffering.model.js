@@ -76,8 +76,10 @@ const serviceOfferingSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     displayOrder: { type: Number, default: 0 },
     serviceability: {
-      mode: { type: String, enum: ['ALL', 'CITIES'], default: 'ALL' },
+      mode: { type: String, enum: ['ALL', 'STATES', 'CITIES', 'PINCODES'], default: 'ALL' },
+      states: { type: [String], default: [] },
       cities: { type: [String], default: [] },
+      pinCodes: { type: [String], default: [] },
     },
     // When the offering itself can be booked (seasonal / launch windows) — the
     // client's "Effective From / Until". Price effective dates are on OfferingRate.

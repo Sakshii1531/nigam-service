@@ -94,13 +94,18 @@ const Buy = () => {
   const [popularList, setPopularList] = useState(null); // null = still loading
   const [sparePartList, setSparePartList] = useState(null);
   useEffect(() => {
-    apiRequest("/products?limit=30&sort=-rating")
+    const params = new URLSearchParams();
+    if (currentLocation?.state) params.set("state", currentLocation.state);
+    if (currentLocation?.city) params.set("city", currentLocation.city);
+    if (currentLocation?.pincode) params.set("pincode", currentLocation.pincode);
+    const locQs = params.toString() ? `&${params.toString()}` : "";
+    apiRequest(`/products?limit=30&sort=-rating${locQs}`)
       .then((res) => setPopularList(Array.isArray(res) ? res : []))
       .catch(() => setPopularList([]));
-    apiRequest("/products?category=Spare%20Parts&limit=20")
+    apiRequest(`/products?category=Spare%20Parts&limit=20${locQs}`)
       .then((res) => setSparePartList(Array.isArray(res) ? res : []))
       .catch(() => setSparePartList([]));
-  }, []);
+  }, [currentLocation?.state, currentLocation?.city, currentLocation?.pincode]);
   const popularLoading = popularList === null;
   const sparePartsLoading = sparePartList === null;
   const popularProducts = (popularList || []).filter((p) => p.category !== "Spare Parts").slice(0, 8);

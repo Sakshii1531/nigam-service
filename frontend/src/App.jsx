@@ -192,7 +192,6 @@ const SuperAdminWarrantyVerification = lazy(() => import("./pages/super-admin/Wa
 const SuperAdminPlanVerification = lazy(() => import("./pages/super-admin/PlanVerification"));
 const SuperAdminMasterCatalogue = lazy(() => import("./pages/super-admin/MasterCatalogue"));
 const SuperAdminEscalationDesk = lazy(() => import("./pages/super-admin/EscalationDesk"));
-const SuperAdminStories = lazy(() => import("./pages/super-admin/Stories"));
 const SuperAdminVideos = lazy(() => import("./pages/super-admin/Videos"));
 const SuperAdminAdvertisements = lazy(() => import("./pages/super-admin/Advertisements"));
 const SuperAdminRevenue = lazy(() => import("./pages/super-admin/Revenue"));
@@ -439,9 +438,11 @@ const ScrollToTop = () => {
       if (user && user.role === "service_provider") {
         // Before activation a partner can use their profile, E-KYC, skill tests and the Academy.
         const onboardingPaths = ["/service-provider/onboarding", "/service-provider/ekyc", "/service-provider/skills-certifications", "/service-provider/assessments", "/service-provider/certificates", "/service-provider/academy", "/service-provider/kits", "/service-provider/profile", "/service-provider/growth", "/service-provider/personal-info", "/service-provider/help-support", "/service-provider/notifications", "/service-provider/verification"];
-        // Approved partners waiting on kit delivery can still view their dashboard/app; jobs remain locked until delivery.
-        const approvedAwaitingKit = user.providerAccess?.onboardingState === "APPROVED" && (user.providerAccess?.reasons || []).includes("PAID_KIT_RECEIPT_REQUIRED");
-        if (user.providerAccess?.eligible === false && !approvedAwaitingKit && !onboardingPaths.some(path => pathname === path || pathname.startsWith(`${path}/`))) {
+        // Approved partners waiting on kit delivery or city launch can still view their dashboard/app; jobs remain locked until ready.
+        const approvedWaiting =
+          user.providerAccess?.onboardingState === "APPROVED" &&
+          (user.providerAccess?.reasons || []).some((r) => r === "PAID_KIT_RECEIPT_REQUIRED" || r === "CITY_NOT_LIVE");
+        if (user.providerAccess?.eligible === false && !approvedWaiting && !onboardingPaths.some(path => pathname === path || pathname.startsWith(`${path}/`))) {
           // Straight from joining or signing in, a partner who has not submitted E-KYC yet continues it.
           const ekycOpen = ["DRAFT", "CHANGES_REQUESTED"].includes(user.providerAccess?.onboardingState);
           navigate(ekycOpen && serviceProviderAuthPages.includes(pathname) ? "/service-provider/ekyc" : "/service-provider/onboarding", { replace: true });
@@ -1440,7 +1441,7 @@ function App() {
                           />
                           <Route
                             path="/super-admin/stories"
-                            element={<SuperAdminStories />}
+                            element={<Navigate to="/super-admin/customer-app-customization?tab=stories" replace />}
                           />
                           <Route
                             path="/super-admin/videos"

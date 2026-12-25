@@ -54,12 +54,40 @@ export async function deleteBanner(id) {
   if (!banner) throw new ApiError(404, 'Banner not found');
 }
 
+function liveStoryQuery({ id } = {}) {
+  const now = new Date();
+  const query = {
+    status: 'Active',
+    $and: [
+      { $or: [{ startsAt: null }, { startsAt: { $exists: false } }, { startsAt: { $lte: now } }] },
+      { $or: [{ endsAt: null }, { endsAt: { $exists: false } }, { endsAt: { $gt: now } }] },
+    ],
+  };
+  if (id) query._id = id;
+  return query;
+}
+
+function storyHasMedia(story) {
+  if (story?.mediaUrl && String(story.mediaUrl).trim()) return true;
+  return Array.isArray(story?.slides) && story.slides.some((s) => s?.image && String(s.image).trim());
+}
+
+function assertStoryPublishable(story) {
+  if (story?.startsAt && story?.endsAt && new Date(story.endsAt) <= new Date(story.startsAt)) {
+    throw new ApiError(400, 'End date must be after the start date');
+  }
+  if (story?.status === 'Active' && !storyHasMedia(story)) {
+    throw new ApiError(400, 'Add a cover or slide image/video before publishing this story');
+  }
+}
+
 // Each story with a bookable target gets its "Book now" link (Phase 22).
 export async function listStories() {
-  const stories = await Story.find({ status: 'Active' }).sort({ createdAt: -1 });
-  if (!stories.some((s) => s.target?.service)) return stories;
+  const stories = await Story.find(liveStoryQuery()).sort({ sortOrder: 1, createdAt: -1 });
+  const visible = stories.filter(storyHasMedia);
+  if (!visible.some((s) => s.target?.service)) return visible;
   const groups = new Map((await listServiceGroups({})).map((g) => [g.groupId, g]));
-  return stories.map((story) => {
+  return visible.map((story) => {
     const json = story.toJSON();
     const group = story.target?.service
       ? groups.get(serviceGroupId({ productTypeId: story.target.productType ? String(story.target.productType) : null, serviceId: String(story.target.service) }))
@@ -68,16 +96,30 @@ export async function listStories() {
   });
 }
 export async function createStory(data) {
-  return Story.create(data);
+  const status = data.status || 'Active';
+  assertStoryPublishable({ ...data, status });
+  return Story.create({ ...data, status });
 }
 export async function updateStory(id, updates) {
-  const story = await Story.findByIdAndUpdate(id, updates, { new: true });
+  const story = await Story.findById(id);
   if (!story) throw new ApiError(404, 'Story not found');
+  Object.assign(story, updates);
+  assertStoryPublishable(story);
+  await story.save();
   return story;
 }
 export async function deleteStory(id) {
   const story = await Story.findByIdAndDelete(id);
   if (!story) throw new ApiError(404, 'Story not found');
+}
+export async function recordStoryClick(id) {
+  const story = await Story.findOneAndUpdate(
+    liveStoryQuery({ id }),
+    { $inc: { clicks: 1 } },
+    { new: true },
+  );
+  if (!story) throw new ApiError(404, 'Live story not found');
+  return { id: story.id, clicks: story.clicks };
 }
 
 export async function listVideos() {
@@ -160,7 +202,7 @@ export async function listAllBanners(filter = {}) {
 export async function listAllStories({ status } = {}) {
   const query = {};
   if (status) query.status = status;
-  return Story.find(query).sort({ createdAt: -1 });
+  return Story.find(query).sort({ sortOrder: 1, createdAt: -1 });
 }
 
 export async function listAllVideos() {
@@ -231,6 +273,29 @@ const DEFAULT_PRIVACY_SECTIONS = [
     heading: '6. Your Data Rights & Contact Desk',
     text: 'You maintain the right to view, update, or request deletion of your account profile at any time. For privacy inquiries or data requests, email privacy@nccservice.in.',
     order: 5,
+  },
+];
+
+const DEFAULT_PARTNER_CONSENTS = [
+  {
+    heading: 'Partner Agreement',
+    text: 'I agree to work as an independent NCC service partner: to follow NCC service standards, pricing and safety rules, to treat customers and their homes with respect, and to accept that NCC may suspend my account for misconduct, fraud or repeated complaints.',
+    order: 0,
+  },
+  {
+    heading: 'Terms & Conditions',
+    text: 'I accept the NCC Partner Terms & Conditions, including how jobs are offered, how payouts and deductions work, and that my account can be used only by me.',
+    order: 1,
+  },
+  {
+    heading: 'Privacy & Data Consent',
+    text: 'I allow NCC to collect, store and check my personal, identity, address, bank and skill details, including verifying my Aadhaar through UIDAI Secure QR, Offline e-KYC or DigiLocker, my PAN, driving licence and bank account, only to onboard and pay me as a partner. NCC will not store my full Aadhaar number.',
+    order: 2,
+  },
+  {
+    heading: 'Applicant Declaration',
+    text: 'I declare that everything I have entered and uploaded is true and belongs to me. I understand that false information or forged documents will lead to rejection and may be reported.',
+    order: 3,
   },
 ];
 
@@ -325,6 +390,17 @@ export async function getCmsPage(slug) {
         sections: DEFAULT_TERMS_SECTIONS,
         publishedAt: new Date(),
       });
+    } else if (slug === 'partner-consents') {
+      page = await CMSPage.create({
+        slug: 'partner-consents',
+        title: 'Partner Onboarding Agreement & Consent',
+        subtitle: 'Legal agreements shown to service partners at Step 5 of E-KYC onboarding.',
+        body: 'Partner Onboarding Consents',
+        version: 'v1.0',
+        contactEmail: 'support@nccservice.in',
+        sections: DEFAULT_PARTNER_CONSENTS,
+        publishedAt: new Date(),
+      });
     } else if (slug === 'about-us' || slug === 'about-ncc') {
       page = await CMSPage.create({
         slug: slug,
@@ -342,6 +418,9 @@ export async function getCmsPage(slug) {
     }
   } else if ((slug === 'privacy-policy' || slug === 'terms-and-conditions') && (!page.sections || page.sections.length === 0)) {
     page.sections = slug === 'privacy-policy' ? DEFAULT_PRIVACY_SECTIONS : DEFAULT_TERMS_SECTIONS;
+    await page.save();
+  } else if (slug === 'partner-consents' && (!page.sections || page.sections.length === 0)) {
+    page.sections = DEFAULT_PARTNER_CONSENTS;
     await page.save();
   } else if ((slug === 'about-us' || slug === 'about-ncc') && (!page.sections || page.sections.length === 0)) {
     page.sections = DEFAULT_ABOUT_SECTIONS;

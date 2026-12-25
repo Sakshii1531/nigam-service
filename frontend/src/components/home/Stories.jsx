@@ -4,6 +4,7 @@ import StoryViewer from './StoryViewer';
 import { DEFAULT_STORIES } from './defaultStories';
 
 import { apiRequest, resolveMediaUrl } from '../../lib/apiClient';
+import { isVideoUrl } from '../../lib/uploadImage';
 import { LoadingSection, Skeleton, SkeletonHeading } from '../common/Skeleton';
 
 const Stories = () => {
@@ -35,24 +36,41 @@ const Stories = () => {
   }, []);
 
   const publishedStories = (stories || [])
-    .map((story) => ({
+    .map((story) => {
+      const coverUrl = resolveMediaUrl(story.mediaUrl || story.slides?.[0]?.image);
+      const coverType = story.mediaType || (isVideoUrl(coverUrl, story.slides?.[0]?.mediaType) ? 'video' : 'image');
+      return {
         id: story.id || story._id,
         title: story.title,
-        image: resolveMediaUrl(story.mediaUrl || story.slides?.[0]?.image),
+        image: coverUrl,
+        mediaType: coverType,
+        isCms: true,
         bookLink: story.bookLink || null,
         bookTitle: story.bookTitle || null,
         // The viewer pages through slides; fall back to a single cover slide so
         // a story published without any still opens.
         slides: (story.slides?.length
           ? story.slides
-          : [{ image: story.mediaUrl, caption: story.title, subCaption: '' }])
-          .map((slide) => ({ ...slide, image: resolveMediaUrl(slide.image) })),
-      }))
+          : [{ image: story.mediaUrl, mediaType: coverType, caption: story.title, subCaption: '' }])
+          .map((slide) => {
+            const url = resolveMediaUrl(slide.image);
+            return {
+              ...slide,
+              image: url,
+              mediaType: slide.mediaType || (isVideoUrl(url) ? 'video' : 'image'),
+            };
+          }),
+      };
+    })
     .filter((story) => story.image);
 
   const storiesList = publishedStories.length ? publishedStories : DEFAULT_STORIES;
 
   const openStory = (index) => {
+    const selected = storiesList[index];
+    if (selected?.isCms && selected?.id) {
+      apiRequest(`/cms/stories/${selected.id}/click`, { method: 'POST' }).catch(() => {});
+    }
     setStartStoryIndex(index);
     setViewerOpen(true);
   };
@@ -98,12 +116,23 @@ const Stories = () => {
                 className="shrink-0 w-34.5 min-[360px]:w-37 sm:w-44 h-56 sm:h-64 md:w-auto md:h-112.5 lg:h-125 md:flex-shrink rounded-2xl overflow-hidden relative shadow-sm border border-border-color cursor-pointer snap-start text-left hover:shadow-md transition-all"
                 onClick={() => openStory(index)}
               >
-                {/* Story Image */}
-                <img
-                  src={story.image}
-                  alt={story.title}
-                  className="w-full h-full object-cover"
-                />
+                {/* Story Media (Image or Video) */}
+                {isVideoUrl(story.image, story.mediaType) ? (
+                  <video
+                    src={story.image}
+                    muted
+                    autoPlay
+                    loop
+                    playsInline
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <img
+                    src={story.image}
+                    alt={story.title}
+                    className="w-full h-full object-cover"
+                  />
+                )}
 
                 {/* Gradient overlay for readability and depth */}
                 <div className="absolute inset-0 bg-linear-to-t from-black/45 via-transparent to-transparent pointer-events-none" />

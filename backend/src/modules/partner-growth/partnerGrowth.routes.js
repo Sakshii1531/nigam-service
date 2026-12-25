@@ -30,8 +30,12 @@ const lines = z.array(text(200).min(1)).max(20).default([]);
 export const partnerGrowthRouter = Router();
 partnerGrowthRouter.use(requireAuth, requireRole(ROLES.SERVICE_PROVIDER), attachServiceProvider);
 
-partnerGrowthRouter.get('/', wrap(async (req, res) => ok(res, await growth.getGrowth(req.serviceProvider._id))));
-partnerGrowthRouter.get('/claims', wrap(async (req, res) => ok(res, await claims.listPartnerClaims(req.serviceProvider._id))));
+partnerGrowthRouter.get('/', wrap(async (req, res) => ok(res, await growth.getGrowth(req.serviceProvider._id, { eventsPage: req.query.eventsPage, eventsLimit: req.query.eventsLimit }))));
+partnerGrowthRouter.get('/claims', wrap(async (req, res) => {
+  const result = await claims.listPartnerClaims(req.serviceProvider._id, { page: req.query.page, limit: req.query.limit });
+  if (result && !Array.isArray(result) && result.meta) return ok(res, result.items, result.meta);
+  return ok(res, result);
+}));
 
 // These two arrive as form data, so every field is text.
 const applySchema = z.object({

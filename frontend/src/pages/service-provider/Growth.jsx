@@ -453,23 +453,26 @@ export default function Growth() {
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState(null);
   const [claims, setClaims] = useState(null);
+  const [claimsPage, setClaimsPage] = useState(1);
+  const [claimsMeta, setClaimsMeta] = useState(null);
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (page = claimsPage) => {
     try {
-      const [growth, list] = await Promise.all([
+      const [growth, listRes] = await Promise.all([
         apiRequest('/service-provider/growth', { auth: true }),
-        apiRequest('/service-provider/growth/claims', { auth: true }),
+        apiRequest(`/service-provider/growth/claims?page=${page}&limit=25`, { auth: true, envelope: true }),
       ]);
       setData(growth);
-      setClaims(list);
+      setClaims(Array.isArray(listRes) ? listRes : (listRes?.data || []));
+      setClaimsMeta(listRes?.meta || null);
       setError('');
     } catch (err) {
       setError(err.message || 'Could not load Growth & Welfare.');
     }
-  }, []);
+  }, [claimsPage]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(claimsPage); }, [load, claimsPage]);
 
   const tab = TABS.some(([key]) => key === params.get('tab')) ? params.get('tab') : 'ranks';
   const rank = data?.rank.list.find((r) => r.key === params.get('rank'));
@@ -514,7 +517,20 @@ export default function Growth() {
           {tab === 'loyalty' && <LoyaltyTab data={data} onBenefit={(id) => open('benefit', id)} />}
           {tab === 'benefits' && <BenefitsTab data={data} onOpen={(id) => open('benefit', id)} />}
           {tab === 'achievements' && <AchievementsTab history={data.history} />}
-          {tab === 'claims' && <ClaimsTab claims={claims} onOpen={(id) => open('claim', id)} />}
+          {tab === 'claims' && (
+            <>
+              <ClaimsTab claims={claims} onOpen={(id) => open('claim', id)} />
+              {claimsMeta && claimsMeta.totalPages > 1 && (
+                <div className="mt-4 flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+                  <span>Page {claimsMeta.page} of {claimsMeta.totalPages} ({claimsMeta.total} claims)</span>
+                  <div className="flex gap-2">
+                    <button type="button" disabled={claimsMeta.page <= 1} onClick={() => setClaimsPage((p) => Math.max(1, p - 1))} className="rounded border border-slate-200 px-2.5 py-1 font-semibold disabled:opacity-40 cursor-pointer">Previous</button>
+                    <button type="button" disabled={claimsMeta.page >= claimsMeta.totalPages} onClick={() => setClaimsPage((p) => Math.min(claimsMeta.totalPages, p + 1))} className="rounded border border-slate-200 px-2.5 py-1 font-semibold disabled:opacity-40 cursor-pointer">Next</button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
         </main>
       )}
       <ServiceProviderBottomNav activeTab="profile" />

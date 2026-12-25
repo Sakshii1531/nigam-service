@@ -12,6 +12,7 @@ import { env } from '../../config/env.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { parsePagination, paginationMeta } from '../../utils/pagination.js';
 import { PlatformSettings } from '../super-admin/platformSettings.model.js';
+import { isLocationCovered, resolveLocationDetails } from '../shared/locationCoverage.js';
 
 // Default only — the live rate is PlatformSettings.coinConversionRate, which the
 // super-admin Loyalty console edits. Hardcoding it here meant that setting had
@@ -77,6 +78,25 @@ async function resolveLineItems({ userId, items, useCart }) {
  */
 export async function createOrder(userId, { items, useCart, address, couponCode, exchangeRequestId, coinsToRedeem = 0, paymentMethod = 'UPI' }) {
   const lineItems = await resolveLineItems({ userId, items, useCart });
+
+  // Enforce per-product sales coverage at checkout / order placement.
+  const hasRestricted = lineItems.some(({ product }) => product.availability?.mode && product.availability.mode !== 'ALL');
+  if (hasRestricted) {
+    const rawState = address?.state || '';
+    const rawCity = address?.city || '';
+    const rawPin = address?.pincode || '';
+    if (!(rawState || rawCity || rawPin)) {
+      throw new ApiError(400, 'Please select or verify your delivery location before placing this order.');
+    }
+    const loc = await resolveLocationDetails({ state: rawState, city: rawCity, pincode: rawPin });
+    const unavailable = lineItems.filter(({ product }) => !isLocationCovered(product.availability, loc));
+    if (unavailable.length > 0) {
+      throw new ApiError(
+        400,
+        `Not Available in Your City: ${unavailable.map(({ product }) => product.name).join(', ')}`,
+      );
+    }
+  }
   // Pay on Delivery is a per-product setting (Super Admin → NCC Products).
   if (paymentMethod === 'COD') {
     const noCod = lineItems.filter(({ product }) => product.codAvailable === false);

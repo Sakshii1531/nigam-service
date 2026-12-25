@@ -53,6 +53,8 @@ const ASMDetail = () => {
   const [logPage, setLogPage] = useState(1);
   const [logsLoading, setLogsLoading] = useState(true);
   const [jumpValue, setJumpValue] = useState('');
+  const [zoneHistory, setZoneHistory] = useState([]);
+  const [zoneHistoryLoading, setZoneHistoryLoading] = useState(true);
 
   const [successMessage] = useState('');
 
@@ -70,6 +72,22 @@ const ASMDetail = () => {
   }, [id]);
 
   useEffect(() => { loadAsm(); }, [loadAsm]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        setZoneHistoryLoading(true);
+        const list = await apiRequest(`/super-admin/asms/${id}/history`, { auth: true });
+        if (!cancelled) setZoneHistory(Array.isArray(list) ? list : []);
+      } catch {
+        if (!cancelled) setZoneHistory([]);
+      } finally {
+        if (!cancelled) setZoneHistoryLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [id]);
 
   // Waits on asm.user (not just asm) since the log filter needs the linked
   // User account's id, not the ASM profile's own id.
@@ -262,8 +280,41 @@ const ASMDetail = () => {
                   </button>
                 </div>
 
-                {/* Activity log */}
-                <div className="lg:col-span-2">
+                {/* Activity & Zone History */}
+                <div className="lg:col-span-2 space-y-6">
+                  <div className="bg-white rounded-xl border border-[#E2E8F0] shadow-sm overflow-hidden">
+                    <div className="p-5 border-b border-slate-100 flex items-center gap-2">
+                      <MapPin size={16} className="text-[#0D47A1]" />
+                      <h3 className="text-sm font-bold text-[#1E293B]">Zone Assignment History</h3>
+                      <span className="text-xs text-slate-400 ml-auto">
+                        {zoneHistory.length} record{zoneHistory.length === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                    {zoneHistoryLoading ? (
+                      <div className="text-center py-8 text-slate-400 text-xs font-semibold">Loading zone history...</div>
+                    ) : zoneHistory.length === 0 ? (
+                      <div className="text-center py-8 text-xs text-slate-400">
+                        No zone assignment changes logged yet.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100">
+                        {zoneHistory.map((item) => (
+                          <div key={item.id || item._id} className="px-5 py-3 flex items-start justify-between gap-4">
+                            <div className="min-w-0">
+                              <p className="text-xs text-slate-800 font-semibold">{item.summary}</p>
+                              <p className="text-[10px] text-slate-400 mt-0.5">
+                                {formatDate(item.createdAt)} · by {item.changedByName || 'Super Admin'}
+                              </p>
+                            </div>
+                            <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-[#0D47A1]">
+                              {String(item.action || '').replace(/_/g, ' ')}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="bg-white rounded-xl border border-[#E2E8F0] shadow-sm overflow-hidden">
                     <div className="p-5 border-b border-slate-100 flex items-center gap-2">
                       <History size={16} className="text-[#0D47A1]" />

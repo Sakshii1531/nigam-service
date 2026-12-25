@@ -67,4 +67,17 @@ export async function importSerials(brand,actor,{csv,dryRun}){
  if(!dryRun){if(valid.length)await ProductSerial.bulkWrite(valid.map(doc=>({updateOne:{filter:{brand,serialNumber:doc.serialNumber},update:{$set:doc},upsert:true}})));await recordAction({brand,actor,type:'Warranty',entityType:'ProductSerial',action:'serials.imported',meta:{rows:valid.length}});}
  return {dryRun,total:rows.length,ok:valid.length,errors,imported:dryRun?0:valid.length};
 }
-export async function listSerials(brand,q=''){const escaped=q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return ProductSerial.find({brand,...(q?{$or:[{serialNumber:new RegExp(escaped,'i')},{modelNumber:new RegExp(escaped,'i')}]}:{})}).sort({serialNumber:1}).limit(200).populate('category','key name');}
+export async function listSerials(brand,q='',{page,limit}={}){
+ const escaped=q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ const filter={brand,...(q?{$or:[{serialNumber:new RegExp(escaped,'i')},{modelNumber:new RegExp(escaped,'i')}]}:{})};
+ if(page!==undefined||limit!==undefined){
+  const p=Math.max(1,Number.parseInt(page,10)||1);
+  const l=Math.min(100,Math.max(1,Number.parseInt(limit,10)||25));
+  const [items,total]=await Promise.all([
+   ProductSerial.find(filter).sort({serialNumber:1}).skip((p-1)*l).limit(l).populate('category','key name'),
+   ProductSerial.countDocuments(filter),
+  ]);
+  return {items,meta:{page:p,limit:l,total,totalPages:Math.max(1,Math.ceil(total/l))}};
+ }
+ return ProductSerial.find(filter).sort({serialNumber:1}).limit(200).populate('category','key name');
+}

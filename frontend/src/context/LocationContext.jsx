@@ -113,6 +113,7 @@ export const LocationProvider = ({ children }) => {
         const updated = {
           city: userCity,
           state: defaultAddr?.state || user.state || "",
+          pincode: defaultAddr?.pincode || "",
           area: defaultAddr?.landmark || defaultAddr?.house || "",
           fullAddress: fullAddr,
           isServiceable: serviceable,
@@ -218,6 +219,7 @@ export const LocationProvider = ({ children }) => {
       const updated = {
         city: cityName,
         state: stateName,
+        pincode: preciseAddress?.pincode || "",
         area: areaText,
         fullAddress: preciseAddress?.fullAddress || fullText,
         isServiceable: serviceable,
@@ -265,6 +267,7 @@ export const LocationProvider = ({ children }) => {
       const customArea = address.landmark || address.house || "";
       return selectCity(address.city, address.state || "", customArea, {
         fullAddress: [address.house, address.landmark, address.city, address.state, address.pincode].filter(Boolean).join(", "),
+        pincode: address.pincode || "",
         latitude: address.latitude, longitude: address.longitude,
         addressId: String(address.id || address._id),
       });

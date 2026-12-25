@@ -240,21 +240,61 @@ function OrderDrawer({ order, onClose, refresh }) {
   );
 }
 
+const PAGE_SIZE = 25;
+
 export default function ProviderKitOrders() {
   const [orders, setOrders] = useState([]);
+  const [kits, setKits] = useState([]);
+  const [kitId, setKitId] = useState('');
   const [error, setError] = useState('');
   const [tab, setTab] = useState('all');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 });
+  const [counts, setCounts] = useState({ all: 0, to_pack: 0, ready: 0, in_delivery: 0, delivered: 0, closed: 0 });
   const [selectedId, setSelectedId] = useState(null);
+
+  useEffect(() => {
+    apiRequest('/super-admin/provider-kits', { auth: true })
+      .then(list => setKits(Array.isArray(list) ? list : []))
+      .catch(() => setKits([]));
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const refresh = useCallback(async () => {
     try {
-      setOrders(await apiRequest('/super-admin/provider-kit-orders', { auth: true }));
+      const qs = new URLSearchParams({
+        page: String(page),
+        limit: String(PAGE_SIZE),
+        tab,
+        ...(kitId ? { kitId } : {}),
+        ...(debouncedSearch ? { q: debouncedSearch } : {}),
+      });
+      const res = await apiRequest(`/super-admin/provider-kit-orders?${qs.toString()}`, { auth: true, envelope: true });
+      const list = Array.isArray(res?.data) ? res.data : [];
+      setOrders(list);
+      if (res?.meta) {
+        setMeta({
+          page: res.meta.page || page,
+          limit: res.meta.limit || PAGE_SIZE,
+          total: res.meta.total ?? list.length,
+          totalPages: res.meta.totalPages || 1,
+        });
+        if (res.meta.counts) setCounts(res.meta.counts);
+      }
       setError('');
     } catch (e) {
       setError(e.message);
     }
-  }, []);
+  }, [page, tab, kitId, debouncedSearch]);
 
   useEffect(() => {
     refresh();
@@ -262,32 +302,15 @@ export default function ProviderKitOrders() {
     return () => clearInterval(timer);
   }, [refresh]);
 
-  const counts = useMemo(() => {
-    const out = { all: orders.length };
-    for (const t of TABS) {
-      if (t.match) out[t.id] = orders.filter(t.match).length;
-    }
-    return out;
-  }, [orders]);
+  const selectTab = (nextTab) => {
+    setTab(nextTab);
+    setPage(1);
+  };
 
-  const filtered = useMemo(() => {
-    const activeTab = TABS.find(t => t.id === tab);
-    const q = search.trim().toLowerCase();
-    return orders.filter(o => {
-      if (activeTab?.match && !activeTab.match(o)) return false;
-      if (!q) return true;
-      return [
-        o.humanId,
-        o.serviceProvider?.name,
-        o.serviceProvider?.humanId,
-        o.recipient?.phone,
-        o.recipient?.city,
-        o.items?.map(i => i.name).join(' '),
-      ].some(v => String(v || '').toLowerCase().includes(q));
-    });
-  }, [orders, tab, search]);
-
+  const filtered = orders;
   const selectedOrder = useMemo(() => orders.find(o => o.id === selectedId) || null, [orders, selectedId]);
+  const rangeStart = meta.total === 0 ? 0 : (meta.page - 1) * meta.limit + 1;
+  const rangeEnd = Math.min(meta.total, meta.page * meta.limit);
 
   return (
     <AdminFrame title="Provider kit orders" subtitle="Payment, packing, shipping and delivery">
@@ -313,7 +336,7 @@ export default function ProviderKitOrders() {
           <button
             key={item.id}
             type="button"
-            onClick={() => setTab(tab === item.id ? 'all' : item.id)}
+            onClick={() => selectTab(tab === item.id ? 'all' : item.id)}
             className={`flex items-center gap-4 rounded-2xl border p-4 text-left shadow-sm transition-all ${
               tab === item.id
                 ? 'border-[#0D47A1] bg-blue-50/70 ring-1 ring-[#0D47A1]/20'
@@ -336,7 +359,7 @@ export default function ProviderKitOrders() {
             <button
               key={t.id}
               type="button"
-              onClick={() => setTab(t.id)}
+              onClick={() => selectTab(t.id)}
               className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
                 tab === t.id
                   ? 'bg-[#0D47A1] text-white'
@@ -347,15 +370,33 @@ export default function ProviderKitOrders() {
             </button>
           ))}
         </div>
-        <div className="relative w-full sm:w-72">
-          <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="search"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search order ID, partner, phone, city…"
-            className={`${inputClass} pl-9`}
-          />
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <select
+            aria-label="Filter by kit"
+            value={kitId}
+            onChange={e => {
+              setKitId(e.target.value);
+              setPage(1);
+            }}
+            className={`${inputClass} w-full sm:w-56`}
+          >
+            <option value="">All kits</option>
+            {kits.map(k => (
+              <option key={k.id} value={k.id}>
+                {k.name}{k.isActive === false ? ' (Inactive)' : ''}
+              </option>
+            ))}
+          </select>
+          <div className="relative w-full sm:w-72">
+            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search order ID, partner, phone, city…"
+              className={`${inputClass} pl-9`}
+            />
+          </div>
         </div>
       </div>
 
@@ -432,6 +473,34 @@ export default function ProviderKitOrders() {
             </tbody>
           </table>
         </div>
+        {meta.total > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-600">
+            <span>
+              Showing <strong className="text-slate-900">{rangeStart}–{rangeEnd}</strong> of <strong className="text-slate-900">{meta.total}</strong> orders
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={meta.page <= 1}
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span className="font-semibold text-slate-700">
+                Page {meta.page} of {meta.totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={meta.page >= meta.totalPages}
+                onClick={() => setPage(p => Math.min(meta.totalPages, p + 1))}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {selectedOrder && (

@@ -42,7 +42,11 @@ providerKitRouter.post('/orders/:id/help', validate(z.object({ reason }).strict(
 
 export const adminOnboardingRouter = Router();
 adminOnboardingRouter.use(requireAuth, requireRole('super_admin', 'asm'), requireAsmPermission('techs:view'));
-adminOnboardingRouter.get('/', wrap(async (req, res) => ok(res, await onboarding.listJourneys(actor(req), req.query))));
+adminOnboardingRouter.get('/', wrap(async (req, res) => {
+  const result = await onboarding.listJourneys(actor(req), req.query);
+  if (result && !Array.isArray(result) && result.meta) return ok(res, result.items, result.meta);
+  return ok(res, result);
+}));
 adminOnboardingRouter.use('/:id', validate(z.object({ id: oid }), 'params'));
 adminOnboardingRouter.get('/:id', wrap(async (req, res) => ok(res, await onboarding.getJourney(req.params.id, actor(req)))));
 adminOnboardingRouter.get('/:id/documents/:side', wrap(async (req, res) => {
@@ -63,7 +67,14 @@ adminKitRouter.delete('/:id', validate(z.object({ id: oid }), 'params'), wrap(as
 
 export const adminKitOrderRouter = Router();
 adminKitOrderRouter.use(requireAuth, requireRole('super_admin'));
-adminKitOrderRouter.get('/', wrap(async (req, res) => ok(res, (await kits.listKitOrders(actor(req))).map(kits.orderView))));
+adminKitOrderRouter.get('/', wrap(async (req, res) => {
+  const { page, limit, tab, q, kitId } = req.query;
+  if (page !== undefined || limit !== undefined || tab !== undefined || q !== undefined || kitId !== undefined) {
+    const result = await kits.listKitOrdersPage(req.query);
+    return ok(res, result.orders.map(kits.orderView), { ...result.meta, counts: result.counts });
+  }
+  return ok(res, (await kits.listKitOrders(actor(req))).map(kits.orderView));
+}));
 adminKitOrderRouter.use('/:id', validate(z.object({ id: oid }), 'params'));
 adminKitOrderRouter.get('/:id', wrap(async (req, res) => ok(res, await kits.getKitOrder(req.params.id, actor(req)))));
 adminKitOrderRouter.post('/:id/fulfil', validate(z.object({ status: z.enum(['Packed', 'Shipped', 'Delivered']), courier: z.string().trim().max(100).optional(), trackingNumber: z.string().trim().max(200).optional(), reason: reason.optional() }).strict()), wrap(async (req, res) => ok(res, await kits.fulfilKitOrder(req.params.id, actor(req), req.body))));

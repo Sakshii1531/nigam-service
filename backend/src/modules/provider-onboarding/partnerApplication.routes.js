@@ -64,7 +64,7 @@ partnerApplicationRouter.use(requireAuth, requireRole('service_provider'), attac
 const address = z.object({ house: text().optional().default(''), street: text().optional().default(''), village: text().optional().default(''), district: required('district'), city: required('city or town'), state: required('state'), pincode: z.string().trim().regex(/^\d{6}$/, 'Enter a 6-digit PIN code'), landmark: text().optional().default('') }).strict();
 const stepSchemas = {
   1: z.object({ name: personName, fatherName: z.string().trim().max(120).optional().or(z.literal('')), dob: pastDate, gender }).strict(),
-  2: z.object({ currentAddress: address, sameAsCurrent: z.boolean(), permanentAddress: address.optional(), cityId: oid, addressProofType: required('the address proof type', 80) }).strict().refine(v => v.sameAsCurrent || v.permanentAddress, { message: 'Enter your permanent address', path: ['permanentAddress'] }),
+  2: z.object({ currentAddress: address, sameAsCurrent: z.boolean(), permanentAddress: address.optional(), cityId: z.union([oid, z.literal('not-listed'), z.null()]), addressProofType: required('the address proof type', 80) }).strict().refine(v => v.sameAsCurrent || v.permanentAddress, { message: 'Enter your permanent address', path: ['permanentAddress'] }),
   3: z.object({
     aadhaarLast4: z.string().regex(/^\d{4}$/, 'Enter only the last 4 digits of your Aadhaar'),
     panNumber: z.string().trim().toUpperCase().regex(/^[A-Z]{5}\d{4}[A-Z]$/, 'Enter a valid PAN, e.g. ABCDE1234F'),

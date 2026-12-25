@@ -2,25 +2,54 @@ import { Product } from './product.model.js';
 import { Order } from './order.model.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { parsePagination, paginationMeta } from '../../utils/pagination.js';
+import { recordLocationChange } from '../super-admin/locationChangeLog.model.js';
+import { isLocationCovered, resolveLocationDetails } from '../shared/locationCoverage.js';
 
-export async function listProducts({ category, condition, search, page, limit, sort } = {}) {
+export async function listProducts({ category, condition, search, state, city, pincode, onlyAvailable, page, limit, sort } = {}) {
   const query = { isActive: true };
   if (category) query.category = category;
   if (condition) query.condition = condition;
   if (search) query.$text = { $search: search };
 
+  const hasLocation = Boolean(state || city || pincode);
+  const loc = hasLocation ? await resolveLocationDetails({ state, city, pincode }) : null;
+
   const { skip, limit: lim, page: pg, sort: sortObj } = parsePagination({ page, limit, sort });
-  const [items, total] = await Promise.all([
+  const [docs, total] = await Promise.all([
     Product.find(query).sort(sortObj).skip(skip).limit(lim),
     Product.countDocuments(query),
   ]);
+
+  let items = docs.map((p) => {
+    const json = p.toJSON();
+    if (!hasLocation) return { ...json, availableInLocation: true };
+    const availableInLocation = isLocationCovered(p.availability, loc);
+    return {
+      ...json,
+      availableInLocation,
+      ...(availableInLocation ? {} : { unavailableMessage: 'Not Available in Your City.' }),
+    };
+  });
+
+  if (onlyAvailable === 'true' && hasLocation) {
+    items = items.filter((p) => p.availableInLocation);
+  }
+
   return { items, meta: paginationMeta({ page: pg, limit: lim, total }) };
 }
 
-export async function getProduct(id) {
+export async function getProduct(id, { state, city, pincode } = {}) {
   const product = await Product.findById(id);
   if (!product || !product.isActive) throw new ApiError(404, 'Product not found');
-  return product;
+  const json = product.toJSON();
+  if (!(state || city || pincode)) return { ...json, availableInLocation: true };
+  const loc = await resolveLocationDetails({ state, city, pincode });
+  const availableInLocation = isLocationCovered(product.availability, loc);
+  return {
+    ...json,
+    availableInLocation,
+    ...(availableInLocation ? {} : { unavailableMessage: 'Not Available in Your City.' }),
+  };
 }
 
 /** A duplicate SKU is a 409 the admin can fix, not a raw database error. */
@@ -33,20 +62,52 @@ async function saveUnique(work, sku) {
   }
 }
 
-export async function createProduct(data) {
-  return saveUnique(() => Product.create(data), data.sku);
+export async function createProduct(data, actor = null) {
+  const product = await saveUnique(() => Product.create(data), data.sku);
+  if (product.availability?.mode && product.availability.mode !== 'ALL') {
+    await recordLocationChange({
+      entityType: 'product_availability',
+      entityId: product._id,
+      entityName: product.name,
+      action: 'availability_updated',
+      summary: `Set product sales coverage to ${product.availability.mode}`,
+      meta: { sku: product.sku, availability: product.availability },
+      actor,
+    });
+  }
+  return product;
 }
 
 // Load + save (not findByIdAndUpdate) so the model's main-image sync runs and
 // the merged MRP/price pair can be checked.
-export async function updateProduct(id, data) {
+export async function updateProduct(id, data, actor = null) {
   const product = await Product.findById(id);
   if (!product) throw new ApiError(404, 'Product not found');
+  const prevAvail = JSON.stringify(product.availability || { mode: 'ALL', states: [], cities: [], pinCodes: [] });
   product.set(data);
   if (product.originalPrice != null && product.originalPrice < product.price) {
     throw new ApiError(400, 'MRP cannot be lower than the selling price');
   }
   await saveUnique(() => product.save(), product.sku);
+  if (data.availability) {
+    const nextObj = product.availability || { mode: 'ALL', states: [], cities: [], pinCodes: [] };
+    if (JSON.stringify(nextObj) !== prevAvail) {
+      const modeLabel =
+        nextObj.mode === 'ALL' ? 'Pan India'
+        : nextObj.mode === 'STATES' ? `States: ${(nextObj.states || []).join(', ')}`
+        : nextObj.mode === 'CITIES' ? `Cities: ${(nextObj.cities || []).join(', ')}`
+        : `PIN Codes: ${(nextObj.pinCodes || []).length} selected`;
+      await recordLocationChange({
+        entityType: 'product_availability',
+        entityId: product._id,
+        entityName: product.name,
+        action: 'availability_updated',
+        summary: `Updated product sales coverage → ${modeLabel}`,
+        meta: { sku: product.sku, availability: nextObj },
+        actor,
+      });
+    }
+  }
   return product;
 }
 

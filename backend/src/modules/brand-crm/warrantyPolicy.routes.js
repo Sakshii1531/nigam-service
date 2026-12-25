@@ -29,7 +29,7 @@ warrantyPolicyRouter.get('/options',handle(async req=>({...await formOptions(bra
 warrantyPolicyRouter.get('/',handle(req=>service.listPolicies(brand(req))));
 warrantyPolicyRouter.post('/',validate(policySchema),handle(async req=>service.createPolicy(brand(req),await actorFromReq(req),req.body),created));
 warrantyPolicyRouter.post('/test',validate(evaluationSchema),handle(req=>service.evaluateWarranty({...req.body,brand:brand(req)})));
-warrantyPolicyRouter.get('/serials',validate(z.object({q:z.string().trim().max(60).default('')}),'query'),handle(req=>service.listSerials(brand(req),req.query.q)));
+warrantyPolicyRouter.get('/serials',validate(z.object({q:z.string().trim().max(60).default(''),page:z.coerce.number().int().min(1).optional(),limit:z.coerce.number().int().min(1).max(100).optional()}),'query'),async(req,res,next)=>{try{const result=await service.listSerials(brand(req),req.query.q,{page:req.query.page,limit:req.query.limit});if(result&&!Array.isArray(result)&&result.meta)return ok(res,result.items,result.meta);return ok(res,result);}catch(e){next(e);}});
 warrantyPolicyRouter.post('/serials/import',validate(importSerialsSchema),handle(async req=>service.importSerials(brand(req),await actorFromReq(req),req.body)));
 warrantyPolicyRouter.get('/:id',validate(z.object({id}).passthrough(),'params'),handle(req=>service.findPolicy(brand(req),req.params.id)));
 warrantyPolicyRouter.put('/:id',validate(z.object({id}).passthrough(),'params'),validate(policySchema),handle(async req=>service.versionPolicy(brand(req),req.params.id,await actorFromReq(req),req.body)));

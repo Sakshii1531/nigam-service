@@ -12,7 +12,7 @@ const TREE_TTL_MS = 60 * 1000;
 const trees = new Map();
 
 export async function cachedTree(key, loc, load) {
-  const cacheKey = JSON.stringify([key, (loc.city || '').toLowerCase(), loc.pincode || '']);
+  const cacheKey = JSON.stringify([key, (loc.state || '').toLowerCase(), (loc.city || '').toLowerCase(), loc.pincode || '']);
   const hit = trees.get(cacheKey);
   if (hit && hit.expires > Date.now()) return hit.value;
   const pending = load();

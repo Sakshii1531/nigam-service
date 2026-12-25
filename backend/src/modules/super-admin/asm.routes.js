@@ -5,7 +5,7 @@ import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as asmService from './asm.service.js';
 import { ASM_PERMISSIONS } from './asmArea.js';
-import { createAsmSchema, updateAsmSchema, listQuerySchema, idParamSchema } from './asm.validation.js';
+import { createAsmSchema, updateAsmSchema, transferZoneSchema, listQuerySchema, idParamSchema } from './asm.validation.js';
 
 export const asmRouter = Router();
 
@@ -34,9 +34,25 @@ asmRouter.get('/', validate(listQuerySchema, 'query'), async (req, res, next) =>
   }
 });
 
+asmRouter.post('/transfer-zone', validate(transferZoneSchema), async (req, res, next) => {
+  try {
+    ok(res, await asmService.transferZone(req.body, req.user));
+  } catch (err) {
+    next(err);
+  }
+});
+
 asmRouter.post('/', validate(createAsmSchema), async (req, res, next) => {
   try {
-    created(res, await asmService.createAsm(req.body));
+    created(res, await asmService.createAsm(req.body, req.user));
+  } catch (err) {
+    next(err);
+  }
+});
+
+asmRouter.get('/:id/history', validate(idParamSchema, 'params'), async (req, res, next) => {
+  try {
+    ok(res, await asmService.listAsmZoneHistory(req.params.id));
   } catch (err) {
     next(err);
   }
@@ -52,7 +68,7 @@ asmRouter.get('/:id', validate(idParamSchema, 'params'), async (req, res, next) 
 
 asmRouter.put('/:id', validate(idParamSchema, 'params'), validate(updateAsmSchema), async (req, res, next) => {
   try {
-    ok(res, await asmService.updateAsm(req.params.id, req.body));
+    ok(res, await asmService.updateAsm(req.params.id, req.body, req.user));
   } catch (err) {
     next(err);
   }

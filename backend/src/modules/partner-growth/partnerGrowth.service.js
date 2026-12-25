@@ -53,7 +53,9 @@ function benefitView(benefit, { facts, config }, { unlocked, claim, now }) {
   };
 }
 
-export async function getGrowth(partnerId, now = new Date()) {
+export async function getGrowth(partnerId, nowOrOptions = new Date(), options = {}) {
+  const now = nowOrOptions instanceof Date ? nowOrOptions : new Date();
+  const { eventsPage = 1, eventsLimit = 300 } = nowOrOptions instanceof Date ? options : (nowOrOptions || {});
   const standing = await partnerStanding(partnerId, now);
   if (!standing) throw new ApiError(404, 'Partner not found');
   const { config, provider, facts, rank, loyalty } = standing;
@@ -75,8 +77,15 @@ export async function getGrowth(partnerId, now = new Date()) {
     }))
     .filter((b, i) => [...live, ...ended][i].visibility === 'all' || !['Locked', 'Upcoming'].includes(b.status));
 
-  const events = await GrowthEvent.find({ partner: partnerId, key: { $not: /:baseline$/ } }).sort({ createdAt: -1 }).limit(300).lean();
+  const evFilter = { partner: partnerId, key: { $not: /:baseline$/ } };
+  const evPage = Math.max(1, Number.parseInt(eventsPage, 10) || 1);
+  const evLimit = Math.min(500, Math.max(1, Number.parseInt(eventsLimit, 10) || 300));
+  const [events, eventsTotal] = await Promise.all([
+    GrowthEvent.find(evFilter).sort({ createdAt: -1 }).skip((evPage - 1) * evLimit).limit(evLimit).lean(),
+    GrowthEvent.countDocuments(evFilter),
+  ]);
   return {
+    eventsMeta: { page: evPage, limit: evLimit, total: eventsTotal, totalPages: Math.max(1, Math.ceil(eventsTotal / evLimit)) },
     profile: {
       name: provider.name,
       humanId: provider.humanId,

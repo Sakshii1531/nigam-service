@@ -11,6 +11,7 @@ import { platformPricingSettings } from './offeringBrowse.service.js';
 import { suggestOfferingCode } from './offeringCode.js';
 import { toPaise, toRupees } from './money.js';
 import { logAudit } from '../shared/auditLog.js';
+import { recordLocationChange } from '../super-admin/locationChangeLog.model.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { parsePagination, paginationMeta } from '../../utils/pagination.js';
 
@@ -355,14 +356,45 @@ export async function createOffering({ initialRate, ...data }, actorId) {
     throw err;
   }
   await logAudit({ user: actorId, action: `Catalogue: created offering ${offering.code}`, type: 'Finance' });
+  if (offering.serviceability?.mode && offering.serviceability.mode !== 'ALL') {
+    await recordLocationChange({
+      entityType: 'service_availability',
+      entityId: offering._id,
+      entityName: offering.name,
+      action: 'availability_updated',
+      summary: `Set availability to ${offering.serviceability.mode}`,
+      meta: { code: offering.code, serviceability: offering.serviceability },
+      actor: actorId ? { id: actorId } : null,
+    });
+  }
   return getOffering(offering._id);
 }
 
 export async function updateOffering(id, data, actorId) {
   const offering = await findOr404(ServiceOffering, id, 'Offering');
+  const prevServ = JSON.stringify(offering.serviceability || { mode: 'ALL', states: [], cities: [], pinCodes: [] });
   offering.set(data);
   await offering.save();
   await logAudit({ user: actorId, action: `Catalogue: updated offering ${offering.code}`, type: 'System' });
+  if (data.serviceability) {
+    const nextServObj = offering.serviceability || { mode: 'ALL', states: [], cities: [], pinCodes: [] };
+    if (JSON.stringify(nextServObj) !== prevServ) {
+      const modeLabel =
+        nextServObj.mode === 'ALL' ? 'Pan India'
+        : nextServObj.mode === 'STATES' ? `States: ${(nextServObj.states || []).join(', ')}`
+        : nextServObj.mode === 'CITIES' ? `Cities: ${(nextServObj.cities || []).join(', ')}`
+        : `PIN Codes: ${(nextServObj.pinCodes || []).length} selected`;
+      await recordLocationChange({
+        entityType: 'service_availability',
+        entityId: offering._id,
+        entityName: offering.name,
+        action: 'availability_updated',
+        summary: `Updated availability → ${modeLabel}`,
+        meta: { code: offering.code, serviceability: nextServObj },
+        actor: actorId ? { id: actorId } : null,
+      });
+    }
+  }
   return getOffering(offering._id);
 }
 

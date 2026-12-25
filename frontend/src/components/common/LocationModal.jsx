@@ -15,6 +15,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { useLocationContext, POPULAR_CITIES } from '../../context/LocationContext';
+import { apiRequest } from '../../lib/apiClient';
 import { useAuth } from '../../context/AuthContext';
 import { isCityServiceable } from '../../utils/serviceableCities';
 
@@ -34,6 +35,32 @@ export const LocationModal = () => {
 
   const { user } = useAuth();
   const [searchTerm, setSearchTerm] = useState('');
+  const [pinInput, setPinInput] = useState('');
+  const [pinStatus, setPinStatus] = useState({ loading: false, error: '', found: null });
+
+  const handlePinLookup = async (e) => {
+    e?.preventDefault();
+    const clean = pinInput.trim();
+    if (!/^\d{6}$/.test(clean)) {
+      setPinStatus({ loading: false, error: 'Enter a valid 6-digit PIN code.', found: null });
+      return;
+    }
+    setPinStatus({ loading: true, error: '', found: null });
+    try {
+      const match = await apiRequest(`/super-admin/cities/lookup-pincode?pincode=${encodeURIComponent(clean)}`, { silentError: true });
+      if (!match) {
+        setPinStatus({ loading: false, error: `PIN ${clean} is not mapped to an active city yet.`, found: null });
+        return;
+      }
+      setPinStatus({ loading: false, error: '', found: match });
+      await selectCity(match.name, match.state || '', '', {
+        pincode: clean,
+        fullAddress: `${clean}, ${match.name}${match.state ? ', ' + match.state : ''}`,
+      });
+    } catch (err) {
+      setPinStatus({ loading: false, error: err?.message || 'Could not verify PIN code.', found: null });
+    }
+  };
 
   useEffect(() => {
     if (isModalOpen) {
@@ -145,6 +172,33 @@ export const LocationModal = () => {
             )}
 
             {user?.role === 'customer' && <button type="button" onClick={() => { closeLocationModal(); navigate('/saved-addresses'); }} className="w-full rounded-xl border border-blue-200 px-4 py-3 text-blue-800 font-semibold text-sm">Add new address / edit saved addresses</button>}
+            {/* Quick PIN Code Check & Apply */}
+            <form onSubmit={handlePinLookup} className="space-y-1.5">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={pinInput}
+                  onChange={(e) => {
+                    setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    if (pinStatus.error) setPinStatus({ loading: false, error: '', found: null });
+                  }}
+                  placeholder="Enter 6-digit PIN code (e.g. 411001)"
+                  className="flex-1 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-semibold outline-none focus:border-[#0D47A1] focus:bg-white text-slate-800 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400"
+                />
+                <button
+                  type="submit"
+                  disabled={pinStatus.loading}
+                  className="px-4 py-2 bg-[#0D47A1] hover:bg-blue-800 text-white rounded-xl text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  {pinStatus.loading ? 'Checking…' : 'Verify PIN'}
+                </button>
+              </div>
+              {pinStatus.error && (
+                <p className="text-[11px] font-medium text-rose-600 pl-1">{pinStatus.error}</p>
+              )}
+            </form>
             {/* Search Input */}
             <div className="relative">
               <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />

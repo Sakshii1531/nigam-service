@@ -24,6 +24,7 @@ export const categoryKeyParamSchema = z.object({ key: z.string().min(1) });
 const objectId = z.string().regex(/^[a-f0-9]{24}$/i, 'Invalid id');
 
 export const locationQuerySchema = z.object({
+  state: z.string().trim().min(1).optional(),
   city: z.string().trim().min(1).optional(),
   pincode: z.string().trim().min(1).optional(),
 });
@@ -62,6 +63,7 @@ export const quoteSchema = z.object({
 
 export const searchQuerySchema = z.object({
   q: z.string().trim().min(1).max(80),
+  state: z.string().trim().min(1).optional(),
   city: z.string().trim().min(1).optional(),
   pincode: z.string().trim().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(30).optional(),

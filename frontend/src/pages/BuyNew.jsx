@@ -43,6 +43,7 @@ import { isImageIcon } from "../components/common/ItemIcon";
 import { useCart } from "../lib/cartStore";
 import { payWithRazorpay } from "../lib/razorpayCheckout";
 import { useAuth } from "../context/AuthContext";
+import { useLocationContext } from "../context/LocationContext";
 
 // Import Exchange Modal & Configs
 import { initializeExchangeConfigs } from "../data/exchangeMockData";
@@ -77,6 +78,7 @@ const BuyNew = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const params = useParams();
+  const { currentLocation, openLocationModal } = useLocationContext();
 
   // Derive step from pathname
   const pathname = location.pathname;
@@ -176,10 +178,15 @@ const BuyNew = () => {
   useEffect(() => {
     let cancelled = false;
     setProductsLoading(true);
+    const locParams = new URLSearchParams();
+    if (currentLocation?.state) locParams.set("state", currentLocation.state);
+    if (currentLocation?.city) locParams.set("city", currentLocation.city);
+    if (currentLocation?.pincode) locParams.set("pincode", currentLocation.pincode);
+    const locQs = locParams.toString() ? `&${locParams.toString()}` : "";
     const endpoint =
       finalCategory === "All"
-        ? "/products?limit=100"
-        : `/products?category=${encodeURIComponent(finalCategory)}&limit=100`;
+        ? `/products?limit=100${locQs}`
+        : `/products?category=${encodeURIComponent(finalCategory)}&limit=100${locQs}`;
     apiRequest(endpoint)
       .then((res) => {
         if (cancelled) return;
@@ -196,7 +203,7 @@ const BuyNew = () => {
     return () => {
       cancelled = true;
     };
-  }, [finalCategory]);
+  }, [finalCategory, currentLocation?.state, currentLocation?.city, currentLocation?.pincode]);
 
   // Wishlist, Sort, and Filter States
   const [wishlist, setWishlist] = useState([]);
@@ -452,6 +459,20 @@ const BuyNew = () => {
 
   const handleAddToCart = () => {
     if (!finalProduct) return;
+    if (finalProduct.availableInLocation === false) {
+      setOrderError("Not Available in Your City.");
+      return;
+    }
+    if (
+      finalProduct.availability?.mode &&
+      finalProduct.availability.mode !== "ALL" &&
+      !(currentLocation?.state || currentLocation?.city || currentLocation?.pincode)
+    ) {
+      setOrderError("Please select or verify your delivery location first.");
+      openLocationModal?.();
+      return;
+    }
+    setOrderError("");
     const productExchange = isCurrentExchangeApplied ? exchangeApplied : null;
     addCartItem(finalProduct, {
       category: finalCategory,
@@ -773,8 +794,9 @@ const BuyNew = () => {
             name: selectedAddress.name || user?.name || "Customer",
             house: selectedAddress.house || selectedAddress.address || "",
             landmark: selectedAddress.landmark || selectedAddress.detail || "",
-            city: selectedAddress.city || "Indore",
-            pincode: selectedAddress.pincode || "",
+            state: selectedAddress.state || currentLocation?.state || "",
+            city: selectedAddress.city || currentLocation?.city || "",
+            pincode: selectedAddress.pincode || currentLocation?.pincode || "",
             type: selectedAddress.type || "Home",
           },
           exchangeRequestId: cart.find(
@@ -1422,9 +1444,15 @@ const BuyNew = () => {
                                 <p className="text-[9px] min-[360px]:text-[9.5px] text-brand-blue font-extrabold truncate mt-0.5">
                                   ✓ Exchange available
                                 </p>
-                                <p className="text-[8.5px] min-[360px]:text-[9px] text-slate-400 font-medium truncate">
-                                  Free delivery tomorrow
-                                </p>
+                                {product.availableInLocation === false ? (
+                                  <p className="text-[8.5px] min-[360px]:text-[9px] text-rose-600 font-bold truncate">
+                                    Not Available in Your City.
+                                  </p>
+                                ) : (
+                                  <p className="text-[8.5px] min-[360px]:text-[9px] text-slate-400 font-medium truncate">
+                                    Free delivery tomorrow
+                                  </p>
+                                )}
 
                                 {/* Quick Details Button */}
                                 <button
@@ -1512,6 +1540,11 @@ const BuyNew = () => {
                                     {product.warrantyMonths && (
                                       <span className="inline-flex items-center text-[8px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
                                         {product.warrantyMonths}M Warranty
+                                      </span>
+                                    )}
+                                    {product.availableInLocation === false && (
+                                      <span className="inline-flex items-center text-[8px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-full">
+                                        Not Available in Your City.
                                       </span>
                                     )}
                                   </div>
@@ -1866,6 +1899,10 @@ const BuyNew = () => {
                                   className="w-full sm:w-1/2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-black py-3.5 rounded-2xl transition-all text-xs cursor-pointer active:scale-98 flex items-center justify-center gap-2">
                                   <CheckCircle2 size={16} /> Go to Cart
                                 </button>
+                              ) : finalProduct.availableInLocation === false ? (
+                                <div className="w-full sm:w-1/2 bg-rose-50 border border-rose-200 text-rose-700 font-bold py-3.5 px-3 rounded-2xl text-xs text-center">
+                                  Not Available in Your City.
+                                </div>
                               ) : (
                                 <button
                                   type="button"
@@ -1875,29 +1912,38 @@ const BuyNew = () => {
                                 </button>
                               )}
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const productExchange =
-                                    isCurrentExchangeApplied
-                                      ? {
-                                          ...exchangeApplied,
-                                          productId: finalProduct.id,
-                                        }
-                                      : null;
-                                  replaceCart([
-                                    {
-                                      ...finalProduct,
-                                      qty: 1,
-                                      category: finalCategory,
-                                      exchange: productExchange,
-                                    },
-                                  ]);
-                                  navigate("/buy-new/address");
-                                }}
-                                className="w-full sm:w-1/2 bg-brand-blue hover:bg-blue-800 text-white font-black py-3.5 rounded-2xl transition-all shadow-md text-xs cursor-pointer active:scale-98 flex items-center justify-center gap-2">
-                                <Zap size={16} fill="currentColor" /> Buy Now
-                              </button>
+                              {finalProduct.availableInLocation === false ? (
+                                <button
+                                  type="button"
+                                  disabled
+                                  className="w-full sm:w-1/2 bg-slate-200 text-slate-500 font-black py-3.5 rounded-2xl text-xs cursor-not-allowed flex items-center justify-center gap-2">
+                                  <Zap size={16} /> Unavailable
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const productExchange =
+                                      isCurrentExchangeApplied
+                                        ? {
+                                            ...exchangeApplied,
+                                            productId: finalProduct.id,
+                                          }
+                                        : null;
+                                    replaceCart([
+                                      {
+                                        ...finalProduct,
+                                        qty: 1,
+                                        category: finalCategory,
+                                        exchange: productExchange,
+                                      },
+                                    ]);
+                                    navigate("/buy-new/address");
+                                  }}
+                                  className="w-full sm:w-1/2 bg-brand-blue hover:bg-blue-800 text-white font-black py-3.5 rounded-2xl transition-all shadow-md text-xs cursor-pointer active:scale-98 flex items-center justify-center gap-2">
+                                  <Zap size={16} fill="currentColor" /> Buy Now
+                                </button>
+                              )}
                             </div>
                           </div>
                         );
@@ -2443,6 +2489,10 @@ const BuyNew = () => {
                         className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-black px-5 py-3 rounded-2xl transition-all text-xs cursor-pointer active:scale-98 flex items-center gap-1.5">
                         <CheckCircle2 size={15} /> Go to Cart
                       </button>
+                    ) : finalProduct.availableInLocation === false ? (
+                      <span className="bg-rose-50 border border-rose-200 text-rose-700 font-bold px-4 py-3 rounded-2xl text-xs">
+                        Not Available in Your City.
+                      </span>
                     ) : (
                       <button
                         onClick={handleAddToCart}
@@ -2450,24 +2500,33 @@ const BuyNew = () => {
                         Add to Cart
                       </button>
                     )}
-                    <button
-                      onClick={() => {
-                        const productExchange = isCurrentExchangeApplied
-                          ? { ...exchangeApplied, productId: finalProduct.id }
-                          : null;
-                        replaceCart([
-                          {
-                            ...finalProduct,
-                            qty: 1,
-                            category: finalCategory,
-                            exchange: productExchange,
-                          },
-                        ]);
-                        navigate("/buy-new/address");
-                      }}
-                      className="bg-brand-blue hover:bg-blue-800 text-white font-black px-6 py-3 rounded-2xl transition-all shadow-md text-xs cursor-pointer active:scale-98">
-                      Buy Now
-                    </button>
+                    {finalProduct.availableInLocation === false ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="bg-slate-200 text-slate-500 font-black px-6 py-3 rounded-2xl text-xs cursor-not-allowed">
+                        Unavailable
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          const productExchange = isCurrentExchangeApplied
+                            ? { ...exchangeApplied, productId: finalProduct.id }
+                            : null;
+                          replaceCart([
+                            {
+                              ...finalProduct,
+                              qty: 1,
+                              category: finalCategory,
+                              exchange: productExchange,
+                            },
+                          ]);
+                          navigate("/buy-new/address");
+                        }}
+                        className="bg-brand-blue hover:bg-blue-800 text-white font-black px-6 py-3 rounded-2xl transition-all shadow-md text-xs cursor-pointer active:scale-98">
+                        Buy Now
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

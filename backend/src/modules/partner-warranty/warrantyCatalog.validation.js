@@ -16,6 +16,8 @@ export const categoryIdParamSchema = z.object({ categoryId: objectId });
 export const listBrandsQuerySchema = z.object({
   group: text(80).optional(),
   q: text(80).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 export const groupQuerySchema = z.object({ group: text(80).optional() });
 export const issuesQuerySchema = z.object({ productType: objectId.optional() });

@@ -102,8 +102,8 @@ const quoteRateLimit = rateLimit({
 // with the quote limiter (the app searches as the customer types).
 catalogRouter.get('/search', quoteRateLimit, validate(searchQuerySchema, 'query'), async (req, res, next) => {
   try {
-    const { q, city, pincode, limit } = req.query;
-    ok(res, await searchCatalogue(q, { city, pincode, limit }));
+    const { q, state, city, pincode, limit } = req.query;
+    ok(res, await searchCatalogue(q, { state, city, pincode, limit }));
   } catch (err) {
     next(err);
   }
@@ -122,7 +122,7 @@ catalogRouter.get('/search/popular', quoteRateLimit, async (req, res, next) => {
 // The home screen's service rows (Phase 22) — every figure live.
 catalogRouter.get('/home-sections', quoteRateLimit, validate(locationQuerySchema, 'query'), async (req, res, next) => {
   try {
-    ok(res, await getHomeSections({ city: req.query.city, pincode: req.query.pincode }));
+    ok(res, await getHomeSections({ state: req.query.state, city: req.query.city, pincode: req.query.pincode }));
   } catch (err) {
     next(err);
   }
@@ -130,7 +130,7 @@ catalogRouter.get('/home-sections', quoteRateLimit, validate(locationQuerySchema
 
 catalogRouter.get('/service-groups', quoteRateLimit, validate(locationQuerySchema, 'query'), async (req, res, next) => {
   try {
-    ok(res, await listServiceGroups({ city: req.query.city, pincode: req.query.pincode }));
+    ok(res, await listServiceGroups({ state: req.query.state, city: req.query.city, pincode: req.query.pincode }));
   } catch (err) {
     next(err);
   }

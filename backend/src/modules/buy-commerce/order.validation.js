@@ -4,6 +4,7 @@ const addressSchema = z.object({
   type: z.enum(['Home', 'Work', 'Other']).optional(),
   house: z.string().optional(),
   landmark: z.string().optional(),
+  state: z.string().optional(),
   city: z.string().optional(),
   pincode: z.string().optional(),
   name: z.string().optional(),

@@ -96,6 +96,7 @@ export async function eligibilityFor(providerOrId, { category, session } = {}) {
     if (!onboarding?.approvedCategories.length) reasons.push('APPROVED_CATEGORIES_REQUIRED');
     if (onboarding?.documentReview?.aadhar !== 'Verified' || onboarding?.documentReview?.background !== 'Verified') reasons.push('DOCUMENT_REVIEW_REQUIRED');
     if (!(await onboardingKit(provider._id, session || null)).received) reasons.push('PAID_KIT_RECEIPT_REQUIRED');
+    if (!provider.city) reasons.push('CITY_NOT_LIVE');
   }
   const approvedCategories = provider.approvedCategoryIds || [];
   if (category) {

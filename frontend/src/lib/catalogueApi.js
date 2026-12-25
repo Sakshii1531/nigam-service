@@ -13,12 +13,12 @@ const qs = (params) => {
 };
 
 /** Everything bookable in one category: product types → sizes, standalone services → options, offerings with prices. */
-export const getCategoryTree = (key, { city, pincode } = {}) =>
-  apiRequest(`/catalog/categories/${encodeURIComponent(key)}/tree${qs({ city, pincode })}`, { silentError: true });
+export const getCategoryTree = (key, { state, city, pincode } = {}) =>
+  apiRequest(`/catalog/categories/${encodeURIComponent(key)}/tree${qs({ state, city, pincode })}`, { silentError: true });
 
 /** One offering's detail page: description, included / not included, instructions, required questions. */
-export const getOffering = (code, { city, pincode } = {}) =>
-  apiRequest(`/catalog/offerings/${encodeURIComponent(code)}${qs({ city, pincode })}`, { silentError: true });
+export const getOffering = (code, { state, city, pincode } = {}) =>
+  apiRequest(`/catalog/offerings/${encodeURIComponent(code)}${qs({ state, city, pincode })}`, { silentError: true });
 
 /**
  * POST /catalog/quote. Sent with auth when the customer is signed in (so
@@ -74,14 +74,14 @@ export const formatRupees = (value) =>
   `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
 /** GET /catalog/search — grouped results ({ groups, categories }), each with a "from" price and a deepLink. */
-export const searchCatalogue = (q, { city, pincode, limit } = {}) =>
-  apiRequest(`/catalog/search${qs({ q, city, pincode, limit })}`, { silentError: true });
+export const searchCatalogue = (q, { state, city, pincode, limit } = {}) =>
+  apiRequest(`/catalog/search${qs({ q, state, city, pincode, limit })}`, { silentError: true });
 
 /** POST /catalog/search/resolve — the best destination (or null) for each free-text label, in order. */
-export const resolveLabels = (labels, { city, pincode } = {}) =>
+export const resolveLabels = (labels, { state, city, pincode } = {}) =>
   apiRequest('/catalog/search/resolve', {
     method: 'POST',
-    body: { labels, location: city || pincode ? { city, pincode } : undefined },
+    body: { labels, location: state || city || pincode ? { state, city, pincode } : undefined },
     silentError: true,
   });
 

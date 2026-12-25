@@ -93,7 +93,7 @@ export function missingForSubmit(app, provider) {
   if (provider.email) need(1, p.emailVerifiedAt, 'Email address verified by OTP (or remove it)');
   need(2, addressComplete(p.currentAddress), 'Current address');
   need(2, p.sameAsCurrent || addressComplete(p.permanentAddress), 'Permanent address');
-  need(2, provider.city, 'Operating city');
+  need(2, provider.city || filled(p.waitingForCity?.city), 'Operating city');
   need(2, hasFiles(app, 'addressProof') && filled(app.documents?.addressProof?.details?.proofType), 'Address proof');
   need(3, /^\d{4}$/.test(app.documents?.aadhaar?.details?.aadhaarLast4 || ''), 'Last 4 digits of Aadhaar');
   need(3, hasFiles(app, 'aadhaar'), 'Aadhaar front and back');

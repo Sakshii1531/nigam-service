@@ -6,6 +6,7 @@ import Topbar from '../../components/super-admin/Topbar';
 import { apiRequest } from '../../lib/apiClient';
 import { StockBadge } from '../../components/super-admin/store/formParts';
 import { rupees } from '../../components/super-admin/store/storeFormat';
+import LocationHistoryPanel from '../../components/super-admin/LocationHistoryPanel';
 
 // Super Admin → NCC Products → one product (docs/master-catalogue Phase 20):
 // the listing as the customer sees it — gallery, price, highlights,
@@ -289,6 +290,12 @@ export default function ProductDetail() {
                     <p className="text-xs text-slate-400 flex items-center gap-1.5"><BadgeCheck size={14} /> No orders yet.</p>
                   )}
                 </section>
+
+                <LocationHistoryPanel
+                  entityType="product_availability"
+                  entityId={product.id}
+                  title="Sales Coverage History"
+                />
               </aside>
             </div>
           )}

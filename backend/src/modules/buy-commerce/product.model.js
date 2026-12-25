@@ -46,6 +46,13 @@ const productSchema = new mongoose.Schema(
     sku: { type: String, unique: true, sparse: true },
     imageUrl: String, // main image — always images[0] when a gallery exists
     images: { type: [String], default: [] },
+    // Sales coverage — completely separate from Service availability.
+    availability: {
+      mode: { type: String, enum: ['ALL', 'STATES', 'CITIES', 'PINCODES'], default: 'ALL' },
+      states: { type: [String], default: [] },
+      cities: { type: [String], default: [] },
+      pinCodes: { type: [String], default: [] },
+    },
     isActive: { type: Boolean, default: true, index: true },
   },
   { timestamps: true },

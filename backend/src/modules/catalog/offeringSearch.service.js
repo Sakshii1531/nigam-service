@@ -100,7 +100,7 @@ function deepLink(categoryKey, { productTypeSlug, serviceSlug, offeringCode }) {
  * category tree and dropped on any catalogue write (catalogCache.js).
  */
 function searchIndex(loc) {
-  const key = `search-index|${(loc.city || '').toLowerCase()}|${loc.pincode || ''}`;
+  const key = `search-index|${(loc.state || '').toLowerCase()}|${(loc.city || '').toLowerCase()}|${loc.pincode || ''}`;
   return cachedValue(key, async () =>
     (await loadBookableOfferings({}, loc)).map(({ offering, rate }) => ({
       offering,
@@ -199,9 +199,9 @@ async function matchingCategories(tokens) {
 }
 
 /** GET /catalog/search — grouped offerings (by product type + service) and matching categories. */
-export async function searchCatalogue(q, { city = null, pincode = null, limit = 12 } = {}) {
+export async function searchCatalogue(q, { state = null, city = null, pincode = null, limit = 12 } = {}) {
   const tokens = queryTokens(q);
-  const loc = { city, pincode };
+  const loc = { state, city, pincode };
   const [scored, categories] = await Promise.all([scoredOfferings(tokens, loc), matchingCategories(tokens)]);
   // When some offerings carry every word in their own names ("fan
   // installation" → Fan Installation), drop those that only matched through
@@ -236,8 +236,8 @@ function correctedQuery(q, entries) {
 export const serviceGroupId = ({ productTypeId, serviceId }) => `${productTypeId || 'none'}:${serviceId}`;
 const isImageUrl = (value) => typeof value === 'string' && /^(https?:\/\/|\/uploads\/)/i.test(value);
 
-export async function listServiceGroups({ city = null, pincode = null } = {}) {
-  const bookable = await loadBookableOfferings({}, { city, pincode });
+export async function listServiceGroups({ state = null, city = null, pincode = null } = {}) {
+  const bookable = await loadBookableOfferings({}, { state, city, pincode });
   const groups = new Map();
   for (const entry of bookable) {
     const { offering } = entry;
@@ -348,8 +348,8 @@ async function categoryNamedIn(label, loc) {
 }
 
 /** POST /catalog/search/resolve — best destination for each label, in order. */
-export async function resolveLabels(labels, { city = null, pincode = null } = {}) {
-  const loc = { city, pincode };
+export async function resolveLabels(labels, { state = null, city = null, pincode = null } = {}) {
+  const loc = { state, city, pincode };
   return Promise.all(labels.map(async (label) => ({ label, match: await resolveOne(label, loc) })));
 }
 

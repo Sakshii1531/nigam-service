@@ -238,6 +238,7 @@ function syncAutoChecks(app) {
 }
 
 export async function saveStep(providerId, actor, step, body) {
+  let pendingInterest = null;
   await runInTransaction(async session => {
     const { provider, app } = await ownRecords(providerId, session);
     if (!EDITABLE_STATES.includes(app.state)) throw new ApiError(409, 'NCC is reviewing your application. You can change it only if NCC asks for a correction.');
@@ -250,13 +251,34 @@ export async function saveStep(providerId, actor, step, body) {
       if (changed) reopenCheck(app, 'personal', 'Personal details changed by the applicant');
     }
     if (step === 2) {
-      const city = await City.findOne({ _id: body.cityId, status: 'Active' }).session(session);
-      if (!city) throw new ApiError(400, 'Choose an active operating city');
       const before = JSON.stringify([p.currentAddress, p.permanentAddress, p.sameAsCurrent, idOf(provider.city)]);
       p.currentAddress = body.currentAddress; p.sameAsCurrent = body.sameAsCurrent;
       p.permanentAddress = body.sameAsCurrent ? body.currentAddress : body.permanentAddress;
-      provider.city = city._id; provider.serviceCityName = city.name; provider.serviceStateName = city.state || '';
-      if (p.waitingForCity?.city) { p.waitingForCity = undefined; await CityInterest.deleteOne({ user: provider.user, kind: 'partner' }, { session }); }
+
+      const unlisted = !body.cityId || body.cityId === 'not-listed';
+      if (unlisted) {
+        const ad = body.currentAddress || {};
+        if (!String(ad.city || '').trim() || !String(ad.district || '').trim() || !String(ad.state || '').trim() || !/^\d{6}$/.test(String(ad.pincode || '').trim())) {
+          throw new ApiError(400, 'Fill in your village / city, district, state and 6-digit PIN code first');
+        }
+        provider.city = null;
+        provider.serviceCityName = String(ad.city).trim();
+        provider.serviceStateName = String(ad.state).trim();
+        p.waitingForCity = { city: String(ad.city).trim(), district: String(ad.district).trim(), state: String(ad.state).trim(), pincode: String(ad.pincode).trim(), askedAt: new Date() };
+        pendingInterest = {
+          kind: 'partner',
+          user: provider.user,
+          serviceProvider: provider._id,
+          name: /^New partner \d{4}$/.test(provider.name) ? '' : provider.name,
+          phone: provider.phone,
+          address: ad,
+        };
+      } else {
+        const city = await City.findOne({ _id: body.cityId, status: 'Active' }).session(session);
+        if (!city) throw new ApiError(400, 'Choose an active operating city');
+        provider.city = city._id; provider.serviceCityName = city.name; provider.serviceStateName = city.state || '';
+        if (p.waitingForCity?.city) { p.waitingForCity = undefined; await CityInterest.deleteOne({ user: provider.user, kind: 'partner' }, { session }); }
+      }
       if (body.addressProofType !== app.documents.addressProof.details?.proofType) {
         app.documents.addressProof.details = { ...(app.documents.addressProof.details || {}), proofType: body.addressProofType };
         reopenDocument(app, 'addressProof', 'Address proof type changed by the applicant', actor);
@@ -304,6 +326,13 @@ export async function saveStep(providerId, actor, step, body) {
     await provider.save({ session });
     await app.save({ session });
   }, { required: true });
+  if (pendingInterest) {
+    try {
+      await recordInterest(pendingInterest);
+    } catch (err) {
+      console.warn('[city-interest] auto-save skipped:', err.message);
+    }
+  }
   return getOwnApplication(providerId);
 }
 

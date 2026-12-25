@@ -7,12 +7,14 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
+import { useLocationContext } from '../context/LocationContext';
 import CustomerBottomNav from '../components/CustomerBottomNav';
 import { SkeletonCards } from '../components/common/Skeleton';
 
 const BuyProduct = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { currentLocation } = useLocationContext();
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProductForCheckout, setSelectedProductForCheckout] = useState(null);
@@ -50,7 +52,11 @@ const BuyProduct = () => {
 
   useEffect(() => {
     let cancelled = false;
-    apiRequest('/products?limit=100')
+    const params = new URLSearchParams({ limit: '100' });
+    if (currentLocation?.state) params.set('state', currentLocation.state);
+    if (currentLocation?.city) params.set('city', currentLocation.city);
+    if (currentLocation?.pincode) params.set('pincode', currentLocation.pincode);
+    apiRequest(`/products?${params.toString()}`)
       .then((res) => {
         if (cancelled) return;
         setProducts((res || []).map((p) => ({
@@ -64,13 +70,14 @@ const BuyProduct = () => {
           specs: p.specs || [],
           warranty: p.warrantyMonths ? `${p.warrantyMonths}-month warranty included` : null,
           imageUrl: p.imageUrl || null,
+          availableInLocation: p.availableInLocation !== false,
           mostRelevant: false,
         })));
       })
       .catch((err) => { if (!cancelled) setLoadError(err.message || 'Could not load products.'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, []);
+  }, [currentLocation?.state, currentLocation?.city, currentLocation?.pincode]);
 
 
   // Filtering & Sorting products (Most Relevant / Best Match first)
@@ -225,16 +232,22 @@ const BuyProduct = () => {
                     )}
                   </div>
                 </div>
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedProductForCheckout(prod);
-                    setCheckoutStep('details');
-                  }}
-                  className="bg-brand-blue hover:bg-blue-900 text-white font-bold text-[11px] px-3.5 py-2 rounded-lg flex items-center gap-0.5 transition-all shadow-sm cursor-pointer"
-                >
-                  Buy Now <ChevronRight className="h-3 w-3" />
-                </button>
+                {prod.availableInLocation === false ? (
+                  <span className="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">
+                    Not Available in Your City.
+                  </span>
+                ) : (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedProductForCheckout(prod);
+                      setCheckoutStep('details');
+                    }}
+                    className="bg-brand-blue hover:bg-blue-900 text-white font-bold text-[11px] px-3.5 py-2 rounded-lg flex items-center gap-0.5 transition-all shadow-sm cursor-pointer"
+                  >
+                    Buy Now <ChevronRight className="h-3 w-3" />
+                  </button>
+                )}
               </div>
 
             </div>

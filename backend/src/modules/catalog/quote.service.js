@@ -52,7 +52,7 @@ export async function detectCoverage({ userId, categoryKey, warranty = {} }) {
 const { OFFERING_NOT_BOOKABLE, VARIANT_REQUIRED, VARIANT_MISMATCH, COUPON_INVALID } = CATALOG_ERROR_CODES;
 
 const notBookable = (offeringId) =>
-  catalogError(OFFERING_NOT_BOOKABLE, 'This service is not available right now.', 400, { offeringId });
+  catalogError(OFFERING_NOT_BOOKABLE, 'This service is currently not available in your city.', 400, { offeringId });
 
 /**
  * The variant the customer is booking. A variant-specific offering fixes it;

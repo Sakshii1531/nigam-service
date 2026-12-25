@@ -115,9 +115,9 @@ async function build(loc) {
   };
 }
 
-export function getHomeSections({ city = null, pincode = null } = {}) {
-  const key = `home-sections|${(city || '').toLowerCase()}|${pincode || ''}`;
-  return cachedValue(key, () => build({ city, pincode }), CACHE_MS);
+export function getHomeSections({ state = null, city = null, pincode = null } = {}) {
+  const key = `home-sections|${(state || '').toLowerCase()}|${(city || '').toLowerCase()}|${pincode || ''}`;
+  return cachedValue(key, () => build({ state, city, pincode }), CACHE_MS);
 }
 
 /** For the admin tile editor: every bookable group with its live figures. */

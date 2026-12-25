@@ -6,7 +6,8 @@ import { ROLES } from '../../config/constants.js';
 import * as cityService from './city.service.js';
 import * as cityInterest from './cityInterest.service.js';
 import { z } from 'zod';
-import { createCitySchema, updateCitySchema, idParamSchema } from './city.validation.js';
+import { createCitySchema, updateCitySchema, idParamSchema, lookupPincodeQuerySchema } from './city.validation.js';
+import { LocationChangeLog } from './locationChangeLog.model.js';
 
 export const cityRouter = Router();
 
@@ -14,6 +15,24 @@ export const cityRouter = Router();
 cityRouter.get('/public', async (req, res, next) => {
   try {
     ok(res, await cityService.listActiveCities());
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── Public route: Centralized Location Master (India → State → District → City → PINs) ──
+cityRouter.get('/location-master', async (req, res, next) => {
+  try {
+    ok(res, await cityService.getLocationMaster());
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── Public route: Resolve a 6-digit PIN code to its operational City/District/State ──
+cityRouter.get('/lookup-pincode', validate(lookupPincodeQuerySchema, 'query'), async (req, res, next) => {
+  try {
+    ok(res, await cityService.lookupByPincode(req.query.pincode));
   } catch (err) {
     next(err);
   }
@@ -36,6 +55,19 @@ cityRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
 cityRouter.get('/', async (req, res, next) => {
   try {
     ok(res, await cityService.listCities());
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Reusable location change history reader (Services, Products, ASM zones).
+cityRouter.get('/location-history', async (req, res, next) => {
+  try {
+    const query = {};
+    if (req.query.entityType) query.entityType = String(req.query.entityType);
+    if (req.query.entityId) query.entityId = String(req.query.entityId);
+    const logs = await LocationChangeLog.find(query).sort({ createdAt: -1 }).limit(30);
+    ok(res, logs);
   } catch (err) {
     next(err);
   }

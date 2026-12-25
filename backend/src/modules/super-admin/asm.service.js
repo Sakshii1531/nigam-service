@@ -8,6 +8,7 @@ import { ApiError } from '../../middleware/errorHandler.js';
 import { ROLES } from '../../config/constants.js';
 import { City } from './city.model.js';
 import { asmForCity, cityIdsOf } from './asmArea.js';
+import { LocationChangeLog, recordLocationChange } from './locationChangeLog.model.js';
 
 // TODO(zone-based ASM): once verification/status actions are wired through
 // adminServiceProvider for ROLES.ASM (city-scoped), consider an
@@ -16,12 +17,12 @@ import { asmForCity, cityIdsOf } from './asmArea.js';
 export async function listAsms({ city } = {}) {
   // A city is in a manager's area as their base city or as one of their zones.
   const query = city ? { $or: [{ city }, { zones: city }] } : {};
-  const asms = await ASM.find(query).populate('city zones', 'name').sort({ name: 1 });
+  const asms = await ASM.find(query).populate('city zones', 'name state district pinCodes').sort({ name: 1 });
   return Promise.all(asms.map(attachPermissions));
 }
 
 async function findOr404(id) {
-  const asm = await ASM.findById(id).populate('city zones', 'name');
+  const asm = await ASM.findById(id).populate('city zones', 'name state district pinCodes');
   if (!asm) throw new ApiError(404, 'ASM not found');
   return asm;
 }
@@ -130,7 +131,7 @@ async function checkArea(city, zones = [], exceptId = null) {
   return zoneIds;
 }
 
-export async function createAsm({ name, email, phone, city, zones, rating, password, permissions }) {
+export async function createAsm({ name, email, phone, city, zones, rating, password, permissions }, actor = null) {
   if (!password || password.length < 6) {
     throw new ApiError(400, 'A temporary password of at least 6 characters is required to create the ASM\'s login');
   }
@@ -157,13 +158,27 @@ export async function createAsm({ name, email, phone, city, zones, rating, passw
   }
 
   await syncAsmRole(user._id, name, permissions);
-  return getAsm(asm.id);
+  const created = await getAsm(asm.id);
+  const zoneNames = (created.zones || []).map((z) => z.name).filter(Boolean);
+  await recordLocationChange({
+    entityType: 'asm_zone',
+    entityId: asm.id,
+    entityName: created.name,
+    action: 'zone_assigned',
+    summary: `Assigned base city ${created.city?.name || '—'}${zoneNames.length ? ` and zones: ${zoneNames.join(', ')}` : ''}`,
+    meta: { baseCity: created.city?.name || null, zones: zoneNames },
+    actor,
+  });
+  return created;
 }
 
 const EDITABLE_FIELDS = ['name', 'email', 'phone', 'city', 'rating'];
 
-export async function updateAsm(id, updates) {
+export async function updateAsm(id, updates, actor = null) {
   const asm = await findOr404(id);
+  const prevBaseId = String(asm.city?._id || asm.city || '');
+  const prevBaseName = asm.city?.name || '';
+  const prevZoneMap = new Map((asm.zones || []).map((z) => [String(z._id || z), z.name || String(z._id || z)]));
   if (updates.city !== undefined || updates.zones !== undefined) {
     const city = updates.city || asm.city?._id || asm.city;
     asm.zones = await checkArea(city, updates.zones ?? (asm.zones || []).map(z => z._id || z), asm._id);
@@ -196,7 +211,111 @@ export async function updateAsm(id, updates) {
     await syncAsmRole(asm.user, updates.name ?? asm.name, updates.permissions);
   }
 
-  return getAsm(asm.id);
+  const updated = await getAsm(asm.id);
+  if (updates.city !== undefined || updates.zones !== undefined) {
+    const newBaseId = String(updated.city?._id || updated.city?.id || '');
+    const newBaseName = updated.city?.name || '';
+    const newZoneMap = new Map((updated.zones || []).map((z) => [String(z._id || z.id), z.name || '']));
+    const added = [...newZoneMap.entries()].filter(([zid]) => !prevZoneMap.has(zid)).map(([, zname]) => zname);
+    const removed = [...prevZoneMap.entries()].filter(([zid]) => !newZoneMap.has(zid)).map(([, zname]) => zname);
+    const parts = [];
+    if (newBaseId !== prevBaseId) parts.push(`base city changed ${prevBaseName || '—'} → ${newBaseName || '—'}`);
+    if (added.length) parts.push(`added zones: ${added.join(', ')}`);
+    if (removed.length) parts.push(`removed zones: ${removed.join(', ')}`);
+    if (parts.length) {
+      await recordLocationChange({
+        entityType: 'asm_zone',
+        entityId: asm.id,
+        entityName: updated.name,
+        action: 'zone_updated',
+        summary: parts.join(' • '),
+        meta: { prevBaseName, newBaseName, added, removed },
+        actor,
+      });
+    }
+  }
+
+  return updated;
+}
+
+/**
+ * 1-click zone transfer: moves a non-base zone city from its current ASM
+ * (if any) to `toAsmId`. Historical bookings, partners, and records are
+ * never deleted or modified because ownership is resolved dynamically.
+ */
+export async function transferZone({ cityId, toAsmId }, actor = null) {
+  const cityDoc = await City.findById(cityId).select('name state district');
+  if (!cityDoc) throw new ApiError(404, 'Zone city not found');
+
+  const toAsm = await ASM.findById(toAsmId).populate('city zones', 'name');
+  if (!toAsm) throw new ApiError(404, 'Target ASM not found');
+
+  if (String(toAsm.city?._id || toAsm.city) === String(cityDoc._id)) {
+    throw new ApiError(400, `${cityDoc.name} is already ${toAsm.name}'s base city.`);
+  }
+  if ((toAsm.zones || []).some((z) => String(z._id || z) === String(cityDoc._id))) {
+    throw new ApiError(400, `${cityDoc.name} is already assigned to ${toAsm.name}.`);
+  }
+
+  const fromAsm = await ASM.findOne({
+    _id: { $ne: toAsm._id },
+    $or: [{ city: cityDoc._id }, { zones: cityDoc._id }],
+  }).populate('city zones', 'name');
+
+  if (fromAsm && String(fromAsm.city?._id || fromAsm.city) === String(cityDoc._id)) {
+    throw new ApiError(
+      400,
+      `${cityDoc.name} is currently ${fromAsm.name}'s base city. Change their base city first before transferring it.`,
+    );
+  }
+
+  if (fromAsm) {
+    fromAsm.zones = (fromAsm.zones || []).filter((z) => String(z._id || z) !== String(cityDoc._id));
+    await fromAsm.save();
+    await recordLocationChange({
+      entityType: 'asm_zone',
+      entityId: fromAsm.id,
+      entityName: fromAsm.name,
+      action: 'zone_transferred_out',
+      summary: `Transferred ${cityDoc.name} out to ${toAsm.name}`,
+      meta: { cityId: String(cityDoc._id), cityName: cityDoc.name, toAsmId: toAsm.id, toAsmName: toAsm.name },
+      actor,
+    });
+  }
+
+  toAsm.zones = [...(toAsm.zones || []).map((z) => z._id || z), cityDoc._id];
+  await toAsm.save();
+
+  await recordLocationChange({
+    entityType: 'asm_zone',
+    entityId: toAsm.id,
+    entityName: toAsm.name,
+    action: fromAsm ? 'zone_transferred_in' : 'zone_assigned',
+    summary: fromAsm
+      ? `Transferred ${cityDoc.name} from ${fromAsm.name} to ${toAsm.name}`
+      : `Assigned unassigned zone ${cityDoc.name} to ${toAsm.name}`,
+    meta: {
+      cityId: String(cityDoc._id),
+      cityName: cityDoc.name,
+      fromAsmId: fromAsm?.id || null,
+      fromAsmName: fromAsm?.name || null,
+      toAsmId: toAsm.id,
+      toAsmName: toAsm.name,
+    },
+    actor,
+  });
+
+  return {
+    city: { id: String(cityDoc._id), name: cityDoc.name, state: cityDoc.state || '' },
+    fromAsm: fromAsm ? { id: fromAsm.id, name: fromAsm.name } : null,
+    toAsm: await getAsm(toAsm.id),
+  };
+}
+
+export async function listAsmZoneHistory(asmId, limit = 30) {
+  const query = { entityType: 'asm_zone' };
+  if (asmId) query.entityId = String(asmId);
+  return LocationChangeLog.find(query).sort({ createdAt: -1 }).limit(limit);
 }
 
 export async function deleteAsm(id) {

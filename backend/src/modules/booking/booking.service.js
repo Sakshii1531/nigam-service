@@ -116,10 +116,14 @@ export async function createBooking(userId, data) {
   // An ASAP booking is an express booking (assumption A3): it pays the express
   // fee, and an offering with express disabled cannot be booked ASAP.
   const isExpress = Boolean(data.isExpress || isInstant);
-  const location = { city: data.address?.city || null, pincode: data.address?.pincode || null };
+  const location = {
+    state: data.address?.state || null,
+    city: data.address?.city || null,
+    pincode: data.address?.pincode || null,
+  };
 
   const [entry] = await loadBookableOfferings({ _id: data.offeringId }, location);
-  if (!entry) throw catalogError(CATALOG_ERROR_CODES.OFFERING_NOT_BOOKABLE, 'This service is not available right now.', 400, { offeringId: data.offeringId });
+  if (!entry) throw catalogError(CATALOG_ERROR_CODES.OFFERING_NOT_BOOKABLE, 'This service is currently not available in your city.', 400, { offeringId: data.offeringId });
   const { offering } = entry;
   if (data.protection && data.quantity !== 1) throw new ApiError(400, 'Book one appliance per protection request');
   const categoryKey = offering.category.key;

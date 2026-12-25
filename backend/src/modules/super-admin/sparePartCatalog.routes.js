@@ -28,7 +28,16 @@ sparePartCatalogRouter.post('/', validate(createSparePartSchema), async (req, re
 
 sparePartCatalogRouter.get('/:id', validate(idParamSchema, 'params'), async (req, res, next) => {
   try {
-    ok(res, await sparePartCatalogService.getSparePart(req.params.id));
+    ok(res, await sparePartCatalogService.getSparePart(req.params.id, req.query));
+  } catch (err) {
+    next(err);
+  }
+});
+
+sparePartCatalogRouter.get('/:id/movements', validate(idParamSchema, 'params'), async (req, res, next) => {
+  try {
+    const { items, meta } = await sparePartCatalogService.listSparePartMovements(req.params.id, req.query);
+    ok(res, items, meta);
   } catch (err) {
     next(err);
   }

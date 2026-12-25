@@ -64,20 +64,37 @@ function recordMovement(part, { type, quantity, reason, userId }) {
   return SparePartStockMovement.create({ part: part._id, type, quantity, stockAfter: part.stock, reason, user: userId || null });
 }
 
-export async function getSparePart(id) {
+const mapMovement = (m) => ({
+  id: String(m._id),
+  type: m.type,
+  quantity: m.quantity,
+  stockAfter: m.stockAfter,
+  reason: m.reason,
+  by: m.user?.name || m.user?.email || null,
+  createdAt: m.createdAt,
+});
+
+export async function listSparePartMovements(id, query = {}) {
+  await findOr404(id);
+  const { page, limit, skip } = parsePagination({ page: query.page, limit: query.limit || 25 });
+  const [rows, total] = await Promise.all([
+    SparePartStockMovement.find({ part: id }).sort({ createdAt: -1 }).skip(skip).limit(limit).populate('user', 'name email').lean(),
+    SparePartStockMovement.countDocuments({ part: id }),
+  ]);
+  return { items: rows.map(mapMovement), meta: paginationMeta({ page, limit, total }) };
+}
+
+export async function getSparePart(id, query = {}) {
   const part = await findOr404(id);
-  const movements = await SparePartStockMovement.find({ part: part._id }).sort({ createdAt: -1 }).limit(50).populate('user', 'name email').lean();
+  const { page, limit, skip } = parsePagination({ page: query.page, limit: query.limit || 25 });
+  const [movements, total] = await Promise.all([
+    SparePartStockMovement.find({ part: part._id }).sort({ createdAt: -1 }).skip(skip).limit(limit).populate('user', 'name email').lean(),
+    SparePartStockMovement.countDocuments({ part: part._id }),
+  ]);
   return {
     ...part.toJSON(),
-    movements: movements.map((m) => ({
-      id: String(m._id),
-      type: m.type,
-      quantity: m.quantity,
-      stockAfter: m.stockAfter,
-      reason: m.reason,
-      by: m.user?.name || m.user?.email || null,
-      createdAt: m.createdAt,
-    })),
+    movements: movements.map(mapMovement),
+    movementsMeta: paginationMeta({ page, limit, total }),
   };
 }
 

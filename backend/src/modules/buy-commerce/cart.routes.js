@@ -18,7 +18,8 @@ cartRouter.get('/', async (req, res, next) => {
 
 cartRouter.post('/items', validate(addItemSchema), async (req, res, next) => {
   try {
-    ok(res, await cartService.addItem(req.user.id, req.body.productId, req.body.quantity));
+    const { productId, quantity, state, city, pincode } = req.body;
+    ok(res, await cartService.addItem(req.user.id, productId, quantity, { state, city, pincode }));
   } catch (err) {
     next(err);
   }

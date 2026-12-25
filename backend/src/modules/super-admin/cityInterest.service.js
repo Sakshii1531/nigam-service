@@ -63,15 +63,51 @@ export async function listInterest() {
   return [...groups.values()].sort((a, b) => (b.partners + b.customers) - (a.partners + a.customers) || b.latestAt - a.latestAt);
 }
 
-/** NCC has started in `city`: tell everyone who asked for it. Never throws. */
+/** NCC has started in `city`: link waiting partners, unlock eligibility & tell everyone waiting. Never throws. */
 export async function announceCity(city) {
   try {
     if (!city || city.status !== 'Active') return 0;
+
+    // 1. Auto-link waiting partners whose city wasn't live yet and unlock jobs if otherwise eligible.
+    const { ServiceProvider } = await import('../service-provider/serviceProvider.model.js');
+    const { ProviderOnboarding } = await import('../provider-onboarding/onboarding.model.js');
+    const { eligibilityFor } = await import('../provider-onboarding/eligibility.service.js');
+
+    const waitingProviders = await ServiceProvider.find({
+      city: null,
+      serviceCityName: exact(city.name),
+    });
+    for (const sp of waitingProviders) {
+      if (city.state && sp.serviceStateName && !same(sp.serviceStateName, city.state)) continue;
+      sp.city = city._id;
+      sp.serviceCityName = city.name;
+      sp.serviceStateName = city.state || sp.serviceStateName;
+      const elig = await eligibilityFor(sp);
+      sp.jobEligible = Boolean(elig.eligible);
+      await sp.save();
+      await ProviderOnboarding.updateOne(
+        { serviceProvider: sp._id },
+        { $unset: { 'profile.waitingForCity': '' } },
+      );
+      await emitNotification('city.launched', {
+        user: sp.user,
+        title: `NCC is now live in ${city.name}!`,
+        message: sp.jobEligible
+          ? `Your city ${city.name} is now live. You can go online and start accepting jobs!`
+          : `NCC has started in ${city.name}. Your profile is linked — complete any remaining steps to start getting jobs.`,
+        route: sp.jobEligible ? '/service-provider/dashboard' : '/service-provider/onboarding',
+        label: sp.jobEligible ? 'Go to Dashboard' : 'Continue Onboarding',
+      });
+    }
+
+    // 2. Notify everyone in CityInterest who hasn't been announced yet.
     const waiting = await CityInterest.find({ launchedAt: null, $or: [{ city: exact(city.name) }, { district: exact(city.name) }] });
     const due = waiting.filter(w => !city.state || !w.state || same(w.state, city.state));
+    const notifiedUsers = new Set(waitingProviders.map(sp => String(sp.user)));
     for (const w of due) {
       w.launchedAt = new Date();
       await w.save();
+      if (notifiedUsers.has(String(w.user))) continue;
       const partner = w.kind === 'partner';
       await emitNotification('city.launched', {
         user: w.user,
@@ -81,7 +117,7 @@ export async function announceCity(city) {
         label: partner ? 'Continue E-KYC' : 'Book a service',
       });
     }
-    return due.length;
+    return due.length + waitingProviders.length;
   } catch (error) {
     console.warn('[city-interest] announce failed:', error.message);
     return 0;

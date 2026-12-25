@@ -11,9 +11,11 @@ const citySchema = new mongoose.Schema(
     // collides — and once two exist, the index cannot build and the server
     // refuses to start.
     cityId: { type: String, unique: true, sparse: true, index: true },
+    country: { type: String, default: 'India' },
     name: { type: String, required: true },
     state: String,
     district: String,
+    pinCodes: { type: [String], default: [], index: true },
     coverageAreaSqkm: Number,
     status: { type: String, enum: ['Active', 'Inactive'], default: 'Active', index: true },
   },

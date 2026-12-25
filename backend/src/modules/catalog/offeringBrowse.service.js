@@ -9,6 +9,7 @@ import { ApiError } from '../../middleware/errorHandler.js';
 import { catalogError, CATALOG_ERROR_CODES } from './catalogErrors.js';
 import { cachedTree } from './catalogCache.js';
 import { brandNamesForCategory } from './catalogueBrand.service.js';
+import { isLocationCovered, resolveLocationDetails } from '../shared/locationCoverage.js';
 
 // What a customer is allowed to see and pick. An offering is bookable only if
 // it and every parent (category, product type, variant, service) is active,
@@ -26,26 +27,25 @@ const POPULATE = [
 
 const norm = (value) => String(value || '').trim().toLowerCase();
 
-function isAvailable(offering, { at, city }) {
+function isAvailable(offering, { at, state, city, pincode }) {
   if (offering.availableFrom && offering.availableFrom > at) return false;
   if (offering.availableUntil && offering.availableUntil <= at) return false;
   if (!offering.category?.isActive || !offering.service?.isActive) return false;
   if (offering.productType && offering.productType.isActive === false) return false;
   if (offering.variant && offering.variant.isActive === false) return false;
-  if (offering.serviceability?.mode === 'CITIES') {
-    return Boolean(city) && offering.serviceability.cities.some((c) => norm(c) === norm(city));
-  }
-  return true;
+  return isLocationCovered(offering.serviceability, { state, city, pincode });
 }
 
 /** [{ offering, rate }] for every offering matching `filter` that is bookable right now. */
-export async function loadBookableOfferings(filter, { at = new Date(), city = null, pincode = null } = {}) {
+export async function loadBookableOfferings(filter, { at = new Date(), state = null, city = null, pincode = null } = {}) {
   const offerings = await ServiceOffering.find({ ...filter, isActive: true })
     .populate(POPULATE)
     .sort({ displayOrder: 1, name: 1 })
     .lean();
-  const available = offerings.filter((offering) => isAvailable(offering, { at, city }));
-  const rates = await resolveRates(available.map((o) => o._id), { at, city, pincode });
+  const hasScoped = offerings.some((o) => o.serviceability?.mode && o.serviceability.mode !== 'ALL');
+  const loc = hasScoped ? await resolveLocationDetails({ state, city, pincode }) : { state, city, pincode };
+  const available = offerings.filter((offering) => isAvailable(offering, { at, ...loc }));
+  const rates = await resolveRates(available.map((o) => o._id), { at, city: loc.city, pincode: loc.pincode });
   return available.filter((o) => rates.has(String(o._id))).map((o) => ({ offering: o, rate: rates.get(String(o._id)) }));
 }
 
@@ -159,7 +159,7 @@ async function buildCategoryTree(key, loc) {
 export async function getOfferingDetail(code, loc = {}) {
   const [match] = await loadBookableOfferings({ code: String(code).toUpperCase() }, loc);
   if (!match) {
-    throw catalogError(CATALOG_ERROR_CODES.OFFERING_NOT_BOOKABLE, 'This service is not available right now.', 404);
+    throw catalogError(CATALOG_ERROR_CODES.OFFERING_NOT_BOOKABLE, 'This service is currently not available in your city.', 404);
   }
   const settings = await platformPricingSettings();
   return toCustomerOfferingDetail(match.offering, match.rate, settings.defaultGstPercent);

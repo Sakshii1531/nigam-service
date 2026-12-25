@@ -19,13 +19,53 @@ import { uploadImage } from '../../lib/uploadImage';
 
 const EMPTY_FILTERS = { q: '', bookingType: '', active: '', needsRateReview: '' };
 
-function CategoryModal({ category, onClose, onSaved }) {
+const CUSTOMER_APP_GROUPS = [
+  { id: 'handyman', label: 'Handyman' },
+  { id: 'appliance', label: 'Appliance' },
+  { id: 'cleaning', label: 'Cleaning' },
+  { id: 'painting', label: 'Painting' },
+  { id: 'movers', label: 'Movers' },
+  { id: 'renovation', label: 'Renovation' },
+];
+
+const DEFAULT_SECTIONS = [
+  'AC & Appliance Repair',
+  'Cleaning',
+  'Installation',
+  'Kitchen and Appliance',
+  'Maintenance',
+  'Movers & Storage',
+  'Painting & Water proofing',
+  'Pest Control',
+  'Renovation',
+];
+
+function CategoryModal({ category, existingSections = [], existingGroups = [], onClose, onSaved }) {
   const isNew = !category;
   const [key, setKey] = useState(category?.key || '');
   const [name, setName] = useState(category?.name || '');
   const [keywords, setKeywords] = useState(listToText(category?.keywords, ', '));
+  const [groups, setGroups] = useState(Array.isArray(category?.groups) ? category.groups : []);
+  const [section, setSection] = useState(category?.section || '');
   const [imageUrl, setImageUrl] = useState(category?.imageUrl || '');
   const [uploading, setUploading] = useState(false);
+
+  const groupOptions = useMemo(() => {
+    const known = new Set(CUSTOMER_APP_GROUPS.map((g) => g.id));
+    const extras = [...new Set([...existingGroups, ...groups])]
+      .filter((id) => id && !known.has(id))
+      .map((id) => ({ id, label: id.replace(/[-_]+/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()) }));
+    return [...CUSTOMER_APP_GROUPS, ...extras];
+  }, [existingGroups, groups]);
+
+  const sectionOptions = useMemo(
+    () => [...new Set([...DEFAULT_SECTIONS, ...existingSections])].filter(Boolean).sort((a, b) => a.localeCompare(b)),
+    [existingSections],
+  );
+
+  const toggleGroup = (id) => {
+    setGroups((prev) => (prev.includes(id) ? prev.filter((g) => g !== id) : [...prev, id]));
+  };
 
   // The picture goes to Cloudinary first; the category stores its URL.
   const pickImage = async (e) => {
@@ -49,7 +89,13 @@ function CategoryModal({ category, onClose, onSaved }) {
     setSaving(true);
     setError('');
     try {
-      const body = { name: name.trim(), keywords: textToList(keywords, { commas: true }), imageUrl: imageUrl || null };
+      const body = {
+        name: name.trim(),
+        keywords: textToList(keywords, { commas: true }),
+        groups,
+        section: section.trim(),
+        imageUrl: imageUrl || null,
+      };
       const saved = isNew
         ? await catalogueAdmin.createCategory({ ...body, key: key.trim() })
         : await catalogueAdmin.updateCategory(category.id, body);
@@ -74,7 +120,46 @@ function CategoryModal({ category, onClose, onSaved }) {
         <Field label="Search keywords" hint="Comma separated, e.g. electrician, wiring, switch.">
           <input value={keywords} onChange={(e) => setKeywords(e.target.value)} className={inputClass} />
         </Field>
-        <Field label="Picture" hint="Shown on the AMC, warranty and Buy appliance lists. PNG / JPG / WEBP up to 5 MB.">
+        <Field label="Customer app tabs" hint="Which sidebar tab(s) on the customer Categories page show this category.">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {groupOptions.map((g) => {
+              const checked = groups.includes(g.id);
+              return (
+                <label
+                  key={g.id}
+                  className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                    checked
+                      ? 'border-[#0D47A1] bg-blue-50 text-[#0D47A1]'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleGroup(g.id)}
+                    className="rounded border-slate-300 text-[#0D47A1] focus:ring-[#0D47A1]"
+                  />
+                  <span>{g.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </Field>
+        <Field label="Section heading" hint="Sub-heading inside the tab (pick an existing one or type a new one).">
+          <input
+            list="catalogue-section-options"
+            value={section}
+            onChange={(e) => setSection(e.target.value)}
+            placeholder="e.g. Installation, Maintenance, Cleaning"
+            className={inputClass}
+          />
+          <datalist id="catalogue-section-options">
+            {sectionOptions.map((s) => (
+              <option key={s} value={s} />
+            ))}
+          </datalist>
+        </Field>
+        <Field label="Picture" hint="Shown on the customer Categories page, AMC, warranty and Buy appliance lists. PNG / JPG / WEBP up to 5 MB.">
           <div className="flex items-center gap-3">
             {imageUrl ? (
               <img src={imageUrl} alt="" className="w-14 h-14 object-contain rounded-xl border border-slate-200 bg-slate-50" />
@@ -428,6 +513,8 @@ const MasterCatalogue = () => {
       {categoryModal && (
         <CategoryModal
           category={categoryModal.category}
+          existingSections={[...new Set(categories.map((c) => c.section).filter(Boolean))]}
+          existingGroups={[...new Set(categories.flatMap((c) => c.groups || []).filter(Boolean))]}
           onClose={() => setCategoryModal(null)}
           onSaved={(saved) => {
             setCategoryModal(null);

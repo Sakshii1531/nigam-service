@@ -76,6 +76,74 @@ export async function listKitOrders(actor, providerId) {
   if (actor.role === 'asm') throw new ApiError(400, 'Select a provider from your area');
   return ProviderKitOrder.find().populate('serviceProvider', 'name phone serviceCityName humanId avatar').sort({ createdAt: -1 }).limit(200);
 }
+
+const KIT_ORDER_TAB_FILTERS = {
+  to_pack: { status: 'Processing', paymentStatus: 'Paid' },
+  ready: { status: 'Packed', paymentStatus: 'Paid' },
+  in_delivery: { status: 'Shipped' },
+  delivered: { status: { $in: ['Delivered', 'ReceiptVerified'] } },
+  closed: { $or: [{ status: { $in: ['Cancelled', 'Returned'] } }, { paymentStatus: 'Failed' }] },
+};
+
+const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
+
+export async function listKitOrdersPage(query = {}) {
+  const page = Math.max(1, Number.parseInt(query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, Number.parseInt(query.limit, 10) || 25));
+  const skip = (page - 1) * limit;
+  const tab = String(query.tab || 'all').trim();
+  const q = String(query.q || '').trim();
+  const kitId = String(query.kitId || '').trim();
+
+  const baseClauses = [];
+  if (kitId && OBJECT_ID_RE.test(kitId)) {
+    baseClauses.push({ 'items.kit': kitId });
+  }
+  const baseFilter = baseClauses.length === 0 ? {} : baseClauses[0];
+  const withBase = (extra) => (baseClauses.length ? { $and: [...baseClauses, extra] } : extra);
+
+  const clauses = [...baseClauses];
+  if (KIT_ORDER_TAB_FILTERS[tab]) clauses.push(KIT_ORDER_TAB_FILTERS[tab]);
+  if (q) {
+    const rx = new RegExp(escapeRegex(q), 'i');
+    const matchedProviders = await ServiceProvider.find({
+      $or: [{ name: rx }, { humanId: rx }, { phone: rx }, { serviceCityName: rx }],
+    }).select('_id').limit(200).lean();
+    const providerIds = matchedProviders.map(p => p._id);
+    clauses.push({
+      $or: [
+        { humanId: rx },
+        { 'recipient.phone': rx },
+        { 'recipient.city': rx },
+        { 'items.name': rx },
+        ...(providerIds.length ? [{ serviceProvider: { $in: providerIds } }] : []),
+      ],
+    });
+  }
+  const filter = clauses.length === 0 ? {} : clauses.length === 1 ? clauses[0] : { $and: clauses };
+
+  const [orders, total, all, to_pack, ready, in_delivery, delivered, closed] = await Promise.all([
+    ProviderKitOrder.find(filter)
+      .populate('serviceProvider', 'name phone serviceCityName humanId avatar')
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit),
+    ProviderKitOrder.countDocuments(filter),
+    ProviderKitOrder.countDocuments(baseFilter),
+    ProviderKitOrder.countDocuments(withBase(KIT_ORDER_TAB_FILTERS.to_pack)),
+    ProviderKitOrder.countDocuments(withBase(KIT_ORDER_TAB_FILTERS.ready)),
+    ProviderKitOrder.countDocuments(withBase(KIT_ORDER_TAB_FILTERS.in_delivery)),
+    ProviderKitOrder.countDocuments(withBase(KIT_ORDER_TAB_FILTERS.delivered)),
+    ProviderKitOrder.countDocuments(withBase(KIT_ORDER_TAB_FILTERS.closed)),
+  ]);
+
+  return {
+    orders,
+    meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    counts: { all, to_pack, ready, in_delivery, delivered, closed },
+  };
+}
 async function ownedOrder(id, actor, session = null, secret = false) {
   const query = ProviderKitOrder.findById(id).session(session);
   if (secret) query.select('+receiptHash +receiptCodeEncrypted');
