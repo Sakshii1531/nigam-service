@@ -134,7 +134,7 @@ const Topbar = ({ title, subtitle, showFilters = false }) => {
 
         {/* Notifications Icon Button with Badge */}
         <button 
-          onClick={() => navigate('/super-admin/notifications')}
+          onClick={() => navigate('/super-admin/notifications?tab=inbox')}
           className="relative p-2 text-[#64748B] hover:text-[#1E293B] hover:bg-[#F8FAFC] rounded-full transition-colors cursor-pointer"
           title="Super Admin Notifications"
         >

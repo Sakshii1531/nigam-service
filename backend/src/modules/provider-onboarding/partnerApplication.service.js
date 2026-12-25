@@ -802,8 +802,39 @@ export async function decideApplication(id, actor, input) {
     return { provider, app };
   }, { required: true });
   const titles = { request_correction: 'Please correct your application', recommend: 'Application verified by your area manager', approve: 'Welcome to NCC: your application is approved', reject: 'Your application was not approved' };
-  const message = action === 'approve' ? `Your Partner ID is ${outcome.provider.humanId}. ${outcome.provider.jobEligible ? 'Go online in the app to receive jobs near you.' : 'Jobs will unlock automatically once NCC marks your joining kit as delivered.'} ${reason}` : reason;
-  await notifyJourney(outcome.provider, titles[action], message, { managers: action !== 'request_correction' });
+  const p = outcome.provider;
+  const cityLabel = p.serviceCityName || 'your city';
+  const approvePartnerCopy = p.jobEligible
+    ? 'Go online in the app to receive jobs near you.'
+    : !p.city
+      ? `You are approved — jobs will unlock automatically once NCC launches in ${cityLabel}.`
+      : 'Jobs will unlock automatically once NCC marks your joining kit as delivered.';
+  const message = action === 'approve'
+    ? `Your Partner ID is ${p.humanId}. ${approvePartnerCopy}${reason ? ` ${reason}` : ''}`
+    : reason;
+  const actorLabel = actor.name || actor.email || (actor.role === 'asm' ? 'an area manager' : 'Super Admin');
+  const managerCopy = {
+    recommend: {
+      managerTitle: `Application ready for approval: ${p.name}`,
+      managerMessage: `${p.name} (${p.humanId}) in ${cityLabel} was verified by ${actorLabel} and is ready for final approval.`,
+      managerCta: { label: 'Review application', route: `/super-admin/service-partners/${p.id}/review` },
+    },
+    approve: {
+      managerTitle: `Partner approved: ${p.name}`,
+      managerMessage: `${p.name} (${p.humanId}) in ${cityLabel} was approved by ${actorLabel}.${!p.city ? ` Waiting for ${cityLabel} to launch.` : ''}`,
+      managerCta: { label: 'View partner', route: `/super-admin/service-partners/${p.id}` },
+    },
+    reject: {
+      managerTitle: `Application rejected: ${p.name}`,
+      managerMessage: `${p.name} (${p.humanId}) in ${cityLabel} was rejected by ${actorLabel}.${reason ? ` Reason: ${reason}` : ''}`,
+      managerCta: { label: 'View application', route: `/super-admin/service-partners/${p.id}` },
+    },
+  };
+  await notifyJourney(p, titles[action], message, {
+    managers: action !== 'request_correction',
+    ...(managerCopy[action] || {}),
+    excludeUserIds: [actor.id],
+  });
   return adminProfile(id, actor);
 }
 

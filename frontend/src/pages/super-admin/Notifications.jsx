@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import Sidebar from '../../components/super-admin/Sidebar';
 import Topbar from '../../components/super-admin/Topbar';
 import { 
@@ -12,11 +13,21 @@ import {
   Sparkles,
   Search,
   MessageSquare,
-  Radio
+  Radio,
+  Inbox,
+  CheckCheck,
+  Check,
+  ArrowRight
 } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
+import { useNotifications } from '../../context/NotificationContext';
 
 const Notifications = () => {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get('tab') === 'inbox' ? 'inbox' : 'broadcast';
+  const { unreadCount, refreshUnread, markedRead, subscribe } = useNotifications();
+
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [target, setTarget] = useState('All');
@@ -28,6 +39,15 @@ const Notifications = () => {
   const [logs, setLogs] = useState([]);
   const [, setLoadError] = useState('');
   const [pushStats, setPushStats] = useState(null);
+
+  // Super Admin personal inbox state
+  const [inboxItems, setInboxItems] = useState([]);
+  const [inboxMeta, setInboxMeta] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
+  const [inboxPage, setInboxPage] = useState(1);
+  const [inboxFilter, setInboxFilter] = useState('all'); // 'all' | 'unread'
+  const [inboxLoading, setInboxLoading] = useState(false);
+  const [inboxError, setInboxError] = useState('');
+  const [markingAll, setMarkingAll] = useState(false);
 
   // Every role-wide notification the platform has broadcast, newest first.
   const loadLogs = React.useCallback(async () => {
@@ -67,6 +87,78 @@ const Notifications = () => {
 
   useEffect(() => { loadLogs(); }, [loadLogs]);
   useEffect(() => { loadStats(target); }, [loadStats, target]);
+
+  const loadInbox = React.useCallback(async (page = inboxPage, filter = inboxFilter) => {
+    setInboxLoading(true);
+    try {
+      const qs = new URLSearchParams({
+        page: String(page),
+        limit: '20',
+        ...(filter === 'unread' ? { read: 'false' } : {}),
+      });
+      const res = await apiRequest(`/notifications?${qs.toString()}`, { auth: true, envelope: true });
+      const items = Array.isArray(res?.data) ? res.data : [];
+      setInboxItems(items);
+      setInboxMeta({
+        page: res?.meta?.page || page,
+        limit: res?.meta?.limit || 20,
+        total: res?.meta?.total ?? items.length,
+        totalPages: res?.meta?.totalPages || 1,
+      });
+      setInboxError('');
+    } catch (err) {
+      setInboxError(err.message || 'Could not load inbox notifications.');
+    } finally {
+      setInboxLoading(false);
+    }
+  }, [inboxPage, inboxFilter]);
+
+  useEffect(() => {
+    if (activeTab === 'inbox') loadInbox(inboxPage, inboxFilter);
+  }, [activeTab, inboxPage, inboxFilter, loadInbox]);
+
+  useEffect(() => {
+    return subscribe((incoming) => {
+      if (activeTab === 'inbox' && inboxPage === 1) {
+        setInboxItems((prev) => [incoming, ...prev].slice(0, 20));
+        setInboxMeta((m) => ({ ...m, total: m.total + 1 }));
+      }
+    });
+  }, [subscribe, activeTab, inboxPage]);
+
+  const handleMarkRead = async (item) => {
+    if (!item || item.read) return;
+    try {
+      await apiRequest(`/notifications/${item.id}/read`, { method: 'PATCH', auth: true });
+      markedRead(1);
+      if (inboxFilter === 'unread') {
+        await loadInbox(inboxPage, inboxFilter);
+      } else {
+        setInboxItems((prev) => prev.map((n) => (n.id === item.id ? { ...n, read: true } : n)));
+      }
+    } catch (err) {
+      showToast(err.message || 'Could not mark notification as read.');
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    setMarkingAll(true);
+    try {
+      await apiRequest('/notifications/read-all', { method: 'PATCH', auth: true });
+      await Promise.all([refreshUnread(), loadInbox(1, inboxFilter)]);
+      setInboxPage(1);
+      showToast('All notifications marked as read.');
+    } catch (err) {
+      showToast(err.message || 'Could not mark all notifications as read.');
+    } finally {
+      setMarkingAll(false);
+    }
+  };
+
+  const handleOpenInboxItem = async (item) => {
+    if (!item.read) await handleMarkRead(item);
+    if (item.cta?.route) navigate(item.cta.route);
+  };
 
   const showToast = (msg) => {
     setSuccessMessage(msg);
@@ -142,7 +234,181 @@ const Notifications = () => {
 
         {/* Body */}
         <div className="p-6 space-y-6 flex-1 flex flex-col text-left">
-          
+
+          {/* Mode Tabs: Inbox vs Broadcast & Push */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex rounded-xl border border-[#E2E8F0] bg-white p-1 shadow-xs">
+              <button
+                type="button"
+                onClick={() => setSearchParams({ tab: 'inbox' }, { replace: true })}
+                className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                  activeTab === 'inbox' ? 'bg-[#0D47A1] text-white' : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <Inbox className="h-4 w-4" />
+                My Inbox
+                {unreadCount > 0 && (
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                    activeTab === 'inbox' ? 'bg-white/20 text-white' : 'bg-red-500 text-white'
+                  }`}>
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSearchParams({}, { replace: true })}
+                className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                  activeTab === 'broadcast' ? 'bg-[#0D47A1] text-white' : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <Send className="h-4 w-4" />
+                Broadcast & Push
+              </button>
+            </div>
+          </div>
+
+          {activeTab === 'inbox' ? (
+            <div className="bg-white border border-[#E2E8F0] rounded-2xl shadow-xs overflow-hidden">
+              <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-extrabold text-[#1E293B] text-base">Your Notifications ({inboxMeta.total})</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">Alerts, partner applications, and system updates sent to your admin account.</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-bold">
+                    {[
+                      { id: 'all', label: 'All' },
+                      { id: 'unread', label: `Unread (${unreadCount})` },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => { setInboxFilter(f.id); setInboxPage(1); }}
+                        className={`rounded-md px-3 py-1.5 transition-colors cursor-pointer ${
+                          inboxFilter === f.id ? 'bg-white text-[#0D47A1] shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={markingAll || unreadCount === 0}
+                    onClick={handleMarkAllRead}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D47A1] px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <CheckCheck className="h-3.5 w-3.5" />
+                    {markingAll ? 'Marking…' : 'Mark all read'}
+                  </button>
+                </div>
+              </div>
+
+              {inboxError && (
+                <p role="alert" className="m-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
+                  {inboxError}
+                </p>
+              )}
+
+              <div className="divide-y divide-slate-100">
+                {inboxLoading ? (
+                  <div className="p-10 text-center text-xs font-semibold text-slate-400">Loading notifications…</div>
+                ) : inboxItems.length === 0 ? (
+                  <div className="p-10 text-center">
+                    <Bell className="h-7 w-7 text-slate-300 mx-auto mb-2" />
+                    <p className="text-sm font-bold text-slate-700">
+                      {inboxFilter === 'unread' ? 'You are all caught up!' : 'No notifications yet'}
+                    </p>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      {inboxFilter === 'unread' ? 'Every notification has been marked as read.' : 'New alerts for your admin account will show up here.'}
+                    </p>
+                  </div>
+                ) : (
+                  inboxItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`p-4 flex flex-wrap items-start justify-between gap-3 transition-colors ${
+                        item.read ? 'bg-white' : 'bg-blue-50/40'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <span className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${item.read ? 'bg-transparent' : 'bg-[#0D47A1]'}`} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                              {item.type || 'alert'}
+                            </span>
+                            <span className="text-[11px] font-medium text-slate-400">
+                              {item.createdAt
+                                ? new Date(item.createdAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+                                : '—'}
+                            </span>
+                          </div>
+                          <h4 className={`mt-1 text-sm ${item.read ? 'font-semibold text-slate-700' : 'font-extrabold text-slate-900'}`}>
+                            {item.title}
+                          </h4>
+                          {item.message && (
+                            <p className="mt-0.5 text-xs text-slate-600 leading-relaxed">{item.message}</p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {item.cta?.route && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenInboxItem(item)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#0D47A1] hover:bg-blue-50 cursor-pointer"
+                          >
+                            {item.cta.label || 'Open'}
+                            <ArrowRight className="h-3 w-3" />
+                          </button>
+                        )}
+                        {!item.read && (
+                          <button
+                            type="button"
+                            onClick={() => handleMarkRead(item)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                          >
+                            <Check className="h-3 w-3" />
+                            Mark read
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {inboxMeta.total > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-5 py-3 text-xs text-slate-600">
+                  <span>
+                    Showing <strong className="text-slate-900">{(inboxMeta.page - 1) * inboxMeta.limit + 1}–{Math.min(inboxMeta.total, inboxMeta.page * inboxMeta.limit)}</strong> of <strong className="text-slate-900">{inboxMeta.total}</strong>
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={inboxMeta.page <= 1}
+                      onClick={() => setInboxPage((p) => Math.max(1, p - 1))}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                    >
+                      Previous
+                    </button>
+                    <span className="font-semibold text-slate-700">Page {inboxMeta.page} of {inboxMeta.totalPages}</span>
+                    <button
+                      type="button"
+                      disabled={inboxMeta.page >= inboxMeta.totalPages}
+                      onClick={() => setInboxPage((p) => Math.min(inboxMeta.totalPages, p + 1))}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+          <>
           {/* Top Metric Cards */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 shadow-xs flex items-center gap-3">
@@ -404,6 +670,8 @@ const Notifications = () => {
             </div>
 
           </div>
+          </>
+          )}
 
         </div>
       </div>

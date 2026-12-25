@@ -22,8 +22,24 @@ export async function scopedProvider(id, actor, session = null) {
   return provider;
 }
 
-export async function notifyJourney(provider, title, message, { managers = false, partner = true, route = '/service-provider/onboarding', tab = '', cta } = {}) {
+export async function notifyJourney(
+  provider,
+  title,
+  message,
+  {
+    managers = false,
+    partner = true,
+    route = '/service-provider/onboarding',
+    tab = '',
+    cta,
+    managerTitle,
+    managerMessage,
+    managerCta,
+    excludeUserIds = [],
+  } = {},
+) {
   try {
+  const excluded = new Set((excludeUserIds || []).filter(Boolean).map(String));
   const recipients = partner ? [provider.user] : [];
   if (managers) {
     const asm = await asmForCity(provider.city);
@@ -31,8 +47,17 @@ export async function notifyJourney(provider, title, message, { managers = false
     const admins = await User.find({ role: 'super_admin', status: 'Active' }).select('_id');
     recipients.push(...admins.map(u => u._id));
   }
+  const managerRoute = `/super-admin/service-partners/${provider.id}${tab ? `?tab=${tab}` : ''}`;
   for (const user of new Set(recipients.filter(Boolean).map(String))) {
-    await emitNotification('provider.onboarding', { user, title, message, cta, route: user === String(provider.user) ? route : `/super-admin/service-partners/${provider.id}${tab ? `?tab=${tab}` : ''}` });
+    const isPartner = user === String(provider.user);
+    if (!isPartner && excluded.has(user)) continue;
+    await emitNotification('provider.onboarding', {
+      user,
+      title: isPartner ? title : (managerTitle || title),
+      message: isPartner ? message : (managerMessage || message),
+      cta: isPartner ? cta : (managerCta || cta),
+      route: isPartner ? route : managerRoute,
+    });
   }
   const payload = { serviceProviderId: provider.id, title, message };
   getIO()?.to(`user:${provider.user}`).emit('provider:onboarding_updated', payload);

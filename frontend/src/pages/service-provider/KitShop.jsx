@@ -299,6 +299,8 @@ function KitOrder({ order, refresh, providerInfo, user }) {
           humanId: providerInfo?.humanId,
           phone: providerInfo?.phone || user?.phone,
           city: providerInfo?.city || order.recipient?.city,
+          state: order.recipient?.state,
+          district: order.recipient?.city || providerInfo?.city,
           photoUrl: idPhoto,
           issuedAt: order.createdAt,
           status: ['Delivered', 'ReceiptVerified'].includes(order.status) ? 'Verified' : 'Authorized',

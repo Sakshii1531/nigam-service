@@ -317,6 +317,8 @@ const ProfilePage = () => {
               humanId: serviceProviderPartnerId,
               phone: profile?.phone || user?.phone,
               city: profile?.serviceCityName || qualifyingOrder?.recipient?.city,
+              state: qualifyingOrder?.recipient?.state,
+              district: qualifyingOrder?.recipient?.city || profile?.serviceCityName,
               photoUrl: idCardPhoto,
               categories: profile?.specs || [],
               issuedAt: qualifyingOrder?.createdAt || profile?.joinedAt,

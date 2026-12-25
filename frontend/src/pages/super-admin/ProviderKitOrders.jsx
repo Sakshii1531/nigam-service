@@ -231,6 +231,8 @@ function OrderDrawer({ order, onClose, refresh }) {
           humanId: order.serviceProvider?.humanId,
           phone: order.serviceProvider?.phone || order.recipient?.phone,
           city: order.serviceProvider?.serviceCityName || order.recipient?.city,
+          state: order.recipient?.state,
+          district: order.recipient?.city || order.serviceProvider?.serviceCityName,
           photoUrl: idPhoto,
           issuedAt: order.createdAt,
           status: ['Delivered', 'ReceiptVerified'].includes(order.status) ? 'Verified' : 'Authorized',
