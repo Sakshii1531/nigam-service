@@ -217,6 +217,8 @@ const ActiveJob = () => {
     decrementEwClaim,
     selectedParts,
     setSelectedParts,
+    customerSuppliedPart,
+    setCustomerSuppliedPart,
     proofs,
     setProofs,
     chatMessages,
@@ -1104,6 +1106,11 @@ const ActiveJob = () => {
         return null;
       }
 
+      // Never stamp "Payment Collected" before payment is actually completed.
+      if (stepId === "billing" && stepStatus !== "completed") {
+        return null;
+      }
+
       // 3. For active or completed steps:
       if (Array.isArray(activeJob.timeline)) {
         const stepLabelMap = {
@@ -1382,7 +1389,7 @@ const ActiveJob = () => {
             Job Progress
           </span>
           <span className="text-xs font-normal text-slate-500">
-            #{activeJob.id}
+            #{activeJob.humanId || activeJob.serviceRequestHumanId || activeJob.id}
           </span>
         </div>
         {stepperContent}
@@ -1516,7 +1523,7 @@ const ActiveJob = () => {
         </div>
       ) : activeStep === "inspection" && !enteredInspection ? (
         /* White Header for Job Progress Stepper View (Screen 4) */
-        <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-10">
+        <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-30 shadow-xs">
           <button
             onClick={() => {
               setActiveStep("details");
@@ -1604,7 +1611,7 @@ const ActiveJob = () => {
         </div>
       ) : (
         /* Regular White Header for Job Progress Stepper */
-        <div className="bg-white border-b border-slate-200 p-4 flex items-center justify-between sticky top-0 z-10">
+        <div className="bg-white border-b border-slate-200 p-4 flex items-center justify-between sticky top-0 z-30 shadow-xs">
           <div className="flex items-center gap-3">
             <button
               onClick={() => {
@@ -2225,7 +2232,7 @@ const ActiveJob = () => {
                       }}
                       disabled={stepBusy}
                       className="w-full bg-[#0D47A1] hover:bg-[#0A3F91] disabled:opacity-60 text-white font-normal py-4 rounded-2xl text-sm transition-all shadow-md">
-                      {stepBusy ? "Saving…" : "Mark as Inspection Arrived"}
+                      {stepBusy ? "Saving…" : "I Have Arrived"}
                     </button>
                   </div>
                 )}
@@ -2846,11 +2853,9 @@ const ActiveJob = () => {
                                           </svg>
                                         </div>
                                         <span className="text-xs font-medium text-slate-700">
-                                          {activeJob.product
-                                            .toLowerCase()
-                                            .includes("ac")
-                                            ? "AC Gas Charging"
-                                            : activeJob.product + " Repair"}
+                                          {activeJob.serviceTitle ||
+                                            activeJob.complaint ||
+                                            `${activeJob.product} Repair`}
                                         </span>
                                       </div>
                                       <span className="text-xs font-semibold text-[#052355]">
@@ -4104,7 +4109,12 @@ const ActiveJob = () => {
                     ) : (
                       <button
                         onClick={() => {
-                          advanceStepsTo("repaircomplete");
+                          const hasCheckedParts =
+                            selectedParts.length > 0 ||
+                            (activeJob?.spareParts || []).some((p) => p.checked);
+                          advanceStepsTo(
+                            activeJob?.isD2C && hasCheckedParts ? "spareapproval" : "repaircomplete",
+                          );
                         }}
                         disabled={stepBusy}
                         className="w-full bg-[#00C853] hover:bg-[#00A844] disabled:opacity-60 text-white font-semibold py-4 rounded-2xl text-xs transition-all shadow-md mt-auto mb-1 text-center cursor-pointer">
@@ -4475,7 +4485,9 @@ const ActiveJob = () => {
                       {/* Title & Subtitle */}
                       <div className="text-left space-y-1 mt-1">
                         <h2 className="text-lg font-bold text-[#052355] leading-snug">
-                          {activeJob?.complaint || "Split AC Gas Charging"}
+                          {activeJob?.serviceTitle ||
+                            activeJob?.complaint ||
+                            `${activeJob?.product || "Appliance"} Repair`}
                         </h2>
                         <p className="text-xs text-slate-500 font-normal leading-relaxed">
                           {activeJob?.brand || "Voltas"}{" "}
@@ -6038,12 +6050,7 @@ const ActiveJob = () => {
                         <button
                           onClick={async () => {
                             const enteredOtp = revisitOtp.join("");
-                            if (enteredOtp.length < 4) {
-                              alert(
-                                "Please enter the complete 4-digit OTP shown in the customer's app.",
-                              );
-                              return;
-                            }
+                            if (enteredOtp.length < 4) return;
                             const res = await collectPayment(
                               revisitPaymentMethod === "razorpay"
                                 ? "Online"
@@ -6063,7 +6070,7 @@ const ActiveJob = () => {
                               });
                             }
                           }}
-                          disabled={stepBusy}
+                          disabled={stepBusy || revisitOtp.join("").length < 4}
                           className="w-full bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-60 text-white font-extrabold py-4 rounded-2xl text-base transition-all shadow-md text-center cursor-pointer active:scale-[0.99]">
                           {stepBusy ? "Closing Job…" : "Verify & Close Job"}
                         </button>
@@ -6240,6 +6247,14 @@ const ActiveJob = () => {
                             `,
                           }));
                           printWindow.document.close();
+                          printWindow.focus();
+                          setTimeout(() => {
+                            try {
+                              printWindow.print();
+                            } catch {
+                              // User closed window before print triggered
+                            }
+                          }, 250);
                         }}
                         className="bg-slate-50 hover:bg-slate-100 text-[#052355] font-normal py-3 rounded-2xl text-xs transition-all border border-slate-200 flex items-center justify-center gap-1.5 shadow-sm">
                         <FileText className="h-4 w-4 text-[#0D47A1]" />
@@ -6319,12 +6334,7 @@ const ActiveJob = () => {
                     <button
                       onClick={async () => {
                         const enteredOtp = billingOtp.join("");
-                        if (enteredOtp.length < 4) {
-                          alert(
-                            "Please enter the complete 4-digit OTP shown in the customer's app.",
-                          );
-                          return;
-                        }
+                        if (enteredOtp.length < 4) return;
                         // The AMC/EW decrements below are only correct once the job
                         // actually closed server-side, so they wait on the result.
                         const res = await collectPayment("Cash", {
@@ -6348,7 +6358,8 @@ const ActiveJob = () => {
                           decrementEwClaim(activeJob.id);
                         }
                       }}
-                      className="w-full bg-[#FFD400] hover:bg-yellow-400 text-[#052355] font-medium py-4 rounded-2xl text-sm transition-all shadow-md mt-2">
+                      disabled={stepBusy || billingOtp.join("").length < 4}
+                      className="w-full bg-[#FFD400] hover:bg-yellow-400 disabled:opacity-50 disabled:cursor-not-allowed text-[#052355] font-medium py-4 rounded-2xl text-sm transition-all shadow-md mt-2">
                       {activeJob?.type === "AMC Visit" ||
                       activeJob?.type === "AMC VISIT"
                         ? "Close Visit & Generate Report"
@@ -6360,6 +6371,11 @@ const ActiveJob = () => {
                             ? "Close Warranty Job"
                             : "Collect Payment (Complete Job)"}
                     </button>
+                    {billingOtp.join("").length < 4 && (
+                      <p className="text-[11px] text-amber-700 font-medium -mt-2 text-center">
+                        Enter the customer&apos;s 4-digit completion OTP above to enable completion.
+                      </p>
+                    )}
                     {finalAmountCollected > 0 && (
                       <p className="text-[11px] text-slate-500 -mt-2 text-center">
                         The button above records ₹{finalAmountCollected.toLocaleString("en-IN")} received in cash.
@@ -6372,13 +6388,10 @@ const ActiveJob = () => {
                     {finalAmountCollected > 0 && (
                       <button
                         type="button"
-                        disabled={stepBusy || onlinePaying}
+                        disabled={stepBusy || onlinePaying || billingOtp.join("").length < 4}
                         onClick={async () => {
                           const enteredOtp = billingOtp.join("");
-                          if (enteredOtp.length < 4) {
-                            alert("Please enter the complete 4-digit OTP shown in the customer's app.");
-                            return;
-                          }
+                          if (enteredOtp.length < 4) return;
                           setOnlinePaying(true);
                           try {
                             const res = await collectPayment("Online", { otp: enteredOtp });
@@ -6675,7 +6688,24 @@ const ActiveJob = () => {
                   </div>
                 </div>
 
-                {selectedParts.length > 0 && (
+                  <div className="px-5 pt-3 shrink-0">
+                    <label className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 text-left cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(customerSuppliedPart)}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          setCustomerSuppliedPart(on);
+                          if (on) setPendingSpareParts((prev) => prev.map((p) => ({ ...p, checked: false })));
+                        }}
+                        className="mt-0.5 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                      />
+                      <span className="text-[11px] leading-snug text-amber-900">
+                        <strong>Customer brought their own part</strong> — ₹0 spare-part bill, ₹0 stock deduction &amp; no NCC part warranty.
+                      </span>
+                    </label>
+                  </div>
+                {!customerSuppliedPart && selectedParts.length > 0 && (
                   <div className="px-5 pt-3 shrink-0">
                     <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-2">
                       Selected ({selectedParts.length})
@@ -6702,23 +6732,48 @@ const ActiveJob = () => {
                     filteredParts.map((part) => (
                       <div
                         key={part.id}
-                        className="flex justify-between items-center p-3.5 bg-slate-50 border border-slate-200/60 rounded-2xl">
-                        <div className="text-left">
-                          <p className="text-sm font-semibold text-[#052355]">
+                        className={`flex justify-between items-center p-3.5 border rounded-2xl ${
+                          part.inMyStock ? "bg-emerald-50/40 border-emerald-200/80" : "bg-slate-50 border-slate-200/60 opacity-80"
+                        }`}>
+                        <div className="text-left min-w-0 pr-2">
+                          <p className="text-sm font-semibold text-[#052355] truncate">
                             {part.name}
                           </p>
-                          <p className="text-[11px] text-slate-500 font-normal mt-0.5">
-                            {[part.brand, part.code]
+                          <p className="text-[11px] text-slate-500 font-normal mt-0.5 font-mono truncate">
+                            {[part.sku || part.code, part.brand]
                               .filter(Boolean)
                               .join(" · ")}
                           </p>
-                          <p className="text-xs font-semibold text-[#0D47A1] mt-1">
-                            ₹{part.price}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            <span className="text-xs font-semibold text-[#0D47A1]">
+                              ₹{part.price}
+                            </span>
+                            {part.inMyStock ? (
+                              <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                                My Stock: {part.myStockQty}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full">
+                                Not in my stock
+                              </span>
+                            )}
+                            {part.incentivePercent > 0 && (
+                              <span className="text-[10px] font-bold bg-blue-100 text-[#0D47A1] px-2 py-0.5 rounded-full">
+                                {part.incentivePercent}% Incentive
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <button
+                          type="button"
+                          disabled={customerSuppliedPart || !part.inMyStock}
                           onClick={() => addPart(part)}
-                          className="bg-[#E3ECF9] hover:bg-[#c2d7f5] text-[#0D47A1] text-xs font-semibold px-3 py-1.5 rounded-xl transition-all shadow-xs shrink-0">
+                          title={part.inMyStock ? "Add from my NCC stock" : "Order this part from Inventory → Order first"}
+                          className={`text-xs font-semibold px-3 py-1.5 rounded-xl transition-all shadow-xs shrink-0 ${
+                            customerSuppliedPart || !part.inMyStock
+                              ? "bg-slate-200 text-slate-400 cursor-not-allowed"
+                              : "bg-[#E3ECF9] hover:bg-[#c2d7f5] text-[#0D47A1] cursor-pointer"
+                          }`}>
                           + Add
                         </button>
                       </div>
@@ -6747,6 +6802,22 @@ const ActiveJob = () => {
                   <button
                     onClick={() => {
                       setSpareParts(pendingSpareParts);
+                      // Sync checked parts to ServiceProviderContext so POST /spare-parts
+                      // actually persists them to MongoDB & Billing (fixes ₹4,956 drop bug).
+                      const checked = customerSuppliedPart
+                        ? []
+                        : pendingSpareParts
+                            .filter((p) => p.checked)
+                            .map((p) => ({
+                              id: p.id || p._id || p.sku || p.name,
+                              part: p.part || p.id || undefined,
+                              name: p.name,
+                              price: Number(p.price) || 0,
+                              supplyPrice: Number(p.partnerSupplyPrice || 0),
+                              sku: p.sku || p.code || "",
+                              checked: true,
+                            }));
+                      setSelectedParts(checked);
                       closeModal();
                     }}
                     className="flex-1 bg-[#0D47A1] hover:bg-[#0A3F91] text-white font-semibold py-3 rounded-2xl text-sm transition-all shadow-md">

@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, Boxes, ChevronLeft, ChevronRight, IndianRupee, Loader2, Package, PackageX, Plus, Search } from 'lucide-react';
+import { AlertTriangle, BarChart3, Boxes, ChevronLeft, ChevronRight, IndianRupee, Layers, Loader2, Package, PackageX, Percent, Plus, Search, Trash2, Truck, Wallet } from 'lucide-react';
 import Sidebar from '../../components/super-admin/Sidebar';
 import Topbar from '../../components/super-admin/Topbar';
+import PartnerDepositsPanel from '../../components/super-admin/PartnerDepositsPanel';
+import StockOrdersPanel from '../../components/super-admin/StockOrdersPanel';
+import SparePartsReportsPanel from '../../components/super-admin/SparePartsReportsPanel';
 import { apiRequest } from '../../lib/apiClient';
 import { toolbarControlClass } from '../../components/super-admin/catalogue/ui';
 import { StockBadge } from '../../components/super-admin/store/formParts';
@@ -14,22 +17,65 @@ import { rupees } from '../../components/super-admin/store/storeFormat';
 // part's page (pictures, fits, pricing, stock history).
 
 const PAGE_SIZE = 25;
+const INCENTIVE_SLABS = [10, 15, 20, 25, 30];
 
 export default function Inventory() {
   const navigate = useNavigate();
+  const [tab, setTab] = useState('catalogue'); // 'catalogue' | 'subcategories' | 'incentives'
   const [rows, setRows] = useState([]);
   const [meta, setMeta] = useState({ total: 0, totalPages: 1, summary: null });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [appliances, setAppliances] = useState([]);
-  const [filters, setFilters] = useState({ search: '', category: '', stock: '', status: '' });
+  const [subcategories, setSubcategories] = useState([]);
+  const [subForm, setSubForm] = useState({ category: '', name: '' });
+  const [subBusy, setSubBusy] = useState(false);
+  const [subError, setSubError] = useState('');
+  const [filters, setFilters] = useState({ search: '', category: '', incentivePercent: '', stock: '', status: '' });
   const [page, setPage] = useState(1);
+
+  const loadSubcategories = useCallback(() => {
+    apiRequest('/super-admin/spare-parts/subcategories', { auth: true, silentError: true })
+      .then((list) => setSubcategories(Array.isArray(list) ? list : []))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     apiRequest('/catalog/categories', { silentError: true })
       .then((list) => setAppliances((list || []).map((c) => ({ key: c.key, name: c.name }))))
       .catch(() => {});
-  }, []);
+    loadSubcategories();
+  }, [loadSubcategories]);
+
+  const handleAddSubcategory = async (e) => {
+    e.preventDefault();
+    if (!subForm.category || !subForm.name.trim()) return;
+    setSubBusy(true);
+    setSubError('');
+    try {
+      await apiRequest('/super-admin/spare-parts/subcategories', {
+        method: 'POST',
+        auth: true,
+        body: { category: subForm.category, name: subForm.name.trim() },
+      });
+      setSubForm((f) => ({ ...f, name: '' }));
+      loadSubcategories();
+    } catch (err) {
+      setSubError(err.message || 'Could not add subcategory.');
+    } finally {
+      setSubBusy(false);
+    }
+  };
+
+  const handleDeleteSubcategory = async (subId) => {
+    if (!window.confirm('Delete this subcategory? Existing parts will keep their text label.')) return;
+    try {
+      await apiRequest(`/super-admin/spare-parts/subcategories/${subId}`, { method: 'DELETE', auth: true });
+      loadSubcategories();
+    } catch (err) {
+      setSubError(err.message || 'Could not delete subcategory.');
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -71,8 +117,132 @@ export default function Inventory() {
     <div className="min-h-screen bg-[#F8FAFC] flex text-slate-800">
       <Sidebar />
       <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
-        <Topbar title="Spare Parts & Inventory" subtitle="Central inventory — the parts partners can bill on a job" />
+        <Topbar title="Spare Parts Catalogue & Inventory" subtitle="Central spare-parts master, subcategories, pricing, GST and partner incentive slabs" />
         <main className="p-6 space-y-5">
+          <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+            {[
+              { id: 'catalogue', label: 'Catalogue & Stock', Icon: Package },
+              { id: 'subcategories', label: 'Categories & Subcategories', Icon: Layers },
+              { id: 'incentives', label: 'Incentive Slabs', Icon: Percent },
+              { id: 'deposits', label: 'Deposits & Limits', Icon: Wallet },
+              { id: 'orders', label: 'Stock Orders & Dispatch', Icon: Truck },
+              { id: 'reports', label: 'Reports & Wallet', Icon: BarChart3 },
+            ].map(({ id: tabId, label, Icon }) => (
+              <button
+                key={tabId}
+                type="button"
+                onClick={() => setTab(tabId)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                  tab === tabId ? 'bg-[#0D47A1] text-white' : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <Icon size={14} /> {label}
+              </button>
+            ))}
+          </div>
+
+          {tab === 'reports' ? (
+            <SparePartsReportsPanel />
+          ) : tab === 'orders' ? (
+            <StockOrdersPanel />
+          ) : tab === 'deposits' ? (
+            <PartnerDepositsPanel />
+          ) : tab === 'subcategories' ? (
+            <div className="space-y-5">
+              <form onSubmit={handleAddSubcategory} className="bg-white rounded-2xl border border-slate-200/80 p-5 flex flex-wrap items-end gap-3">
+                <div className="min-w-52 flex-1">
+                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Main Category</label>
+                  <select required className={`${toolbarControlClass} w-full`} value={subForm.category} onChange={(e) => setSubForm((f) => ({ ...f, category: e.target.value }))}>
+                    <option value="">Choose category…</option>
+                    {appliances.map((a) => (
+                      <option key={a.key} value={a.key}>{a.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="min-w-56 flex-1">
+                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Subcategory Name</label>
+                  <input required className={`${toolbarControlClass} w-full`} value={subForm.name} onChange={(e) => setSubForm((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. Split AC, Window AC, RO Membrane" />
+                </div>
+                <button type="submit" disabled={subBusy} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0D47A1] text-white text-xs font-bold hover:bg-blue-800 disabled:opacity-50 cursor-pointer">
+                  <Plus size={15} /> {subBusy ? 'Adding…' : 'Add subcategory'}
+                </button>
+                {subError && <p className="w-full text-xs font-bold text-red-600">{subError}</p>}
+              </form>
+              <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-black text-slate-500 uppercase tracking-wider">
+                      <th className="p-4">Main Category</th>
+                      <th className="p-4">Subcategory</th>
+                      <th className="p-4 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {subcategories.length === 0 ? (
+                      <tr><td colSpan={3} className="p-8 text-center text-slate-400 font-semibold">No subcategories added yet. Add one above (e.g. AC → Split AC).</td></tr>
+                    ) : subcategories.map((s) => (
+                      <tr key={s.id || s._id} className="hover:bg-slate-50/70">
+                        <td className="p-4 font-bold text-slate-800">{applianceName(s.category)}</td>
+                        <td className="p-4 text-slate-600 font-semibold">{s.name}</td>
+                        <td className="p-4 text-right">
+                          <button type="button" onClick={() => handleDeleteSubcategory(s.id || s._id)} className="inline-flex items-center gap-1 text-rose-600 hover:bg-rose-50 px-2.5 py-1 rounded-lg font-bold cursor-pointer">
+                            <Trash2 size={13} /> Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : tab === 'incentives' ? (
+            <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">Partner Incentive Slabs</h3>
+                  <p className="text-xs text-slate-500">Incentive is strictly calculated on Customer Selling Price (Ex-GST). Available slabs: 10% / 15% / 20% / 25% / 30%.</p>
+                </div>
+                <select aria-label="Filter by incentive slab" className={toolbarControlClass} value={filters.incentivePercent} onChange={setFilter('incentivePercent')}>
+                  <option value="">All slabs</option>
+                  {INCENTIVE_SLABS.map((s) => <option key={s} value={s}>{s}%</option>)}
+                </select>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-black text-slate-500 uppercase tracking-wider">
+                      <th className="p-4">Part / SKU</th>
+                      <th className="p-4 text-right">Supply Price</th>
+                      <th className="p-4 text-right">Customer (Ex-GST)</th>
+                      <th className="p-4 text-center">Incentive Slab</th>
+                      <th className="p-4 text-right">Partner Earns</th>
+                      <th className="p-4 text-right">Edit</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {rows.map((p) => (
+                      <tr key={p.id} className="hover:bg-slate-50/70">
+                        <td className="p-4">
+                          <p className="font-extrabold text-slate-900">{p.name}</p>
+                          <p className="text-[11px] font-mono text-slate-400">{[p.sku, p.hsnCode && `HSN ${p.hsnCode}`].filter(Boolean).join(' · ') || p.humanId}</p>
+                        </td>
+                        <td className="p-4 text-right font-semibold text-slate-700">{rupees(p.partnerSupplyPrice || 0)}</td>
+                        <td className="p-4 text-right font-semibold text-slate-700">{rupees(p.customerPriceExGst ?? p.retailPrice)}</td>
+                        <td className="p-4 text-center">
+                          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-black text-[#0D47A1]">{p.incentivePercent ?? 0}%</span>
+                        </td>
+                        <td className="p-4 text-right font-black text-emerald-700">{rupees(p.incentiveAmount ?? 0)}</td>
+                        <td className="p-4 text-right">
+                          <Link to={`/super-admin/inventory/${p.id}/edit`} className="font-bold text-[#0D47A1] hover:underline">Edit</Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+          <>
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             {cards.map(({ label, value, Icon, tone, filter }) => (
               <button
@@ -108,6 +278,12 @@ export default function Inventory() {
               <option value="">All appliances</option>
               {appliances.map((a) => (
                 <option key={a.key} value={a.key}>{a.name}</option>
+              ))}
+            </select>
+            <select aria-label="Incentive slab" className={toolbarControlClass} value={filters.incentivePercent} onChange={setFilter('incentivePercent')}>
+              <option value="">Any slab</option>
+              {INCENTIVE_SLABS.map((s) => (
+                <option key={s} value={s}>{s}% incentive</option>
               ))}
             </select>
             <select aria-label="Stock" className={toolbarControlClass} value={filters.stock} onChange={setFilter('stock')}>
@@ -164,7 +340,7 @@ export default function Inventory() {
                               <Link to={`/super-admin/inventory/${p.id}`} onClick={(e) => e.stopPropagation()} className="font-extrabold text-slate-900 text-sm hover:text-[#0D47A1] line-clamp-1">
                                 {p.name}
                               </Link>
-                              <p className="text-[11px] text-slate-400 font-mono truncate">{[p.brand, p.code, p.humanId].filter(Boolean).join(' · ')}</p>
+                              <p className="text-[11px] text-slate-400 font-mono truncate">{[p.sku, p.brand, p.code, p.hsnCode && `HSN ${p.hsnCode}`].filter(Boolean).join(' · ') || p.humanId}</p>
                             </div>
                           </div>
                         </td>
@@ -178,8 +354,8 @@ export default function Inventory() {
                           </div>
                         </td>
                         <td className="p-4 text-right whitespace-nowrap">
-                          <p className="text-slate-400">{rupees(p.costPrice)} + {p.markupPercent ?? 0}%</p>
-                          <p className="font-black text-slate-900 text-sm">{rupees(p.retailPrice)}</p>
+                          <p className="text-[11px] text-slate-400">Supply {rupees(p.partnerSupplyPrice || 0)} · {p.incentivePercent ?? 0}% inc</p>
+                          <p className="font-black text-slate-900 text-sm">{rupees(p.customerPriceIncGst ?? p.retailPrice)}</p>
                         </td>
                         <td className="p-4">
                           <StockBadge status={p.status} stock={p.stock} />
@@ -207,6 +383,8 @@ export default function Inventory() {
               </div>
             )}
           </div>
+          </>
+          )}
         </main>
       </div>
     </div>

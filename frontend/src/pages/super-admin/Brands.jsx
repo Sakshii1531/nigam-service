@@ -492,7 +492,7 @@ const Brands = () => {
       <Sidebar />
 
       {/* Main Content */}
-      <div className="flex-1 ml-64 min-h-screen flex flex-col">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         {/* Topbar */}
         <Topbar title="Brand Management" />
 

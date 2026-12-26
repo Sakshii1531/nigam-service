@@ -7,9 +7,9 @@ import {
 } from "lucide-react";
 
 const TIME_SLOTS = [
-  { id: "morning", label: "Morning", time: "08:00 AM – 11:00 AM" },
-  { id: "afternoon", label: "Afternoon", time: "12:00 PM – 03:00 PM" },
-  { id: "evening", label: "Evening", time: "04:00 PM – 07:00 PM" },
+  { id: "morning", label: "Morning", time: "08:00 AM – 11:00 AM", endHour: 11 },
+  { id: "afternoon", label: "Afternoon", time: "12:00 PM – 03:00 PM", endHour: 15 },
+  { id: "evening", label: "Evening", time: "04:00 PM – 07:00 PM", endHour: 19 },
 ];
 
 const RESCHEDULE_REASONS = [
@@ -36,9 +36,12 @@ function getUpcomingDates(count = 7) {
       day: "numeric",
       month: "short",
     });
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
     dates.push({
       dateObj: d,
-      isoDate: d.toISOString().split("T")[0],
+      isoDate: `${yyyy}-${mm}-${dd}`,
       dayName,
       formatted,
     });
@@ -67,7 +70,24 @@ const RescheduleBookingModal = ({
   const serviceName =
     booking.service?.name || booking.service || "Home Service";
 
+  const isTodaySelected =
+    upcomingDates.length > 0 && selectedDate === upcomingDates[0]?.isoDate;
+  const currentHour = new Date().getHours();
+  const isSlotPast = (slot) =>
+    Boolean(isTodaySelected && slot?.endHour != null && currentHour >= slot.endHour);
+
+  const handleSelectDate = (isoDate) => {
+    setSelectedDate(isoDate);
+    if (isoDate === upcomingDates[0]?.isoDate && selectedSlot && currentHour >= selectedSlot.endHour) {
+      const nextAvailable = TIME_SLOTS.find((s) => currentHour < s.endHour) || null;
+      setSelectedSlot(nextAvailable);
+    } else if (!selectedSlot) {
+      setSelectedSlot(TIME_SLOTS[0]);
+    }
+  };
+
   const handleConfirm = () => {
+    if (!selectedSlot || isSlotPast(selectedSlot)) return;
     const finalReason =
       selectedReason === "Other reason" && customReason.trim()
         ? `Other: ${customReason.trim()}`
@@ -131,7 +151,7 @@ const RescheduleBookingModal = ({
                   <button
                     key={item.isoDate}
                     type="button"
-                    onClick={() => setSelectedDate(item.isoDate)}
+                    onClick={() => handleSelectDate(item.isoDate)}
                     className={`p-2.5 rounded-2xl border text-center transition-all cursor-pointer flex flex-col items-center justify-center ${
                       isSelected
                         ? "border-brand-blue bg-blue-50/80 text-brand-blue font-bold shadow-xs"
@@ -156,22 +176,32 @@ const RescheduleBookingModal = ({
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {TIME_SLOTS.map((slot) => {
-                const isSelected = selectedSlot.id === slot.id;
+                const isPast = isSlotPast(slot);
+                const isSelected = !isPast && selectedSlot?.id === slot.id;
                 return (
                   <button
                     key={slot.id}
                     type="button"
-                    onClick={() => setSelectedSlot(slot)}
-                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
-                      isSelected
-                        ? "border-brand-blue bg-blue-50/80 text-brand-blue font-bold shadow-xs"
-                        : "border-slate-200 hover:bg-slate-50 text-slate-700"
+                    disabled={isPast}
+                    onClick={() => {
+                      if (!isPast) setSelectedSlot(slot);
+                    }}
+                    className={`p-3 rounded-2xl border text-left transition-all flex flex-col justify-between ${
+                      isPast
+                        ? "border-slate-200 bg-slate-50 text-slate-400 opacity-60 cursor-not-allowed"
+                        : isSelected
+                          ? "border-brand-blue bg-blue-50/80 text-brand-blue font-bold shadow-xs cursor-pointer"
+                          : "border-slate-200 hover:bg-slate-50 text-slate-700 cursor-pointer"
                     }`}>
-                    <div className="flex items-center justify-between w-full">
+                    <div className="flex items-center justify-between w-full gap-1">
                       <span className="text-xs font-black">{slot.label}</span>
-                      {isSelected && (
+                      {isPast ? (
+                        <span className="px-1.5 py-0.5 rounded-full text-[8px] font-black bg-slate-200 text-slate-600">
+                          PASSED
+                        </span>
+                      ) : isSelected ? (
                         <Check className="w-3.5 h-3.5 text-brand-blue" />
-                      )}
+                      ) : null}
                     </div>
                     <span className="text-[11px] text-slate-500 font-medium mt-1">
                       {slot.time}
@@ -180,6 +210,11 @@ const RescheduleBookingModal = ({
                 );
               })}
             </div>
+            {isTodaySelected && TIME_SLOTS.every(isSlotPast) && (
+              <p className="text-[11px] font-semibold text-amber-700 mt-2">
+                All slots for today have passed. Please choose Tomorrow or a later date.
+              </p>
+            )}
           </div>
 
           {/* Step 3: Reason */}
@@ -234,7 +269,6 @@ const RescheduleBookingModal = ({
             <ShieldCheck className="w-4 h-4 text-brand-blue shrink-0 mt-0.5" />
             <div className="leading-relaxed">
               <p className="font-bold">Zero Rescheduling Fee</p>
-              <p className="font-bold">Zero Fee Reschedule</p>
               <p className="text-[11px] text-blue-800/80 mt-0.5">
                 Rescheduling is completely free. Your assigned service partner
                 will be notified of your new appointment slot immediately.
@@ -254,9 +288,9 @@ const RescheduleBookingModal = ({
           </button>
           <button
             type="button"
-            disabled={isLoading}
+            disabled={isLoading || !selectedSlot || isSlotPast(selectedSlot)}
             onClick={handleConfirm}
-            className="flex-1 py-3 px-4 bg-brand-blue hover:bg-[#083679] disabled:opacity-60 text-white text-xs font-bold rounded-2xl transition-all shadow-md shadow-brand-blue/20 cursor-pointer flex items-center justify-center gap-2">
+            className="flex-1 py-3 px-4 bg-brand-blue hover:bg-[#083679] disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-bold rounded-2xl transition-all shadow-md shadow-brand-blue/20 cursor-pointer flex items-center justify-center gap-2">
             {isLoading ? (
               <span className="inline-block w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
             ) : null}

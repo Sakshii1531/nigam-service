@@ -1,15 +1,131 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
-  ChevronLeft, Search, Filter, Wrench, Check, ShieldAlert
+  ChevronLeft, Search, Filter, Wrench, Check, ShieldAlert, Wallet, ShoppingBag, Truck, History, Plus, Minus, Package
 } from 'lucide-react';
 import ServiceProviderBottomNav from '../../components/ServiceProviderBottomNav';
+import AddDepositModal from '../../components/service-provider/AddDepositModal';
 import { useTech } from '../../context/ServiceProviderContext';
+import { apiRequest } from '../../lib/apiClient';
 import { LoadingSection, SkeletonList } from '../../components/common/Skeleton';
+
+const fmtRs = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+
+const ORDER_STATUS_STYLE = {
+  Pending: 'bg-amber-50 text-amber-700',
+  Approved: 'bg-blue-50 text-[#0D47A1]',
+  Packed: 'bg-indigo-50 text-indigo-700',
+  Dispatched: 'bg-purple-50 text-purple-700',
+  Delivered: 'bg-emerald-50 text-emerald-700',
+  Rejected: 'bg-rose-50 text-rose-700',
+  Cancelled: 'bg-slate-100 text-slate-500',
+};
+
+const LEDGER_LABEL = {
+  DISPATCH_IN: 'Received from NCC',
+  JOB_CONSUMED: 'Used on job',
+  JOB_RETURNED: 'Returned from cancelled job',
+  LOSS_OUT: 'Lost stock',
+  DAMAGE_OUT: 'Damaged stock',
+  ADJUSTMENT: 'Adjustment',
+};
 
 const Inventory = () => {
   const navigate = useNavigate();
   const { inventory, inventoryLoading } = useTech();
+  const [activeTab, setActiveTab] = useState('stock'); // 'stock' | 'order' | 'orders' | 'ledger'
+  const [deposit, setDeposit] = useState(null);
+  const [showDepositModal, setShowDepositModal] = useState(false);
+  const [catalog, setCatalog] = useState([]);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [cart, setCart] = useState({}); // { [partId]: qty }
+  const [orders, setOrders] = useState([]);
+  const [ledger, setLedger] = useState([]);
+  const [ordering, setOrdering] = useState(false);
+  const [orderMsg, setOrderMsg] = useState('');
+  const [orderErr, setOrderErr] = useState('');
+
+  const loadCapacity = useCallback(() => {
+    apiRequest('/service-provider/stock-orders/capacity', { auth: true, silentError: true })
+      .then(setDeposit)
+      .catch(() => setDeposit(null));
+  }, []);
+
+  const loadCatalog = useCallback(() => {
+    const qs = catalogSearch.trim() ? `?search=${encodeURIComponent(catalogSearch.trim())}` : '';
+    apiRequest(`/service-provider/stock-orders/catalog${qs}`, { auth: true, silentError: true })
+      .then((list) => setCatalog(Array.isArray(list) ? list : []))
+      .catch(() => setCatalog([]));
+  }, [catalogSearch]);
+
+  const loadOrders = useCallback(() => {
+    apiRequest('/service-provider/stock-orders', { auth: true, silentError: true })
+      .then((list) => setOrders(Array.isArray(list) ? list : []))
+      .catch(() => setOrders([]));
+  }, []);
+
+  const loadLedger = useCallback(() => {
+    apiRequest('/service-provider/stock-orders/ledger?limit=50', { auth: true, silentError: true })
+      .then((res) => setLedger(Array.isArray(res) ? res : (res?.items || res || [])))
+      .catch(() => setLedger([]));
+  }, []);
+
+  useEffect(() => {
+    loadCapacity();
+  }, [loadCapacity]);
+
+  useEffect(() => {
+    if (activeTab === 'order') {
+      const t = setTimeout(loadCatalog, catalogSearch ? 250 : 0);
+      return () => clearTimeout(t);
+    }
+    if (activeTab === 'orders') loadOrders();
+    if (activeTab === 'ledger') loadLedger();
+    return undefined;
+  }, [activeTab, catalogSearch, loadCatalog, loadOrders, loadLedger]);
+
+  const cartItems = useMemo(() => {
+    return Object.entries(cart)
+      .filter(([, q]) => q > 0)
+      .map(([partId, qty]) => {
+        const part = catalog.find((p) => p.id === partId);
+        return part ? { part, qty, lineTotal: part.partnerSupplyPrice * qty } : null;
+      })
+      .filter(Boolean);
+  }, [cart, catalog]);
+
+  const cartTotal = useMemo(() => cartItems.reduce((s, i) => s + i.lineTotal, 0), [cartItems]);
+  const orderableCap = deposit?.orderableCapacity ?? deposit?.availableOrderingCapacity ?? 0;
+
+  const setQty = (part, nextQty) => {
+    const safe = Math.max(0, Math.min(part.stock, nextQty));
+    setCart((prev) => ({ ...prev, [part.id]: safe }));
+    setOrderErr('');
+    setOrderMsg('');
+  };
+
+  const placeOrder = async () => {
+    if (!cartItems.length) return;
+    setOrdering(true);
+    setOrderErr('');
+    setOrderMsg('');
+    try {
+      const created = await apiRequest('/service-provider/stock-orders', {
+        method: 'POST',
+        auth: true,
+        body: { items: cartItems.map((i) => ({ partId: i.part.id, qty: i.qty })) },
+      });
+      setCart({});
+      setOrderMsg(`Stock order ${created.humanId || ''} placed! Waiting for NCC Inventory approval.`);
+      loadCapacity();
+      loadOrders();
+      setActiveTab('orders');
+    } catch (err) {
+      setOrderErr(err.message || 'Could not place stock order.');
+    } finally {
+      setOrdering(false);
+    }
+  };
 
   const [searchQuery, setSearchQuery] = useState('');
   const [stockFilter, setStockFilter] = useState('All'); // 'All', 'In Stock', 'Low Stock', 'Out of Stock'
@@ -76,7 +192,238 @@ const Inventory = () => {
 
       {/* Main Content */}
       <div className="flex-1 p-3.5 lg:px-6 xl:px-8 flex flex-col gap-5 max-w-screen-xl mx-auto w-full">
-        
+
+        {/* My Security Deposit & Stock Limit */}
+        {deposit && (
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-8 h-8 rounded-xl bg-blue-50 text-[#0D47A1] flex items-center justify-center shrink-0">
+                  <Wallet className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2 className="text-xs font-extrabold text-[#052355]">My Security Deposit &amp; Stock Limit</h2>
+                  <p className="text-[10px] text-slate-500">Refundable deposit — never deducted on normal job use</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                  deposit.status === 'Verified'
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : deposit.status === 'Frozen'
+                      ? 'bg-rose-50 text-rose-700'
+                      : 'bg-amber-50 text-amber-700'
+                }`}>
+                  {deposit.status}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowDepositModal(true)}
+                  className="rounded-xl bg-[#0D47A1] hover:bg-[#0A3F91] text-white px-2.5 py-1 text-[10px] font-extrabold cursor-pointer shadow-xs"
+                >
+                  {deposit.status === 'Verified' ? 'Top Up' : 'Add Deposit'}
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+              <div className="rounded-xl bg-slate-50 border border-slate-100 p-2.5">
+                <p className="text-[10px] font-bold text-slate-400 uppercase">Deposit</p>
+                <p className="text-sm font-black text-slate-900">{fmtRs(deposit.depositAmount)}</p>
+              </div>
+              <div className="rounded-xl bg-slate-50 border border-slate-100 p-2.5">
+                <p className="text-[10px] font-bold text-slate-400 uppercase">Stock Limit</p>
+                <p className="text-sm font-black text-[#0D47A1]">{fmtRs(deposit.approvedStockLimit)}</p>
+              </div>
+              <div className="rounded-xl bg-slate-50 border border-slate-100 p-2.5">
+                <p className="text-[10px] font-bold text-slate-400 uppercase">Stock Held</p>
+                <p className="text-sm font-black text-slate-800">{fmtRs(deposit.currentStockValueHeld)}</p>
+              </div>
+              <div className="rounded-xl bg-emerald-50 border border-emerald-100 p-2.5">
+                <p className="text-[10px] font-bold text-emerald-700 uppercase">Can Order</p>
+                <p className="text-sm font-black text-emerald-800">{fmtRs(orderableCap)}</p>
+                {deposit.openOrdersValue > 0 && (
+                  <p className="text-[9px] text-emerald-700/80">{fmtRs(deposit.openOrdersValue)} in open orders</p>
+                )}
+              </div>
+            </div>
+            {deposit.approvedStockLimit > 0 && (
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className="h-full rounded-full bg-[#0D47A1] transition-all"
+                  style={{ width: `${Math.min(100, Math.round((deposit.currentStockValueHeld / deposit.approvedStockLimit) * 100))}%` }}
+                />
+              </div>
+            )}
+            {Array.isArray(deposit.myRequests) && deposit.myRequests.length > 0 && (
+              <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Recent Deposit Requests</p>
+                {deposit.myRequests.slice(0, 3).map((req) => (
+                  <div key={req.id} className="flex items-start justify-between gap-2 rounded-xl bg-slate-50 px-2.5 py-1.5 text-[11px]">
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-800">
+                        {fmtRs(req.amount)} · {req.paymentMethod}
+                        {req.paymentReference ? <span className="font-mono text-[10px] text-slate-500"> ({req.paymentReference})</span> : null}
+                      </p>
+                      {req.status === 'Rejected' && req.rejectionReason && (
+                        <p className="text-[10px] font-semibold text-rose-600">Rejected: {req.rejectionReason}</p>
+                      )}
+                    </div>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[9.5px] font-bold ${
+                      req.status === 'Approved'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : req.status === 'Rejected'
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-amber-100 text-amber-700'
+                    }`}>
+                      {req.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Section Tabs */}
+        <div className="grid grid-cols-4 gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 shadow-xs">
+          {[
+            { id: 'stock', label: 'My Stock', Icon: Package },
+            { id: 'order', label: 'Order', Icon: ShoppingBag },
+            { id: 'orders', label: 'Orders', Icon: Truck },
+            { id: 'ledger', label: 'Ledger', Icon: History },
+          ].map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveTab(id)}
+              className={`flex items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-bold transition-colors cursor-pointer ${
+                activeTab === id ? 'bg-[#0D47A1] text-white' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+
+        {orderMsg && (
+          <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">{orderMsg}</p>
+        )}
+        {orderErr && (
+          <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">{orderErr}</p>
+        )}
+
+        {activeTab === 'order' ? (
+          <div className="space-y-4">
+            <div className="relative">
+              <input
+                value={catalogSearch}
+                onChange={(e) => setCatalogSearch(e.target.value)}
+                placeholder="Search NCC parts by name, SKU or brand…"
+                className="w-full bg-white border border-slate-200 rounded-2xl pl-11 pr-4 py-3 text-xs focus:outline-none focus:border-[#0D47A1] shadow-sm"
+              />
+              <Search className="absolute left-4 top-3.5 h-4 w-4 text-slate-500" />
+            </div>
+
+            {!deposit?.canOrder && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs font-semibold text-amber-800">
+                Your security deposit must be verified by NCC before placing spare-part orders.
+              </div>
+            )}
+
+            <div className="flex flex-col gap-3">
+              {catalog.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+                  No orderable spare parts found (parts need active central stock and a Partner Supply Price).
+                </div>
+              ) : catalog.map((p) => {
+                const qty = cart[p.id] || 0;
+                return (
+                  <div key={p.id} className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between gap-3 shadow-xs">
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[#052355] truncate">{p.name}</p>
+                      <p className="text-[10px] font-mono text-slate-500 mt-0.5">{[p.sku, p.brand, `Stock: ${p.stock}`].filter(Boolean).join(' · ')}</p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                        <span className="font-black text-[#0D47A1]">Supply: {fmtRs(p.partnerSupplyPrice)}</span>
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">{p.incentivePercent}% Incentive</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button type="button" onClick={() => setQty(p, qty - 1)} disabled={qty <= 0} className="w-7 h-7 rounded-lg border border-slate-200 flex items-center justify-center disabled:opacity-30 cursor-pointer"><Minus className="h-3.5 w-3.5" /></button>
+                      <span className="w-5 text-center text-xs font-black">{qty}</span>
+                      <button type="button" onClick={() => setQty(p, qty + 1)} disabled={qty >= p.stock} className="w-7 h-7 rounded-lg bg-[#0D47A1] text-white flex items-center justify-center disabled:opacity-30 cursor-pointer"><Plus className="h-3.5 w-3.5" /></button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {cartItems.length > 0 && (
+              <div className="sticky bottom-20 bg-[#052355] text-white rounded-2xl p-4 shadow-xl flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[10px] text-blue-200 uppercase font-bold">Order Value (Supply Price)</p>
+                  <p className="text-base font-black">{fmtRs(cartTotal)} <span className="text-[10px] font-normal text-blue-200">/ {fmtRs(orderableCap)} cap</span></p>
+                </div>
+                <button
+                  type="button"
+                  disabled={ordering || !deposit?.canOrder || cartTotal > orderableCap}
+                  onClick={placeOrder}
+                  className="rounded-xl bg-[#FFD400] px-4 py-2.5 text-xs font-black text-[#052355] disabled:opacity-40 cursor-pointer"
+                >
+                  {ordering ? 'Placing…' : 'Place Order'}
+                </button>
+              </div>
+            )}
+          </div>
+        ) : activeTab === 'orders' ? (
+          <div className="flex flex-col gap-3">
+            {orders.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-xs text-slate-500">
+                No spare-part stock orders yet.
+              </div>
+            ) : orders.map((o) => (
+              <div key={o.id} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2 shadow-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-extrabold text-[#052355]">{o.humanId}</span>
+                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${ORDER_STATUS_STYLE[o.status] || ORDER_STATUS_STYLE.Cancelled}`}>{o.status}</span>
+                </div>
+                <p className="text-xs text-slate-600">{o.items?.map((i) => `${i.name} × ${i.qty}`).join(', ')}</p>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-black text-slate-900">Supply Value: {fmtRs(o.totalSupplyValue)}</span>
+                  <span className="text-slate-400">{new Date(o.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                </div>
+                {(o.courier || o.trackingNumber) && (
+                  <p className="text-[11px] font-semibold text-purple-700 bg-purple-50 rounded-lg px-2.5 py-1.5">
+                    Dispatch: {[o.courier, o.trackingNumber].filter(Boolean).join(' · ')}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : activeTab === 'ledger' ? (
+          <div className="flex flex-col gap-2.5">
+            {ledger.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-xs text-slate-500">
+                No stock movements recorded yet.
+              </div>
+            ) : ledger.map((l) => (
+              <div key={l.id} className="bg-white rounded-2xl border border-slate-200 p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-[#052355] truncate">{l.partName}</p>
+                  <p className="text-[10px] text-slate-500">{LEDGER_LABEL[l.type] || l.type}{l.referenceId ? ` · ${l.referenceId}` : ''}</p>
+                  <p className="text-[9px] text-slate-400">{new Date(l.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className={`text-xs font-black ${l.qtyChange >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                    {l.qtyChange > 0 ? `+${l.qtyChange}` : l.qtyChange} qty
+                  </p>
+                  <p className="text-[10px] text-slate-500">Bal: {l.qtyAfter}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+        <>
         {/* Search Bar & Filter Button Wrapper */}
         <div className="flex gap-3 items-center relative">
           {/* Search Input */}
@@ -163,11 +510,25 @@ const Inventory = () => {
             </div>
           )}
         </div>
+        </>
+        )}
 
       </div>
 
       {/* Bottom Navigation */}
       <ServiceProviderBottomNav activeTab="inventory" />
+
+      <AddDepositModal
+        open={showDepositModal}
+        onClose={() => setShowDepositModal(false)}
+        paymentInfo={deposit?.paymentInfo}
+        partner={deposit?.partner}
+        onSuccess={(msg) => {
+          setOrderErr('');
+          setOrderMsg(msg);
+          loadCapacity();
+        }}
+      />
 
     </div>
   );

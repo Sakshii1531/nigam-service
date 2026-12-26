@@ -63,7 +63,13 @@ const AllServices = () => {
 
   useEffect(() => {
     apiRequest('/catalog/categories')
-      .then((res) => setCategories(Array.isArray(res) ? res : []))
+      .then((res) =>
+        setCategories(
+          (Array.isArray(res) ? res : []).filter(
+            (c) => (c.services?.length || 0) > 0 || (c.productTypes?.length || 0) > 0,
+          ),
+        ),
+      )
       .catch((err) => setError(err.message || 'Could not load service catalog.'))
       .finally(() => setLoading(false));
   }, []);
@@ -98,7 +104,7 @@ const AllServices = () => {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col pb-20 lg:pb-12 font-sans">
       {/* Top Header Banner — compact and responsive */}
-      <div className="bg-linear-to-br from-[#0B3C86] via-brand-blue to-indigo-900 text-white px-3.5 py-3.5 sm:px-6 sm:py-5 lg:py-6 rounded-b-2xl sm:rounded-b-3xl shadow-sm sticky top-0 z-20">
+      <div className="bg-linear-to-br from-[#0B3C86] via-brand-blue to-indigo-900 text-white px-3.5 py-3.5 sm:px-6 sm:py-5 lg:py-6 rounded-b-2xl sm:rounded-b-3xl shadow-sm relative z-20">
         <div className="max-w-screen-2xl mx-auto flex flex-col gap-2.5 sm:gap-3.5">
           {/* Header row with back button and titles */}
           <div className="flex items-center justify-between gap-2">
@@ -112,7 +118,7 @@ const AllServices = () => {
               </button>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h1 className="text-base sm:text-xl lg:text-2xl font-black tracking-tight truncate">
+                  <h1 className="text-base sm:text-xl lg:text-2xl font-black tracking-tight text-white truncate">
                     Service Catalog
                   </h1>
                   <span className="bg-white/20 text-white text-[10px] sm:text-xs font-bold px-2 py-0.5 rounded-full shrink-0">

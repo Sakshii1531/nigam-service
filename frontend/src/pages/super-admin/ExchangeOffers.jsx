@@ -272,7 +272,7 @@ const ExchangeOffers = () => {
   return (
     <div className="flex h-screen bg-[#F8FAFC]">
       <Sidebar />
-      <div className="flex-1 ml-64 min-h-screen flex flex-col overflow-hidden">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0 overflow-hidden">
         <Topbar title="Exchange Offers Control Panel" />
 
         {/* MAIN BODY SCROLLABLE */}

@@ -134,7 +134,7 @@ export default function BrandAdministrators() {
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex relative">
       <Sidebar />
-      <div className="flex-1 ml-64 min-h-screen flex flex-col">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         <Topbar title="Brand Administrators" subtitle="Create and manage Brand Panel login accounts" />
         <main className="p-6 space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

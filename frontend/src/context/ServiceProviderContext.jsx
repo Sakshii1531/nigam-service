@@ -814,6 +814,7 @@ export const ServiceProviderProvider = ({ children }) => {
   }, []);
   const [activeStep, setActiveStep] = useState("idle");
   const [selectedParts, setSelectedParts] = useState([]);
+  const [customerSuppliedPart, setCustomerSuppliedPart] = useState(false);
   // Notes typed during inspection, submitted with the diagnosis when the
   // service provider completes that step.
   const [completionUploadBusy, setCompletionUploadBusy] = useState(false);
@@ -1132,14 +1133,21 @@ export const ServiceProviderProvider = ({ children }) => {
               // Only ticked parts are billed (job.service.js filters on `checked`),
               // and the schema wants a plain line item — the inventory rows carry
               // extra display fields.
-              parts: selectedParts.map((p) => ({
-                name: p.name,
-                price: Number(p.price) || 0,
-                checked: true,
-                ...(p.sku ? { sku: p.sku } : {}),
-                source: "manual",
-              })),
-              additionalServices: [],
+              parts: customerSuppliedPart
+                ? []
+                : selectedParts.map((p) => ({
+                    name: p.name,
+                    price: Number(p.price) || 0,
+                    checked: true,
+                    ...(p.sku ? { sku: p.sku } : {}),
+                    ...(p.part ? { part: p.part } : {}),
+                    ...(p.supplyPrice != null ? { supplyPrice: Number(p.supplyPrice) } : {}),
+                    source: "manual",
+                  })),
+              customerSuppliedPart,
+              ...(customerSuppliedPart
+                ? { customerSuppliedPartNote: "Customer-supplied part — no NCC part warranty" }
+                : {}),
             }
           : move.path === "repair-complete" ? completionReport : undefined;
 
@@ -1207,6 +1215,7 @@ export const ServiceProviderProvider = ({ children }) => {
       activeStep,
       activeJobId,
       selectedParts,
+      customerSuppliedPart,
       diagnosisNotes,
       completionReport,
       completionUploadBusy,
@@ -1219,6 +1228,7 @@ export const ServiceProviderProvider = ({ children }) => {
     setActiveJobId(null);
     setActiveStep("idle");
     setSelectedParts([]);
+    setCustomerSuppliedPart(false);
     setCompletionReport({ notes: "", workDone: "", photos: [] });
     setProofs({
       photos: 2,
@@ -1677,6 +1687,8 @@ export const ServiceProviderProvider = ({ children }) => {
         activeJob,
         selectedParts,
         setSelectedParts,
+        customerSuppliedPart,
+        setCustomerSuppliedPart,
         diagnosisNotes,
         setDiagnosisNotes,
         completionReport,

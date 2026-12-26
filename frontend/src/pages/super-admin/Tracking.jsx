@@ -276,7 +276,7 @@ const Tracking = () => {
     <div className="min-h-screen bg-[#F8FAFC] flex relative text-slate-800">
       <Sidebar />
 
-      <div className="flex-1 ml-64 min-h-screen flex flex-col">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         <Topbar title="Live Tracking" />
 
         <div className="p-6 space-y-4 flex-1 flex flex-col">

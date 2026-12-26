@@ -73,7 +73,7 @@ function AssignPanel({ request, onAssigned, onToast }) {
     setError('');
     try {
       const res = await apiRequest(`/service-requests/${request.id}/assign`, { method: 'PATCH', auth: true, body: partner ? { serviceProvider: partner.id } : {} });
-      onToast(`${request.ref} offered to ${res?.serviceProvider?.name || partner?.name || 'the best partner'}. They have 60 seconds to accept in the partner app.`);
+      onToast(`${request.ref} offered to ${res?.serviceProvider?.name || partner?.name || 'the best partner'}. They have 40 seconds to accept in the partner app.`);
       onAssigned();
     } catch (err) {
       setError(err.message || 'Could not assign.');
@@ -258,8 +258,8 @@ const Assignment = () => {
     if (match) setOpenId(match.id);
   }, [location.search, requests]);
 
-  const waiting = useMemo(() => (requests || []).filter((r) => !r.accepted && ['New', 'Assigned', 'Pending'].includes(r.status)), [requests]);
-  const assigned = useMemo(() => (requests || []).filter((r) => !waiting.includes(r)), [requests, waiting]);
+  const waiting = useMemo(() => (requests || []).filter((r) => !(r.partnerName && r.accepted)), [requests]);
+  const assigned = useMemo(() => (requests || []).filter((r) => Boolean(r.partnerName && r.accepted)), [requests]);
   const list = (tab === 'waiting' ? waiting : assigned).filter((r) =>
     [r.ref, r.customer, r.category, r.city, r.partnerName || ''].some((v) => v.toLowerCase().includes(query.trim().toLowerCase())),
   );
@@ -280,13 +280,13 @@ const Assignment = () => {
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex relative">
       <Sidebar />
-      <div className="flex-1 ml-64 min-h-screen flex flex-col">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         <Topbar title="Job Assignment" />
         <div className="p-6 space-y-5 max-w-5xl w-full">
           <div className="bg-white rounded-2xl border border-slate-200 p-5">
             <h2 className="text-base font-black text-slate-900">Assign partners to bookings</h2>
             <p className="text-sm text-slate-600 mt-1">
-              New bookings are offered to the nearest suitable partner automatically. Bookings below are still waiting. Click <b>Assign</b>, then either let the system pick the best partner or choose one yourself. A partner must accept within 60 seconds in the partner app; a booking nobody takes is cancelled after 30 minutes.
+              New bookings are offered to the nearest suitable partner automatically. Bookings below are still waiting. Click <b>Assign</b>, then either let the system pick the best partner or choose one yourself. A partner must accept within 40 seconds in the partner app; a booking nobody takes is cancelled after 30 minutes.
             </p>
           </div>
 
@@ -332,8 +332,8 @@ const Assignment = () => {
               ))}
             </ul>
           ) : (
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-              <table className="w-full text-sm">
+            <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+              <table className="w-full text-sm min-w-[640px]">
                 <thead className="bg-slate-50 text-xs text-slate-500 text-left">
                   <tr><th className="p-3">Booking</th><th className="p-3">Service</th><th className="p-3">Customer</th><th className="p-3">City</th><th className="p-3">Partner</th><th className="p-3">Status</th></tr>
                 </thead>

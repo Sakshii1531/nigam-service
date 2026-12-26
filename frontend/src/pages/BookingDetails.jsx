@@ -642,7 +642,8 @@ const BookingDetails = () => {
                     {/* Real rating, eligible jobs and the partner's career rank. */}
                     <span>
                       {booking.serviceProvider.rating > 0 ? Number(booking.serviceProvider.rating).toFixed(1) : "New"} •{" "}
-                      {booking.serviceProvider.completedJobsCount || 0} jobs completed
+                      {booking.serviceProvider.completedJobsCount || 0}{" "}
+                      {(booking.serviceProvider.completedJobsCount || 0) === 1 ? "job" : "jobs"} completed
                     </span>
                     {booking.serviceProvider.rank && (
                       <span

@@ -302,7 +302,7 @@ const ASM = () => {
     <div className="min-h-screen bg-[#F8FAFC] flex text-slate-800 relative">
       <Sidebar />
       
-      <div className="flex-1 ml-64 min-h-screen flex flex-col">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         <Topbar title="ASM Management" subtitle="Manage Area Service Managers (ASMs) across regions" />
         
         <div className="p-6 space-y-6 flex-1 bg-[#F8FAFC]">

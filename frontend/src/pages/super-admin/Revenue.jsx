@@ -40,7 +40,7 @@ const Revenue = () => {
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex text-slate-800">
       <Sidebar />
-      <div className="flex-1 ml-64 min-h-screen flex flex-col">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         <Topbar title="Revenue Dashboard" subtitle="Overview of gross, partner split, and platform net revenues" />
         <div className="p-6 space-y-6 flex-1">
           <div role="tablist" aria-label="Revenue views" className="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit">
@@ -107,7 +107,7 @@ const Revenue = () => {
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-[#E2E8F0] overflow-hidden shadow-sm">
+          <div className="bg-white rounded-2xl border border-[#E2E8F0] overflow-x-auto shadow-sm">
             <div className="p-5 border-b border-slate-100 flex justify-between items-center bg-white">
               <h3 className="font-extrabold text-sm text-[#1E293B]">Revenue Split by Channels</h3>
             </div>

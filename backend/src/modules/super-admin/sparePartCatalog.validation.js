@@ -1,19 +1,25 @@
 import { z } from 'zod';
 import { mediaUrl } from '../shared/mediaUrl.js';
-import { PART_UNITS } from './sparePartCatalog.model.js';
+import { PART_UNITS, INCENTIVE_SLABS } from './sparePartCatalog.model.js';
 
 const text = (max) => z.string().trim().max(max);
 
 export const createSparePartSchema = z.object({
   name: text(160).min(1),
   brand: text(80).optional(),
+  sku: text(60).optional(),
   code: text(80).optional(),
   costPrice: z.coerce.number().min(0),
   markupPercent: z.coerce.number().min(0).max(1000).optional(),
+  partnerSupplyPrice: z.coerce.number().min(0).optional(),
+  customerPrice: z.coerce.number().min(0).nullable().optional(),
   gstPercent: z.coerce.number().min(0).max(28).optional(),
+  gstInclusive: z.boolean().optional(),
+  incentivePercent: z.coerce.number().refine((n) => [0, ...INCENTIVE_SLABS].includes(n), 'Choose 10, 15, 20, 25, or 30%').optional(),
   hsnCode: text(20).optional(),
   stock: z.coerce.number().int().min(0).optional(),
   category: text(60).optional(),
+  subcategory: text(80).optional(),
   compatibleCategories: z.array(text(60).min(1)).max(30).optional(),
   compatibleBrands: z.array(text(60).min(1)).max(50).optional(),
   compatibleModels: z.array(text(80).min(1)).max(100).optional(),
@@ -46,9 +52,19 @@ export const listQuerySchema = z.object({
   sort: z.string().optional(),
   search: z.string().optional(),
   category: z.string().optional(),
+  subcategory: z.string().optional(),
+  incentivePercent: z.coerce.number().optional(),
   brand: z.string().optional(),
   stock: z.enum(['in', 'low', 'out']).optional(),
   status: z.enum(['active', 'inactive']).optional(),
 });
+
+export const subcategorySchema = z.object({
+  category: text(60).min(1, 'Select a main category'),
+  name: text(80).min(1, 'Enter subcategory name'),
+  isActive: z.boolean().optional(),
+  sortOrder: z.coerce.number().int().optional(),
+});
+export const updateSubcategorySchema = subcategorySchema.partial();
 
 export const idParamSchema = z.object({ id: z.string().min(1) });

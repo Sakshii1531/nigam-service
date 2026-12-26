@@ -80,7 +80,7 @@ const TABS = [
   },
 ];
 
-function Tile({ title, sub, img, onClick, index }) {
+function Tile({ title, sub, img, fallbackImg, onClick, index }) {
   return (
     <motion.button
       type="button"
@@ -93,7 +93,16 @@ function Tile({ title, sub, img, onClick, index }) {
       <span className="text-[11px] sm:text-xs font-bold text-slate-800 leading-tight line-clamp-2 min-h-[28px] flex items-center">{title}</span>
       {sub && <span className="text-[9.5px] font-bold text-emerald-700 mt-0.5">{sub}</span>}
       <span className="mt-auto w-full h-14 sm:h-16 flex items-end justify-center bg-linear-to-t from-slate-100 to-transparent rounded-t-xl pt-1">
-        <img src={img} alt="" className="h-full max-w-[80%] object-contain mix-blend-multiply group-hover:scale-110 transition-transform duration-300" />
+        <img
+          src={img}
+          alt=""
+          onError={(e) => {
+            if (fallbackImg && e.currentTarget.src !== fallbackImg) {
+              e.currentTarget.src = fallbackImg;
+            }
+          }}
+          className="h-full max-w-[80%] object-contain mix-blend-multiply group-hover:scale-110 transition-transform duration-300"
+        />
       </span>
     </motion.button>
   );
@@ -289,7 +298,7 @@ export default function BuyHome({ user, currentLocation, openLocationModal, stor
               <div className="mt-4 grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-8 gap-2 sm:gap-3">
                 {shown === null &&
                   Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-[118px] bg-white/30" rounded="rounded-2xl" />)}
-                {shown?.map((t, i) => <Tile key={t.key} index={i} title={t.title} sub={t.sub} img={t.img} onClick={t.onClick} />)}
+                {shown?.map((t, i) => <Tile key={t.key} index={i} title={t.title} sub={t.sub} img={t.img} fallbackImg={applianceIcon(t.title)} onClick={t.onClick} />)}
                 {more && (
                   <Tile
                     index={7}

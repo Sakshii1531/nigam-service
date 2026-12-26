@@ -1,4 +1,5 @@
 import { SparePartCatalog } from './sparePartCatalog.model.js';
+import { SparePartSubcategory } from './sparePartSubcategory.model.js';
 import { SparePartStockMovement } from './sparePartStockMovement.model.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { parsePagination, paginationMeta } from '../../utils/pagination.js';
@@ -9,9 +10,11 @@ import { parsePagination, paginationMeta } from '../../utils/pagination.js';
 
 const escapeRegex = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export async function listSpareParts({ page, limit, sort, search, category, brand, stock, status } = {}) {
+export async function listSpareParts({ page, limit, sort, search, category, subcategory, incentivePercent, brand, stock, status } = {}) {
   const query = {};
   if (category) query.$or = [{ category }, { compatibleCategories: category }];
+  if (subcategory) query.subcategory = subcategory;
+  if (incentivePercent !== undefined && incentivePercent !== '') query.incentivePercent = Number(incentivePercent);
   if (brand) query.brand = new RegExp(`^${escapeRegex(brand)}$`, 'i');
   if (status) query.isActive = status === 'active';
   if (stock === 'out') query.stock = { $lte: 0 };
@@ -19,7 +22,7 @@ export async function listSpareParts({ page, limit, sort, search, category, bran
   if (stock === 'low') query.$expr = { $and: [{ $gt: ['$stock', 0] }, { $lte: ['$stock', { $ifNull: ['$reorderThreshold', 5] }] }] };
   if (search) {
     const rx = new RegExp(escapeRegex(search.trim()), 'i');
-    const text = [{ name: rx }, { code: rx }, { brand: rx }, { humanId: rx }, { compatibleModels: rx }];
+    const text = [{ name: rx }, { sku: rx }, { code: rx }, { hsnCode: rx }, { brand: rx }, { subcategory: rx }, { humanId: rx }, { compatibleModels: rx }];
     if (query.$or) {
       query.$and = [{ $or: query.$or }, { $or: text }];
       delete query.$or;
@@ -98,29 +101,96 @@ export async function getSparePart(id, query = {}) {
   };
 }
 
+function normalizeSkuPayload(data) {
+  const out = { ...data };
+  if (out.sku !== undefined) {
+    const cleaned = String(out.sku || '').trim().toUpperCase();
+    // Avoid storing "" because unique sparse index treats empty strings as duplicates.
+    out.sku = cleaned || undefined;
+  }
+  return out;
+}
+
 export async function createSparePart(data, userId) {
-  const part = await SparePartCatalog.create(data);
+  const payload = normalizeSkuPayload(data);
+  let part;
+  try {
+    part = await SparePartCatalog.create(payload);
+  } catch (err) {
+    if (err?.code === 11000 && err?.keyPattern?.sku) {
+      throw new ApiError(409, `A spare part with SKU "${payload.sku}" already exists.`);
+    }
+    throw err;
+  }
   if (part.stock > 0) await recordMovement(part, { type: 'OPENING', quantity: part.stock, reason: 'Opening stock', userId });
   return part;
 }
 
 const EDITABLE_FIELDS = [
-  'name', 'brand', 'code', 'category', 'compatibleCategories', 'compatibleBrands', 'compatibleModels',
+  'name', 'brand', 'sku', 'code', 'category', 'subcategory', 'compatibleCategories', 'compatibleBrands', 'compatibleModels',
   'description', 'images', 'specifications', 'unit', 'warrantyMonths', 'costPrice', 'markupPercent',
-  'gstPercent', 'hsnCode', 'stock', 'reorderThreshold', 'supplier', 'leadTimeDays', 'storageLocation', 'isActive',
+  'partnerSupplyPrice', 'customerPrice', 'gstPercent', 'gstInclusive', 'incentivePercent',
+  'hsnCode', 'stock', 'reorderThreshold', 'supplier', 'leadTimeDays', 'storageLocation', 'isActive',
 ];
 
 export async function updateSparePart(id, updates, userId) {
   const part = await findOr404(id);
   const before = part.stock;
+  const payload = normalizeSkuPayload(updates);
   for (const field of EDITABLE_FIELDS) {
-    if (updates[field] !== undefined) part[field] = updates[field];
+    if (payload[field] !== undefined) part[field] = payload[field];
   }
-  await part.save();
+  if (updates.sku === '') part.sku = undefined;
+  try {
+    await part.save();
+  } catch (err) {
+    if (err?.code === 11000 && err?.keyPattern?.sku) {
+      throw new ApiError(409, `A spare part with SKU "${payload.sku}" already exists.`);
+    }
+    throw err;
+  }
   if (part.stock !== before) {
     await recordMovement(part, { type: 'ADJUSTMENT', quantity: part.stock - before, reason: updates.stockReason || 'Edited in the part form', userId });
   }
   return part;
+}
+
+// ── Subcategories (Main Category → Subcategory → Part) ──────────────────────
+
+export async function listSubcategories({ category, activeOnly } = {}) {
+  const query = {};
+  if (category) query.category = category;
+  if (activeOnly === 'true' || activeOnly === true) query.isActive = true;
+  return SparePartSubcategory.find(query).sort({ category: 1, sortOrder: 1, name: 1 }).lean();
+}
+
+export async function createSubcategory(data) {
+  try {
+    return await SparePartSubcategory.create(data);
+  } catch (err) {
+    if (err?.code === 11000) throw new ApiError(409, `Subcategory "${data.name}" already exists under ${data.category}.`);
+    throw err;
+  }
+}
+
+export async function updateSubcategory(subId, updates) {
+  const doc = await SparePartSubcategory.findById(subId);
+  if (!doc) throw new ApiError(404, 'Subcategory not found');
+  Object.assign(doc, updates);
+  try {
+    await doc.save();
+  } catch (err) {
+    if (err?.code === 11000) throw new ApiError(409, `Subcategory "${doc.name}" already exists under ${doc.category}.`);
+    throw err;
+  }
+  return doc;
+}
+
+export async function deleteSubcategory(subId) {
+  const doc = await SparePartSubcategory.findById(subId);
+  if (!doc) throw new ApiError(404, 'Subcategory not found');
+  await doc.deleteOne();
+  return { deleted: true, id: String(doc._id) };
 }
 
 /** Restock (+), issue (−) or adjust (±) with a reason — the stock history's main source. */

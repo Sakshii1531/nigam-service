@@ -33,7 +33,7 @@ export default function Plans() {
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex text-slate-800">
       <Sidebar />
-      <div className="flex-1 ml-64 min-h-screen flex flex-col">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         <Topbar title="NCC Shield Plans" subtitle="Extended warranty packs customers can buy: prices, claims and benefits" />
         <div className="p-6 space-y-6 flex-1">
           <div role="tablist" aria-label="Plan types" className="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit">

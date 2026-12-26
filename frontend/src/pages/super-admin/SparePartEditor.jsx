@@ -15,12 +15,15 @@ import { cleanRows, rupees } from '../../components/super-admin/store/storeForma
 // adjust) so every change lands in its stock history.
 
 const UNITS = ['piece', 'set', 'pair', 'metre', 'litre', 'kg', 'roll'];
+const INCENTIVE_SLABS = [10, 15, 20, 25, 30];
 
 const BLANK = {
   name: '',
   brand: '',
+  sku: '',
   code: '',
   category: '',
+  subcategory: '',
   compatibleCategories: [],
   compatibleBrands: [],
   compatibleModels: [],
@@ -30,8 +33,12 @@ const BLANK = {
   unit: 'piece',
   warrantyMonths: 0,
   costPrice: '',
-  markupPercent: 25,
+  markupPercent: 0,
+  partnerSupplyPrice: '',
+  customerPrice: '',
   gstPercent: 18,
+  gstInclusive: false,
+  incentivePercent: 10,
   hsnCode: '',
   stock: '',
   reorderThreshold: 5,
@@ -55,12 +62,16 @@ export default function SparePartEditor() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [appliances, setAppliances] = useState([]);
+  const [subcategories, setSubcategories] = useState([]);
   const [brands, setBrands] = useState([]);
 
   useEffect(() => {
     let alive = true;
     apiRequest('/catalog/categories', { silentError: true })
       .then((list) => alive && setAppliances((list || []).map((c) => ({ key: c.key, name: c.name }))))
+      .catch(() => {});
+    apiRequest('/super-admin/spare-parts/subcategories', { auth: true, silentError: true })
+      .then((list) => alive && setSubcategories(Array.isArray(list) ? list : []))
       .catch(() => {});
     apiRequest('/catalog/brands', { silentError: true })
       .then((list) => alive && setBrands((list || []).map((b) => b.name)))
@@ -77,11 +88,23 @@ export default function SparePartEditor() {
   }, [id]);
 
   const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e?.target ? e.target.value : e }));
+  const filteredSubcategories = useMemo(
+    () => subcategories.filter((s) => s.isActive !== false && (!form.category || s.category === form.category)),
+    [subcategories, form.category],
+  );
   const pricing = useMemo(() => {
     const cost = Number(form.costPrice) || 0;
-    const retail = cost + (cost * (Number(form.markupPercent) || 0)) / 100;
-    return { retail, margin: retail - cost, withGst: retail * (1 + (Number(form.gstPercent) || 0) / 100) };
-  }, [form.costPrice, form.markupPercent, form.gstPercent]);
+    const rate = Math.max(0, Number(form.gstPercent) || 0);
+    const hasExplicitCustomerPrice = form.customerPrice !== '' && Number(form.customerPrice) > 0;
+    const rawCustomer = hasExplicitCustomerPrice
+      ? Number(form.customerPrice)
+      : cost + (cost * (Number(form.markupPercent) || 0)) / 100;
+    const exGst = form.gstInclusive ? rawCustomer / (1 + rate / 100) : rawCustomer;
+    const withGst = form.gstInclusive ? rawCustomer : rawCustomer * (1 + rate / 100);
+    const gstAmt = withGst - exGst;
+    const incentiveAmt = (exGst * (Number(form.incentivePercent) || 0)) / 100;
+    return { exGst, withGst, gstAmt, incentiveAmt, margin: exGst - cost };
+  }, [form.costPrice, form.markupPercent, form.customerPrice, form.gstPercent, form.gstInclusive, form.incentivePercent]);
 
   const toggleCompatible = (key) =>
     setForm((f) => ({
@@ -95,8 +118,10 @@ export default function SparePartEditor() {
     const body = {
       name: form.name.trim(),
       brand: form.brand.trim(),
+      sku: form.sku.trim().toUpperCase(),
       code: form.code.trim(),
       category: form.category,
+      subcategory: form.subcategory.trim(),
       compatibleCategories: form.compatibleCategories.filter((k) => k !== form.category),
       compatibleBrands: form.compatibleBrands,
       compatibleModels: form.compatibleModels,
@@ -107,7 +132,11 @@ export default function SparePartEditor() {
       warrantyMonths: Number(form.warrantyMonths) || 0,
       costPrice: Number(form.costPrice) || 0,
       markupPercent: Number(form.markupPercent) || 0,
-      gstPercent: Number(form.gstPercent) || 0,
+      partnerSupplyPrice: Number(form.partnerSupplyPrice) || 0,
+      customerPrice: form.customerPrice === '' ? null : Number(form.customerPrice),
+      gstPercent: Number(form.gstPercent ?? 18),
+      gstInclusive: Boolean(form.gstInclusive),
+      incentivePercent: Number(form.incentivePercent) || 0,
       hsnCode: form.hsnCode.trim(),
       reorderThreshold: Number(form.reorderThreshold) || 0,
       supplier: form.supplier.trim(),
@@ -157,16 +186,27 @@ export default function SparePartEditor() {
                     ))}
                   </datalist>
                 </Field>
-                <Field label="Part number">
+                <Field label="Unique SKU *" hint="Strictly separate from HSN code & part number">
+                  <input className={`${inputClass} font-mono uppercase`} value={form.sku} onChange={set('sku')} placeholder="e.g. NCC-AC-PCB-001" />
+                </Field>
+                <Field label="Part number" hint="Manufacturer part code (optional)">
                   <input className={`${inputClass} font-mono`} value={form.code} onChange={set('code')} placeholder="e.g. KNT-MEM-80" />
                 </Field>
-                <Field label="Main appliance *" hint="A partner's job on this appliance lists the part">
+                <Field label="Main category *" hint="A partner's job on this appliance lists the part">
                   <select required className={inputClass} value={form.category} onChange={set('category')}>
                     <option value="">Choose…</option>
                     {appliances.map((a) => (
                       <option key={a.key} value={a.key}>{a.name}</option>
                     ))}
                   </select>
+                </Field>
+                <Field label="Subcategory" hint="e.g. Split AC, Window AC (manage in Categories tab)">
+                  <input list="part-subcategories" className={inputClass} value={form.subcategory} onChange={set('subcategory')} placeholder="e.g. Split AC" />
+                  <datalist id="part-subcategories">
+                    {filteredSubcategories.map((s) => (
+                      <option key={s.id || s._id} value={s.name} />
+                    ))}
+                  </datalist>
                 </Field>
                 <Field label="Unit">
                   <select className={inputClass} value={form.unit} onChange={set('unit')}>
@@ -218,26 +258,69 @@ export default function SparePartEditor() {
               <KeyValueEditor value={form.specifications} onChange={set('specifications')} labelPlaceholder="e.g. Flow rate" valuePlaceholder="e.g. 80 GPD" />
             </Section>
 
-            <Section title="Pricing" hint="A partner's job bills the part at the selling price.">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <Field label="Cost price (₹) *">
+            <Section title="Pricing, GST & Partner Incentive" hint="Partner Supply Price drives Stock Limit. Customer Price / MRP are the same. Incentive is strictly calculated on Ex-GST price.">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+                <Field label="Purchase Cost (₹) *" hint="Internal NCC cost only">
                   <input required type="number" min={0} step="0.01" className={inputClass} value={form.costPrice} onChange={set('costPrice')} />
                 </Field>
-                <Field label="Markup %">
-                  <input type="number" min={0} className={inputClass} value={form.markupPercent} onChange={set('markupPercent')} />
+                <Field label="Partner Supply Price (₹)" hint="Used for Partner Stock Limit">
+                  <input type="number" min={0} step="0.01" className={inputClass} value={form.partnerSupplyPrice} onChange={set('partnerSupplyPrice')} placeholder="e.g. 900" />
                 </Field>
-                <Field label="GST %">
-                  <input type="number" min={0} max={28} className={inputClass} value={form.gstPercent} onChange={set('gstPercent')} />
+                <Field label="Customer Price / MRP (₹)" hint={form.gstInclusive ? 'Entered incl. GST' : 'Entered excl. GST'}>
+                  <input type="number" min={0} step="0.01" className={inputClass} value={form.customerPrice} onChange={set('customerPrice')} placeholder="e.g. 1000" />
                 </Field>
-                <Field label="HSN code">
+                <Field label="HSN Code" hint="Separate from SKU">
                   <input className={`${inputClass} font-mono`} value={form.hsnCode} onChange={set('hsnCode')} placeholder="e.g. 8421" />
                 </Field>
+                <Field label="GST Rate (%)">
+                  <input type="number" min={0} max={28} step="0.5" className={inputClass} value={form.gstPercent} onChange={set('gstPercent')} />
+                </Field>
+                <Field label="GST Mode" group>
+                  <div className="inline-flex w-full rounded-xl border border-slate-200 bg-slate-50 p-1">
+                    {[
+                      { value: false, label: 'Excl. GST' },
+                      { value: true, label: 'Incl. GST' },
+                    ].map((opt) => (
+                      <button
+                        key={String(opt.value)}
+                        type="button"
+                        onClick={() => setForm((f) => ({ ...f, gstInclusive: opt.value }))}
+                        className={`flex-1 rounded-lg py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                          form.gstInclusive === opt.value ? 'bg-[#0D47A1] text-white' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </Field>
+                <Field label="Partner Incentive Slab (%)" group className="sm:col-span-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {INCENTIVE_SLABS.map((slab) => {
+                      const active = Number(form.incentivePercent) === slab;
+                      return (
+                        <button
+                          key={slab}
+                          type="button"
+                          onClick={() => setForm((f) => ({ ...f, incentivePercent: slab }))}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-black border cursor-pointer transition-colors ${
+                            active ? 'bg-[#0D47A1] text-white border-[#0D47A1]' : 'bg-white text-slate-600 border-slate-200 hover:border-[#0D47A1]'
+                          }`}
+                        >
+                          {slab}%
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Field>
               </div>
-              <div className="grid grid-cols-3 gap-3 text-center">
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-center">
                 {[
-                  ['Selling price', rupees(pricing.retail)],
-                  ['Margin per unit', rupees(pricing.margin)],
-                  ['With GST', rupees(pricing.withGst)],
+                  ['Customer Ex-GST', rupees(pricing.exGst)],
+                  [`GST (${form.gstPercent ?? 18}%)`, rupees(pricing.gstAmt)],
+                  ['Customer Payable', rupees(pricing.withGst)],
+                  [`Incentive (${form.incentivePercent || 0}%)`, rupees(pricing.incentiveAmt)],
+                  ['NCC Margin', rupees(pricing.margin)],
                 ].map(([label, value]) => (
                   <div key={label} className="rounded-xl bg-slate-50 border border-slate-200/70 py-2.5">
                     <p className="text-[10px] font-bold text-slate-400 uppercase">{label}</p>

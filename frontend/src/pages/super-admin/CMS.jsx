@@ -229,7 +229,7 @@ const CMS = () => {
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex text-slate-800 relative font-sans">
       <Sidebar />
-      <div className="flex-1 ml-64 min-h-screen flex flex-col">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         <Topbar title="CMS & Legal Document Manager" subtitle="Dynamically manage Terms, Privacy Policy, About Us, and Help FAQs" />
         
         {/* Toast Notification */}

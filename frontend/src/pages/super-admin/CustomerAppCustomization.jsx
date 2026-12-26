@@ -1266,7 +1266,7 @@ const CustomerAppCustomization = () => {
     <div className="min-h-screen bg-[#F8FAFC] flex relative">
       <Sidebar />
 
-      <div className="flex-1 ml-64 min-h-screen flex flex-col">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         <Topbar title="Customer App Customization" />
 
         <div className="p-6 space-y-6 flex-1">

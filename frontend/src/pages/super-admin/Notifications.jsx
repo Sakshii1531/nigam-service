@@ -228,9 +228,9 @@ const Notifications = () => {
       <Sidebar />
 
       {/* Main Content */}
-      <div className="flex-1 ml-64 min-h-screen flex flex-col">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         {/* Topbar */}
-        <Topbar title="Broadcast & Push Notification Center" subtitle="Send real-time alerts, push notifications, and WhatsApp updates to clients, serviceProviders, and brand managers" />
+        <Topbar title="Broadcast & Push Notification Center" subtitle="Send real-time alerts, push notifications, and WhatsApp updates to clients, service providers, and brand managers" />
 
         {/* Body */}
         <div className="p-6 space-y-6 flex-1 flex flex-col text-left">
@@ -463,7 +463,7 @@ const Notifications = () => {
                       {[
                         { id: 'All', label: 'All Users', icon: <Users size={12} /> },
                         { id: 'Customers', label: 'Customers', icon: <Users size={12} /> },
-                        { id: 'ServiceProviders', label: 'ServiceProviders', icon: <UserCheck size={12} /> },
+                        { id: 'ServiceProviders', label: 'Service Providers', icon: <UserCheck size={12} /> },
                         { id: 'Brands', label: 'Brand Admins', icon: <Building size={12} /> }
                       ].map((t) => (
                         <button

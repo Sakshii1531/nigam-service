@@ -42,6 +42,16 @@ const platformSettingsSchema = new mongoose.Schema(
     // or was unavailable for. 0 disables the payment entirely.
     visitFeeAmount: { type: Number, default: 150 },
 
+    // NCC payment instructions shown to partners submitting manual UPI / Bank
+    // proof for their refundable spare-parts security deposit.
+    depositPaymentInfo: {
+      upiId: { type: String, trim: true, default: '' },
+      accountName: { type: String, trim: true, default: '' },
+      bankName: { type: String, trim: true, default: '' },
+      accountNumber: { type: String, trim: true, default: '' },
+      ifscCode: { type: String, trim: true, default: '' },
+    },
+
     // Super Admin sidebar arrangement chosen in Settings → Sidebar:
     // { sections: [{ id, label, items: [menu path, ...] }] }. Unset = default menu.
     adminSidebarLayout: { type: mongoose.Schema.Types.Mixed, default: undefined },

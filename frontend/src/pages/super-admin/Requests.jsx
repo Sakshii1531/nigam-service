@@ -62,6 +62,23 @@ const STATUS_BUCKET = {
   Cancelled: 'Cancelled',
 };
 
+const humanizeTimelineText = (text = '') => {
+  const s = String(text || '');
+  const map = {
+    'Job step -> ontheway': 'Partner is on the way',
+    'Job step -> inspection': 'Partner arrived for inspection',
+    'Job step -> repaircomplete': 'Repair completed',
+    'Job step -> revisit_ontheway': 'Partner is on the way (revisit)',
+    'Job step -> revisit_arrived': 'Partner arrived (revisit)',
+    'Job step -> revisit_complete': 'Repair completed (revisit)',
+  };
+  if (map[s]) return map[s];
+  return s
+    .replace(/\bServiceProvider\b/g, 'Service partner')
+    .replace(/\bserviceProvider\b/g, 'service partner')
+    .replace(/\bserviceProviders\b/g, 'service partners');
+};
+
 const Requests = () => {
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
@@ -270,7 +287,7 @@ const Requests = () => {
       <Sidebar />
 
       {/* Main Content */}
-      <div className="flex-1 ml-64 min-h-screen flex flex-col">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         {/* Topbar */}
         <Topbar title="Service Requests (Master)" />
 
@@ -750,7 +767,7 @@ const Requests = () => {
                                   </span>
                                 </div>
                                 {step.description && (
-                                  <p className="text-[11px] text-slate-500 mt-0.5">{step.description}</p>
+                                  <p className="text-[11px] text-slate-500 mt-0.5">{humanizeTimelineText(step.description)}</p>
                                 )}
                               </div>
                             </div>
@@ -983,14 +1000,14 @@ const Requests = () => {
                         </span>
                       </td>
                       <td className="px-6 py-4">
-                        <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                        <span className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${
                           req.bucket === 'Completed' ? 'bg-green-50 text-green-600' :
                           req.bucket === 'In Progress' ? 'bg-blue-50 text-blue-600' :
                           req.bucket === 'Assigned' ? 'bg-indigo-50 text-indigo-600' :
                           req.bucket === 'Pending' ? 'bg-yellow-50 text-yellow-600' :
                           'bg-red-50 text-red-600'
                         }`}>
-                          {req.status}
+                          {req.status === 'Closed' ? 'Completed' : req.status}
                         </span>
                       </td>
                       <td className="px-6 py-4 text-[#1E293B] font-medium">{req.serviceProvider}</td>

@@ -194,7 +194,7 @@ const ServiceProviderAppCustomization = () => {
       <Sidebar />
 
       {/* Main Container */}
-      <div className="flex-1 ml-64 min-h-screen flex flex-col">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         {/* Topbar */}
         <Topbar title="Service Provider App Customization" />
 

@@ -49,6 +49,9 @@ import { Review } from '../reviews/review.model.js';
 import { upsertTracking } from '../super-admin/liveTracking.service.js';
 import { withWarranty } from '../service-requests/ownedAppliance.service.js';
 import { SparePartCatalog } from '../super-admin/sparePartCatalog.model.js';
+import { ServiceProviderInventoryItem } from './serviceProviderInventoryItem.model.js';
+import { PartnerStockLedger } from '../spare-parts/partnerStockLedger.model.js';
+import { PartnerWalletTransaction } from '../spare-parts/partnerWalletTransaction.model.js';
 import { City } from '../super-admin/city.model.js';
 
 async function syncJobTracking(job, stepOverride) {
@@ -165,13 +168,22 @@ async function simpleTransition(serviceProviderId, jobId, toStep, srStatus) {
   if (targetStep === 'ontheway') assertNotBeforeScheduledDay(job.serviceRequest?.booking);
   job.activeStep = targetStep;
   let updatedSr = null;
+  const STEP_DESCRIPTIONS = {
+    ontheway: 'Partner is on the way',
+    inspection: 'Partner arrived for inspection',
+    repaircomplete: 'Repair completed',
+    revisit_ontheway: 'Partner is on the way (revisit)',
+    revisit_arrived: 'Partner arrived (revisit)',
+    revisit_complete: 'Repair completed (revisit)',
+  };
+  const stepDescription = STEP_DESCRIPTIONS[targetStep] || `Status updated: ${srStatus || targetStep}`;
   if (job.warrantyClaim && ['repaircomplete', 'revisit_complete'].includes(targetStep)) {
     let savedClaim;
     await runInTransaction(async session => {
       await job.save(session ? { session } : undefined);
       const sr = await ServiceRequest.findById(job.serviceRequest._id || job.serviceRequest).session(session);
       updatedSr = SERVICE_REQUEST_TRANSITIONS[sr?.status]?.includes(srStatus)
-        ? await transitionStatus(sr._id, srStatus, { description: `Job step -> ${targetStep}`, session, skipWarrantySync: true }) : sr;
+        ? await transitionStatus(sr._id, srStatus, { description: stepDescription, session, skipWarrantySync: true }) : sr;
       await syncClaimFromJob(updatedSr, { session, persistOnly: true, onPersist: c => { savedClaim = c; } });
     });
     if (savedClaim) await flushAudit(savedClaim);
@@ -181,7 +193,7 @@ async function simpleTransition(serviceProviderId, jobId, toStep, srStatus) {
   if (!updatedSr && srStatus) {
     const serviceRequest = await ServiceRequest.findById(job.serviceRequest._id || job.serviceRequest);
     if (SERVICE_REQUEST_TRANSITIONS[serviceRequest?.status]?.includes(srStatus)) {
-      updatedSr = await transitionStatus(job.serviceRequest, srStatus, { description: `Job step -> ${targetStep}` });
+      updatedSr = await transitionStatus(job.serviceRequest, srStatus, { description: stepDescription });
     } else {
       updatedSr = serviceRequest;
     }
@@ -367,7 +379,14 @@ export async function getJobSummary(serviceProviderId) {
     inProgressJobs: jobs.inProgressJobs || 0,
     completedToday: jobs.completedToday || 0,
     lifetimeEarnings: jobs.lifetimeEarnings || 0,
-    completionRate: totalJobs ? Math.round((completedJobs / totalJobs) * 100) : null,
+    // Exclude active in-progress jobs from the denominator so ongoing work
+    // isn't counted as an incomplete/failed job.
+    completionRate:
+      completedJobs + (jobs.cancelledJobs || 0) > 0
+        ? Math.round((completedJobs / (completedJobs + (jobs.cancelledJobs || 0))) * 100)
+        : completedJobs > 0
+          ? 100
+          : null,
     rating: ratings ? Number(ratings.average.toFixed(1)) : null,
     reviewCount: ratings?.count || 0,
   };
@@ -562,7 +581,7 @@ export async function getJobDetailContext(serviceProviderId, jobId) {
   const applianceDoc = sr?.appliance || null;
   const categoryValue = sr?.category || applianceDoc?.category || null;
 
-  const [sparePartDocs, appliance] = await Promise.all([
+  const [sparePartDocs, appliance, myInventoryDocs] = await Promise.all([
     categoryValue
       ? SparePartCatalog.find({
           isActive: { $ne: false },
@@ -573,7 +592,17 @@ export async function getJobDetailContext(serviceProviderId, jobId) {
         }).sort({ name: 1 })
       : SparePartCatalog.find({ isActive: { $ne: false } }).sort({ name: 1 }).limit(20),
     applianceDoc ? withWarranty(applianceDoc) : Promise.resolve(null),
+    ServiceProviderInventoryItem.find({ serviceProvider: serviceProviderId, qty: { $gt: 0 } }).lean(),
   ]);
+
+  const invByPartId = new Map();
+  const invBySku = new Map();
+  const invByName = new Map();
+  for (const inv of myInventoryDocs) {
+    if (inv.part) invByPartId.set(String(inv.part), inv);
+    if (inv.sku) invBySku.set(String(inv.sku).toUpperCase(), inv);
+    if (inv.name) invByName.set(String(inv.name).toLowerCase(), inv);
+  }
 
   // Extra work the partner can add: Master Catalogue offerings (priced by the
   // same engine as bookings, with their configured payout). `price` is the
@@ -591,19 +620,34 @@ export async function getJobDetailContext(serviceProviderId, jobId) {
     maxQty: o.maxQty,
   }));
 
-  const spareParts = sparePartDocs.map((p) => ({
-    id: p.id,
-    name: p.name,
-    brand: p.brand || null,
-    code: p.code || null,
-    category: p.category || null,
-    price: Math.round(p.retailPrice),
-    stock: p.stock,
-    status: p.status,
-    imageUrl: p.imageUrl,
-    unit: p.unit,
-    warrantyMonths: p.warrantyMonths || 0,
-  }));
+  const spareParts = sparePartDocs.map((p) => {
+    const matchedInv =
+      invByPartId.get(String(p._id)) ||
+      (p.sku ? invBySku.get(String(p.sku).toUpperCase()) : null) ||
+      invByName.get(String(p.name || '').toLowerCase()) ||
+      null;
+    const myStockQty = matchedInv ? Number(matchedInv.qty || 0) : 0;
+    return {
+      id: p.id,
+      part: p.id,
+      name: p.name,
+      brand: p.brand || null,
+      sku: p.sku || p.humanId || '',
+      code: p.code || null,
+      hsnCode: p.hsnCode || null,
+      category: p.category || null,
+      price: Math.round(p.retailPrice),
+      partnerSupplyPrice: Number(p.partnerSupplyPrice || 0),
+      incentivePercent: Number(p.incentivePercent || 0),
+      stock: p.stock,
+      myStockQty,
+      inMyStock: myStockQty > 0,
+      status: p.status,
+      imageUrl: p.imageUrl,
+      unit: p.unit,
+      warrantyMonths: p.warrantyMonths || 0,
+    };
+  });
 
   // Past completed visits on the same appliance (or same customer + category,
   // when the request wasn't linked to a registered appliance).
@@ -860,7 +904,7 @@ export async function acceptJob(serviceProviderId, serviceRequestId, { type, amc
   serviceRequest.isAccepted = true;
   serviceRequest.acceptedAt = new Date();
   await serviceRequest.save();
-  await transitionStatus(serviceRequest._id, 'Engineer Accepted', { description: 'ServiceProvider accepted the job' });
+  await transitionStatus(serviceRequest._id, 'Engineer Accepted', { description: 'Service partner accepted the job' });
 
 
   if (booking) {
@@ -955,23 +999,17 @@ export async function submitDiagnosis(serviceProviderId, jobId, diagnosisData = 
   };
   await job.save();
 
-  // Sync photos to ServiceRequest.attachments so they are permanently accessible on the request as well
+  // Technician inspection photos live in job.diagnosis.photos (dedicated gallery
+  // in Super Admin). Do not copy them into serviceRequest.attachments so they
+  // don't appear under "Customer Uploaded Photos".
   const serviceRequest = await ServiceRequest.findById(job.serviceRequest);
-  if (serviceRequest) {
-    const photoUrls = Object.values(job.diagnosis?.photos || {}).filter(url => typeof url === 'string' && url.trim().length > 0);
-    if (photoUrls.length > 0) {
-      const existing = serviceRequest.attachments || [];
-      serviceRequest.attachments = Array.from(new Set([...existing, ...photoUrls]));
-      await serviceRequest.save();
-    }
-  }
 
   // Only the first submission moves the request on. Saving again — a service provider
   // editing their notes, or the inspection step submitting diagnosis before the
   // parts list — used to attempt an illegal 'Diagnosis Done' -> 'Diagnosis Done'
   // transition and fail the whole call with a 400.
   if (SERVICE_REQUEST_TRANSITIONS[serviceRequest?.status]?.includes('Diagnosis Done')) {
-    await transitionStatus(job.serviceRequest, 'Diagnosis Done', { description: 'ServiceProvider submitted diagnosis' });
+    await transitionStatus(job.serviceRequest, 'Diagnosis Done', { description: 'Service partner submitted diagnosis' });
   }
 
   // Emit real-time progress to customer and booking room
@@ -1240,15 +1278,98 @@ function assertNoPendingExtraParts(job) {
  * service provider gets reimbursed instead via an auto-created FOC Claim per part,
  * matching ServiceProviderContext.jsx's placePartsOrder behavior.
  */
-export async function submitSpareParts(serviceProviderId, jobId, { parts = [] }) {
+export async function submitSpareParts(serviceProviderId, jobId, { parts = [], customerSuppliedPart = false, customerSuppliedPartNote = '' }) {
   const job = await findOwnedJob(serviceProviderId, jobId);
   ensureTransition(job, 'spareapproval');
 
-  // Extra work is no longer free text — it's added from the Master Catalogue
-  // via addJobAddOn() so it carries a real price and a configured payout.
-  job.spareParts = parts;
+  const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
 
-  const checkedParts = parts.filter((p) => p.checked);
+  if (customerSuppliedPart) {
+    job.customerSuppliedPart = true;
+    job.customerSuppliedPartNote = customerSuppliedPartNote || 'Customer-supplied part — no NCC part warranty';
+    job.spareParts = parts.map((p) => ({ ...p, checked: false }));
+  } else {
+    job.customerSuppliedPart = false;
+    job.customerSuppliedPartNote = '';
+    const enriched = [];
+    for (const p of parts) {
+      if (!p.checked) {
+        enriched.push(p);
+        continue;
+      }
+      // Match partner's own NCC-issued stock item by part ObjectId, SKU, or name
+      // (so manufacturer `code` vs internal `sku` can never silently miss deduction).
+      const matchClauses = [];
+      if (p.part) matchClauses.push({ part: p.part });
+      if (p.sku) matchClauses.push({ sku: String(p.sku).toUpperCase() });
+      if (p.name) matchClauses.push({ name: p.name });
+      const invItem = matchClauses.length
+        ? await ServiceProviderInventoryItem.findOne({
+            serviceProvider: serviceProviderId,
+            $or: matchClauses,
+          })
+        : null;
+      const catalogPart =
+        !invItem && (p.sku || p.part)
+          ? await SparePartCatalog.findOne(p.part ? { _id: p.part } : { sku: String(p.sku).toUpperCase() }).lean()
+          : null;
+
+      const supplyPrice = round2(invItem?.supplyPrice ?? catalogPart?.partnerSupplyPrice ?? 0);
+      const gstPercent = Number(invItem?.gstPercent ?? catalogPart?.gstPercent ?? 18);
+      const incentivePercent = Number(invItem?.incentivePercent ?? catalogPart?.incentivePercent ?? 0);
+      const customerPriceExGst = round2(
+        invItem?.customerPrice ||
+        catalogPart?.customerPrice ||
+        p.price ||
+        0,
+      );
+      const incentiveAmount = job.isD2C ? round2((customerPriceExGst * incentivePercent) / 100) : 0;
+
+      let stockDeducted = Boolean(p.stockDeducted);
+      if (invItem && invItem.qty > 0 && !stockDeducted) {
+        const deducted = await ServiceProviderInventoryItem.findOneAndUpdate(
+          { _id: invItem._id, qty: { $gte: 1 } },
+          { $inc: { qty: -1 } },
+          { new: true },
+        );
+        if (deducted) {
+          stockDeducted = true;
+          const spDoc = await ServiceProvider.findById(serviceProviderId).select('user').lean();
+          await PartnerStockLedger.create({
+            serviceProvider: serviceProviderId,
+            part: invItem.part || catalogPart?._id || null,
+            sku: invItem.sku || p.sku || '',
+            partName: p.name,
+            type: 'JOB_CONSUMED',
+            qtyChange: -1,
+            qtyAfter: deducted.qty,
+            unitSupplyPrice: supplyPrice,
+            valueChange: -supplyPrice,
+            referenceType: 'job',
+            referenceId: job.humanId || String(job._id),
+            note: `Consumed on job ${job.humanId || job._id}`,
+            actor: spDoc?.user || null,
+          });
+        }
+      }
+
+      enriched.push({
+        ...p,
+        part: invItem?.part || catalogPart?._id || p.part || null,
+        sku: invItem?.sku || catalogPart?.sku || p.sku || '',
+        supplyPrice,
+        customerPriceExGst,
+        gstPercent,
+        incentivePercent,
+        incentiveAmount,
+        stockDeducted,
+        incentiveCredited: Boolean(p.incentiveCredited),
+      });
+    }
+    job.spareParts = enriched;
+  }
+
+  const checkedParts = (job.spareParts || []).filter((p) => p.checked);
   if (job.serviceRequest?.warrantyClaim && checkedParts.length) return (await (await import('../brand-crm/ticketParts.service.js')).requestWarrantyParts(serviceProviderId, jobId, { parts: checkedParts })).job;
 
   if (!job.isD2C) {
@@ -1294,6 +1415,36 @@ export async function submitSpareParts(serviceProviderId, jobId, { parts = [] })
 
   job.activeStep = 'spareapproval';
   await job.save();
+
+  // Notify customer AND set booking.partApproval so the Customer BookingDetails
+  // Approve/Decline modal pops up immediately for D2C spare parts.
+  if (job.isD2C && checkedParts.length > 0) {
+    const partsSub = checkedParts.reduce((s, p) => s + Number(p.price || 0), 0);
+    const partsTotalWithGst = round2(partsSub * 1.18);
+    const srDoc = await ServiceRequest.findById(job.serviceRequest._id || job.serviceRequest).select('booking user');
+    if (srDoc?.booking) {
+      await Booking.findByIdAndUpdate(srDoc.booking, {
+        $set: {
+          partApproval: {
+            status: 'Pending',
+            partNames: checkedParts.map((p) => p.name),
+            amount: partsTotalWithGst,
+            requestedAt: new Date(),
+          },
+        },
+      });
+    }
+    const srForNotify = await notifyCustomerOfJob(job, 'booking:updated', { sparePartPending: true });
+    if (srForNotify?.user) {
+      await emitNotification('job.extra_part_approval', {
+        user: srForNotify.user,
+        title: 'Spare part approval needed',
+        message: `Your technician added ${checkedParts.map((p) => p.name).join(', ')} (₹${partsTotalWithGst} incl. GST) to your job. Open booking details to approve or decline.`,
+        route: srForNotify.booking ? `/bookings/${srForNotify.booking}` : '/bookings',
+        label: 'Review estimate',
+      });
+    }
+  }
 
   if (checkedParts.length > 0) {
     // Modeled as an immediate pass-through — this Phase 6 build doesn't track a
@@ -1511,18 +1662,62 @@ async function finalizeJobCompletion(job, payment) {
   const earned = manualSettlement ? 0 : job.billingEstimate.serviceProviderEarnings;
   if (manualSettlement) job.settlement = { status: 'unsettled' };
 
-  await EarningsTally.findOneAndUpdate(
+  // Calculate Spare Parts Incentive strictly on Ex-GST price for D2C jobs
+  // (FOC / warranty parts earn ₹0 incentive; never double-credit).
+  const incentiveParts =
+    !manualSettlement && job.isD2C && !job.customerSuppliedPart
+      ? (job.spareParts || []).filter((p) => p.checked && !p.incentiveCredited && Number(p.incentiveAmount || 0) > 0)
+      : [];
+  const sparePartsIncentiveTotal = Math.round(
+    (incentiveParts.reduce((s, p) => s + Number(p.incentiveAmount || 0), 0) + Number.EPSILON) * 100,
+  ) / 100;
+  const totalWalletCredit = earned + sparePartsIncentiveTotal;
+
+  const updatedTally = await EarningsTally.findOneAndUpdate(
     { serviceProvider: serviceProviderId },
     {
       $inc: {
-        today: earned,
-        total: earned,
+        today: totalWalletCredit,
+        total: totalWalletCredit,
         completedToday: 1,
         completedTotal: 1,
       },
     },
-    { upsert: true },
+    { upsert: true, new: true },
   );
+
+  const refId = job.humanId || serviceRequest?.humanId || String(job._id);
+  if (earned > 0) {
+    await PartnerWalletTransaction.create({
+      serviceProvider: serviceProviderId,
+      type: 'SERVICE_PAYOUT',
+      job: job._id,
+      referenceId: refId,
+      amount: earned,
+      balanceAfter: updatedTally?.total || earned,
+      description: `Service payout for job ${refId}`,
+    });
+  }
+  if (incentiveParts.length > 0) {
+    for (const part of incentiveParts) {
+      const amt = Number(part.incentiveAmount || 0);
+      await PartnerWalletTransaction.create({
+        serviceProvider: serviceProviderId,
+        type: 'SPARE_PARTS_INCENTIVE',
+        job: job._id,
+        referenceId: refId,
+        sku: part.sku || '',
+        partName: part.name,
+        baseAmountExGst: Number(part.customerPriceExGst || part.price || 0),
+        incentivePercent: Number(part.incentivePercent || 0),
+        amount: amt,
+        balanceAfter: updatedTally?.total || totalWalletCredit,
+        description: `${part.incentivePercent || 0}% spare parts incentive on ${part.name} (Ex-GST ₹${part.customerPriceExGst || part.price || 0})`,
+      });
+      part.incentiveCredited = true;
+    }
+    job.markModified('spareParts');
+  }
 
   if (job.type === 'AMC Visit' && job.amc && job.amc.amcSubscription) {
     const updatedSubscription = await AMCSubscription.findOneAndUpdate(
@@ -1562,10 +1757,14 @@ async function finalizeJobCompletion(job, payment) {
   // catches up if this fails, so it never holds up the customer's completion.
   await syncPartner(serviceProviderId).catch((err) => console.warn('[partner-growth] Could not update after a job:', err.message));
 
-  // confirmRepairComplete() already drove the SR to 'Repair Completed'; collecting
-  // payment is what hands it off to the customer for final sign-off. 'Closed' itself
-  // requires an actual customer confirmation action, which is out of Phase 6's scope.
-  await transitionStatus(serviceRequest._id, 'Customer Confirmation', { description: 'Payment collected by serviceProvider' });
+  // OTP-verified payment completion closes the service request cleanly so
+  // Super Admin shows "Completed" instead of leaving it stuck in "Customer Confirmation".
+  await transitionStatus(serviceRequest._id, 'Customer Confirmation', {
+    description: payment?.method === 'Online' ? 'Online payment verified' : 'Payment collected by service partner',
+  });
+  await transitionStatus(serviceRequest._id, 'Closed', {
+    description: 'Job completed after OTP verification and payment',
+  });
 
   // The customer's own screens (My Bookings, the booking detail) are keyed on
   // Booking.status, which nothing in the job lifecycle ever advanced — a paid,
@@ -1598,7 +1797,7 @@ async function finalizeJobCompletion(job, payment) {
         serviceRequestHumanId: serviceRequest.humanId,
         jobId: String(job._id || job.id),
         status: 'Completed',
-        srStatus: 'Customer Confirmation',
+        srStatus: 'Closed',
         instantStatus: 'COMPLETED',
         activeStep: 'completed',
       };

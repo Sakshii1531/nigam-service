@@ -500,11 +500,21 @@ const BookingFlow = () => {
       if (user.name && !fullName) setFullName(user.name);
       if (user.phone && !mobile) setMobile(user.phone);
 
+      const cityMatch = currentLocation?.city
+        ? user.addresses?.find(
+            (a) =>
+              a?.city &&
+              a.city.trim().toLowerCase() === currentLocation.city.trim().toLowerCase(),
+          )
+        : null;
       const defaultAddr =
-        user.addresses?.find((a) => a?.isDefault) || user.addresses?.[0];
+        cityMatch ||
+        user.addresses?.find((a) => a?.isDefault) ||
+        user.addresses?.[0];
       if (defaultAddr && !address.house) {
         setSelectedAddrId(defaultAddr._id || defaultAddr.id || "default");
         setAddress({
+          type: defaultAddr.type || "Home",
           house: defaultAddr.house || "",
           area:
             defaultAddr.landmark || defaultAddr.area || defaultAddr.city || "",
@@ -949,20 +959,32 @@ const BookingFlow = () => {
       icon: <Sun className="w-5 h-5 text-amber-500 fill-amber-500" />,
       label: "Morning",
       timeRange: "8 AM – 11 AM",
+      endHour: 11,
     },
     {
       id: "Afternoon",
       icon: <Sun className="w-5 h-5 text-amber-500 fill-amber-500" />,
       label: "Afternoon",
       timeRange: "12 PM – 3 PM",
+      endHour: 15,
     },
     {
       id: "Evening",
       icon: <Moon className="w-5 h-5 text-[#5C6BC0] fill-[#5C6BC0]" />,
       label: "Evening",
       timeRange: "4 PM – 7 PM",
+      endHour: 19,
     },
   ];
+
+  // Clear a selected time slot if switching to Today makes it already passed.
+  useEffect(() => {
+    if (!isSelectedDateToday || !timeGroup) return;
+    const chosen = TIME_GROUPS.find((tg) => tg.id === timeGroup);
+    if (chosen?.endHour != null && new Date().getHours() >= chosen.endHour) {
+      setTimeGroup("");
+    }
+  }, [isSelectedDateToday, timeGroup]);
 
   // ── Navigation helpers ─────────────────────────────────────────────────────
   const goNext = () => {
@@ -1847,24 +1869,30 @@ const BookingFlow = () => {
                     {TIME_GROUPS.filter((tg) => !tg.isInstant || expressAvailable).map((tg) => {
                       const isSelected = timeGroup === tg.id;
                       const isInstant = tg.isInstant;
+                      const nowHour = new Date().getHours();
+                      const isPast = Boolean(isSelectedDateToday && tg.endHour != null && nowHour >= tg.endHour);
                       return (
                         <button
                           key={tg.id}
                           type="button"
+                          disabled={isPast}
                           onClick={() => {
+                            if (isPast) return;
                             setTimeGroup(tg.id);
                             if (isInstant && upcomingDates.length > 0) {
                               setSelectedDate(upcomingDates[0].full);
                             }
                           }}
-                          className={`w-full relative flex items-center gap-2.5 sm:gap-3.5 p-3 sm:p-3.5 rounded-2xl border-2 transition-all duration-200 text-left cursor-pointer ${
-                            isInstant
+                          className={`w-full relative flex items-center gap-2.5 sm:gap-3.5 p-3 sm:p-3.5 rounded-2xl border-2 transition-all duration-200 text-left ${
+                            isPast
+                              ? "border-slate-200 bg-slate-50 opacity-55 cursor-not-allowed"
+                              : isInstant
                               ? isSelected
-                                ? "border-amber-500 bg-linear-to-r from-amber-50 to-orange-50 shadow-md ring-1 ring-amber-400"
-                                : "border-amber-300 bg-amber-50/40 hover:border-amber-400 hover:bg-amber-50"
+                                ? "border-amber-500 bg-linear-to-r from-amber-50 to-orange-50 shadow-md ring-1 ring-amber-400 cursor-pointer"
+                                : "border-amber-300 bg-amber-50/40 hover:border-amber-400 hover:bg-amber-50 cursor-pointer"
                               : isSelected
-                                ? "border-brand-blue bg-blue-50/30 shadow-xs"
-                                : "border-slate-200 bg-white hover:border-slate-300"
+                                ? "border-brand-blue bg-blue-50/30 shadow-xs cursor-pointer"
+                                : "border-slate-200 bg-white hover:border-slate-300 cursor-pointer"
                           }`}>
                           <div className="shrink-0">{tg.icon}</div>
                           <div className="flex-1 min-w-0">
@@ -1872,6 +1900,11 @@ const BookingFlow = () => {
                               <p className="text-[12px] sm:text-[13px] font-black text-slate-900 leading-none">
                                 {tg.label}
                               </p>
+                              {isPast && (
+                                <span className="px-1.5 py-0.5 rounded-full text-[8px] sm:text-[9px] font-black bg-slate-200 text-slate-600 tracking-wide">
+                                  PASSED
+                                </span>
+                              )}
                               {tg.badge && (
                                 <span className="px-1.5 py-0.5 rounded-full text-[8px] sm:text-[9px] font-black bg-amber-500 text-white tracking-wide">
                                   {tg.badge}

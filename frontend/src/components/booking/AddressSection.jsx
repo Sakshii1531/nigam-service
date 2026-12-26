@@ -10,6 +10,7 @@ const idOf = (a) => a?._id || a?.id || null;
 /** A saved address in the shape the booking form uses. */
 export function addressFromSaved(addr) {
   return {
+    type: addr.type || 'Home',
     house: addr.house || '',
     area: addr.landmark || addr.area || '',
     city: addr.city || '',

@@ -108,7 +108,7 @@ const CityChangeRequests = () => {
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex relative">
       <Sidebar />
-      <div className="flex-1 ml-64 min-h-screen flex flex-col">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         <Topbar title="City Change Requests" />
 
         <div className="p-6 space-y-5 flex-1">

@@ -130,7 +130,7 @@ export default function PlanVerification() {
 
   return <div className="min-h-screen bg-[#F8FAFC] flex text-slate-800">
     <Sidebar />
-    <div className="flex-1 ml-64 min-h-screen flex flex-col">
+    <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
       <Topbar title="Plan Verification" subtitle="NCC Shield purchases activate only after you verify the invoice, product photos and serial number. AMCs are checked by the technician on the first visit (Super Admin → AMC)." />
       <div className="p-6 space-y-5 flex-1">
         <div className="flex flex-wrap items-center justify-between gap-3">

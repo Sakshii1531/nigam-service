@@ -210,7 +210,7 @@ export default function Advertisements() {
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex text-slate-800">
       <Sidebar />
-      <div className="flex-1 ml-64 min-h-screen flex flex-col">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         <Topbar title="Advertisements Management" subtitle="Create, schedule and monitor customer-app campaigns" />
         <div className="p-6 space-y-6 flex-1">
           <div className="bg-white p-4 rounded-2xl border border-[#E2E8F0] flex flex-wrap gap-4 items-center justify-between shadow-sm">

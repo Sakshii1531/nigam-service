@@ -23,6 +23,8 @@ export const submitDiagnosisSchema = z.object({
 const lineItemSchema = z.object({ name: z.string().min(1), price: z.number().min(0), checked: z.boolean().optional() });
 const sparePartSchema = lineItemSchema.extend({
   sku: z.string().max(100).optional(),
+  part: z.string().regex(/^[a-f0-9]{24}$/i).optional(),
+  supplyPrice: z.number().min(0).optional(),
   qty: z.number().int().min(1).max(100).optional(),
   source: z.enum(['recommended_ai', 'manual']).optional(),
 });
@@ -31,6 +33,8 @@ const sparePartSchema = lineItemSchema.extend({
 // free text here — an `additionalServices` field is ignored (stripped).
 export const submitSparePartsSchema = z.object({
   parts: z.array(sparePartSchema).default([]),
+  customerSuppliedPart: z.boolean().optional(),
+  customerSuppliedPartNote: z.string().trim().max(300).optional(),
 });
 
 const objectId = z.string().regex(/^[a-f0-9]{24}$/i, 'Invalid id');

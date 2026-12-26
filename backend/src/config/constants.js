@@ -90,6 +90,7 @@ export const ID_PREFIXES = Object.freeze({
   VERIFICATION: 'VR', // VR-####
   JOB: 'JOB', // JOB-xxx
   BENEFIT_CLAIM: 'NCCB', // NCCB-{current year}-###### — partner benefit claim (Partner Growth & Welfare)
+  STOCK_ORDER: 'STK', // STK-YYYY-###### — partner spare-parts stock order
 });
 
 export const SERVICE_REQUEST_STATUS = Object.freeze([
@@ -160,6 +161,7 @@ export const JOB_REVISIT_STEPS = Object.freeze([
 export const ID_SCHEMES = Object.freeze({
   [ID_PREFIXES.BRAND_INVOICE]: { digits: 6, dateSegment: 'YYYY', separator: '-' },
   [ID_PREFIXES.BENEFIT_CLAIM]: { digits: 6, dateSegment: 'YYYY', separator: '-' },
+  [ID_PREFIXES.STOCK_ORDER]: { digits: 6, dateSegment: 'YYYY', separator: '-' },
   [ID_PREFIXES.BOOKING]: { digits: 4, dateSegment: 'YYMMDD', separator: '-' },
   [ID_PREFIXES.WARRANTY_TICKET]: { digits: 6, dateSegment: 'YYYY', separator: '-' },
   [ID_PREFIXES.SERVICE_JOB]: { digits: 6, dateSegment: 'YYYY', separator: '-' },

@@ -5,10 +5,18 @@ import { ID_PREFIXES } from '../../config/constants.js';
 const serviceProviderInventoryItemSchema = new mongoose.Schema(
   {
     serviceProvider: { type: mongoose.Schema.Types.ObjectId, ref: 'ServiceProvider', required: true, index: true },
+    part: { type: mongoose.Schema.Types.ObjectId, ref: 'SparePartCatalog', default: null, index: true },
     name: { type: String, required: true },
     sku: String,
+    hsnCode: { type: String, default: '' },
     qty: { type: Number, default: 0 },
-    price: Number,
+    price: Number, // legacy / customer selling price reference
+    // Historical snapshot frozen when stock is dispatched/received from NCC.
+    supplyPrice: { type: Number, default: 0 },
+    customerPrice: { type: Number, default: 0 },
+    gstPercent: { type: Number, default: 18 },
+    gstInclusive: { type: Boolean, default: false },
+    incentivePercent: { type: Number, default: 0 },
   },
   { timestamps: true },
 );

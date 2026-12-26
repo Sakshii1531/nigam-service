@@ -174,7 +174,7 @@ export default function SparePartDetail() {
                     <div>
                       {part.brand && <p className="text-sm font-bold text-slate-400">{part.brand}</p>}
                       <h1 className="text-xl font-extrabold text-slate-900">{part.name}</h1>
-                      <p className="text-xs text-slate-500 mt-1 font-mono">{[part.humanId, part.code && `Part no. ${part.code}`].filter(Boolean).join(' · ')}</p>
+                      <p className="text-xs text-slate-500 mt-1 font-mono">{[part.sku && `SKU ${part.sku}`, part.hsnCode && `HSN ${part.hsnCode}`, part.code && `Part no. ${part.code}`, part.subcategory].filter(Boolean).join(' · ') || part.humanId}</p>
                     </div>
                     <div className="flex items-baseline gap-2">
                       <span className="text-2xl font-black text-slate-900">{rupees(part.retailPrice)}</span>
@@ -300,11 +300,13 @@ export default function SparePartDetail() {
                   <h2 className="text-sm font-extrabold text-slate-800 mb-3">Pricing</h2>
                   <dl className="text-xs space-y-2">
                     {[
-                      ['Cost price', rupees(part.costPrice)],
-                      ['Markup', `${part.markupPercent ?? 0}%`],
+                      ['Purchase cost (internal)', rupees(part.costPrice)],
+                      ['Partner supply price', rupees(part.partnerSupplyPrice || 0)],
+                      ['Customer Ex-GST', rupees(part.customerPriceExGst ?? part.retailPrice)],
+                      [`GST (${part.gstPercent ?? 18}% ${part.gstInclusive ? 'incl.' : 'excl.'})`, rupees((part.customerPriceIncGst ?? part.retailPrice) - (part.customerPriceExGst ?? part.retailPrice))],
+                      ['Customer payable / MRP', rupees(part.customerPriceIncGst ?? part.retailPrice)],
+                      [`Partner incentive (${part.incentivePercent ?? 0}%)`, rupees(part.incentiveAmount ?? 0)],
                       ['Margin per unit', rupees(part.marginPerUnit)],
-                      ['Selling price', rupees(part.retailPrice)],
-                      [`GST (${part.gstPercent ?? 18}%)`, rupees((part.retailPrice * (part.gstPercent ?? 18)) / 100)],
                       ['HSN code', part.hsnCode || '—'],
                     ].map(([label, value]) => (
                       <div key={label} className="flex justify-between"><dt className="text-slate-400 font-semibold">{label}</dt><dd className="font-bold">{value}</dd></div>

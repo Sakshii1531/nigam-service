@@ -112,7 +112,7 @@ const PartRequests = () => {
   return (
     <div className="flex min-h-screen bg-[#F8FAFC] relative text-slate-800">
       <Sidebar />
-      <div className="flex-1 ml-64 min-h-screen flex flex-col">
+      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         <Topbar 
           title="Spare Part Requests" 
           subtitle="Manage serviceProvider spare part requests and warehouse fulfillment" 

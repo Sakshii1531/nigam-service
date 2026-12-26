@@ -13,6 +13,8 @@ import { estimateServiceProviderEarnings } from '../shared/serviceProviderEarnin
 import { Job } from '../service-provider/job.model.js';
 import { PartOrder } from '../service-provider/partOrder.model.js';
 import { ServiceProvider } from '../service-provider/serviceProvider.model.js';
+import { ServiceProviderInventoryItem } from '../service-provider/serviceProviderInventoryItem.model.js';
+import { PartnerStockLedger } from '../spare-parts/partnerStockLedger.model.js';
 import { extraWorkView } from '../service-provider/extraWork.js';
 import { publicRank } from '../partner-growth/progress.service.js';
 
@@ -693,6 +695,39 @@ export async function respondToPartRequest(userId, bookingId, { approve }) {
           { status: 'Rejected' },
         );
         const rejectedNames = booking.partApproval.partNames?.join(', ') || 'the requested spare part';
+        // Restore any NCC-issued partner stock that was deducted before the customer declined.
+        let restoredAny = false;
+        for (const sp of job.spareParts || []) {
+          if (!sp.stockDeducted) continue;
+          const inv = await ServiceProviderInventoryItem.findOneAndUpdate(
+            {
+              serviceProvider: job.serviceProvider,
+              ...(sp.sku ? { sku: sp.sku } : { name: sp.name }),
+            },
+            { $inc: { qty: 1 } },
+            { new: true },
+          );
+          if (inv) {
+            await PartnerStockLedger.create({
+              serviceProvider: job.serviceProvider,
+              part: sp.part || inv.part || null,
+              sku: sp.sku || inv.sku || '',
+              partName: sp.name,
+              type: 'JOB_RETURNED',
+              qtyChange: 1,
+              qtyAfter: inv.qty,
+              unitSupplyPrice: Number(sp.supplyPrice || inv.supplyPrice || 0),
+              valueChange: Number(sp.supplyPrice || inv.supplyPrice || 0),
+              referenceType: 'job',
+              referenceId: job.humanId || String(job._id),
+              note: `Customer declined part request — restored to partner stock`,
+            });
+          }
+          sp.stockDeducted = false;
+          sp.checked = false;
+          restoredAny = true;
+        }
+        if (restoredAny) job.markModified('spareParts');
         job.revisit = job.revisit || {};
         job.revisit.notes = `Customer declined the spare part request (${rejectedNames}) — service cancelled.`;
         await job.save();
