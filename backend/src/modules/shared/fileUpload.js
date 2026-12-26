@@ -80,7 +80,10 @@ async function saveLocal(file) {
 }
 
 function saveToCloudinary(file) {
-  const ext = path.extname(file.originalname) || '';
+  const isRaw = file.mimetype === 'application/pdf';
+  // Cloudinary appends the real format extension for images/videos automatically,
+  // so only include the extension on raw documents (avoids double ".webp.webp").
+  const ext = isRaw ? (path.extname(file.originalname) || '') : '';
   const publicId = `${randomUUID()}${ext}`;
   return new Promise((resolve, reject) => {
     const uploadStream = cloudinary.uploader.upload_stream(
@@ -90,7 +93,7 @@ function saveToCloudinary(file) {
         // PDFs (warranty invoices, docs) aren't images — 'raw' avoids Cloudinary's
         // image-pipeline validation rejecting them; images still get its normal
         // optimization/CDN delivery either way.
-        resource_type: file.mimetype === 'application/pdf' ? 'raw' : isVideo(file.mimetype) ? 'video' : 'image',
+        resource_type: isRaw ? 'raw' : isVideo(file.mimetype) ? 'video' : 'image',
       },
       (err, result) => {
         if (err) return reject(new ApiError(502, `Cloudinary upload failed: ${err.message}`));

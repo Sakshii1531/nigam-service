@@ -641,7 +641,13 @@ export async function submitManualDepositProof(serviceProviderId, { amount, paym
 export async function listDepositRequests({ page, limit, status = 'Pending', mode = '', search = '' } = {}) {
   const query = {};
   if (status && status !== 'All') query.status = status;
-  if (mode) query.mode = mode;
+  if (mode) {
+    query.mode = mode;
+  } else if (status === 'Pending') {
+    // By default, Pending Approvals shows actionable manual proofs only —
+    // unpaid/abandoned Razorpay initiations settle automatically via gateway/webhook.
+    query.mode = 'manual_proof';
+  }
 
   if (search && search.trim()) {
     const rx = new RegExp(escapeRegex(search.trim()), 'i');
@@ -664,7 +670,7 @@ export async function listDepositRequests({ page, limit, status = 'Pending', mod
       .populate('reviewedBy', 'name email')
       .lean(),
     PartnerDepositRequest.countDocuments(query),
-    PartnerDepositRequest.countDocuments({ status: 'Pending' }),
+    PartnerDepositRequest.countDocuments({ status: 'Pending', mode: 'manual_proof' }),
   ]);
 
   return {

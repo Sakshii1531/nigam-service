@@ -23,6 +23,8 @@ export default function DepositRequestsQueue({ onChanged, onPendingCount }) {
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
+  const [approvingReq, setApprovingReq] = useState(null);
+  const [approveLimitOverride, setApproveLimitOverride] = useState('');
   const [rejectingId, setRejectingId] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
 
@@ -73,15 +75,20 @@ export default function DepositRequestsQueue({ onChanged, onPendingCount }) {
       .catch(() => {});
   }, [showInfoForm]);
 
-  const handleApprove = async (req) => {
-    setBusyId(req.id);
+  const confirmApprove = async (e) => {
+    e.preventDefault();
+    if (!approvingReq) return;
+    setBusyId(approvingReq.id);
     setError('');
     try {
-      await apiRequest(`/super-admin/partner-deposits/requests/${req.id}/approve`, {
+      const body = approveLimitOverride.trim() !== '' ? { approvedStockLimit: Number(approveLimitOverride) } : {};
+      await apiRequest(`/super-admin/partner-deposits/requests/${approvingReq.id}/approve`, {
         method: 'POST',
         auth: true,
-        body: {},
+        body,
       });
+      setApprovingReq(null);
+      setApproveLimitOverride('');
       await load();
       onChanged?.();
     } catch (err) {
@@ -264,7 +271,7 @@ export default function DepositRequestsQueue({ onChanged, onPendingCount }) {
                         <button
                           type="button"
                           disabled={busyId === r.id}
-                          onClick={() => handleApprove(r)}
+                          onClick={() => { setApprovingReq(r); setApproveLimitOverride(''); }}
                           className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-2.5 py-1.5 text-[11px] font-bold text-white cursor-pointer"
                         >
                           <CheckCircle2 size={13} /> Approve
@@ -300,6 +307,36 @@ export default function DepositRequestsQueue({ onChanged, onPendingCount }) {
           </div>
         )}
       </div>
+
+      {/* Approve Confirmation Modal */}
+      {approvingReq && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" onClick={() => setApprovingReq(null)}>
+          <form onSubmit={confirmApprove} onClick={(e) => e.stopPropagation()} className="w-full max-w-sm bg-white rounded-2xl p-5 shadow-2xl space-y-3">
+            <h4 className="text-sm font-black text-slate-900">Approve Security Deposit</h4>
+            <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 text-xs space-y-1">
+              <p className="font-extrabold text-slate-900">{approvingReq.partner?.name} <span className="font-mono text-[11px] text-slate-500">({approvingReq.partner?.humanId})</span></p>
+              <p className="text-emerald-800 font-black text-base">+{rupees(approvingReq.amount)}</p>
+              <p className="text-slate-600">{approvingReq.paymentMethod}{approvingReq.paymentReference ? ` · UTR: ${approvingReq.paymentReference}` : ''}</p>
+            </div>
+            <Field label="Optional: Override total Approved Limit (₹)">
+              <input
+                type="number"
+                min={0}
+                value={approveLimitOverride}
+                onChange={(e) => setApproveLimitOverride(e.target.value)}
+                placeholder="Leave blank to add amount automatically"
+                className={inputClass}
+              />
+            </Field>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setApprovingReq(null)} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 cursor-pointer">Cancel</button>
+              <button type="submit" disabled={busyId === approvingReq.id} className="rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50">
+                {busyId === approvingReq.id ? 'Approving…' : 'Confirm Approve'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Reject Reason Modal */}
       {rejectingId && (

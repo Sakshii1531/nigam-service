@@ -576,6 +576,21 @@ const BookingFlow = () => {
     }
   }, [timeGroup]);
 
+  // Clear a selected time slot if switching to Today makes it already passed.
+  // Declared here (above all early returns) to satisfy React's Rules of Hooks.
+  useEffect(() => {
+    const endHours = { Morning: 11, Afternoon: 15, Evening: 19 };
+    const endHour = endHours[timeGroup];
+    if (!endHour || !selectedDate) return;
+    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const today = new Date();
+    const todayStr = `${days[today.getDay()]} ${today.getDate()} ${months[today.getMonth()]}`;
+    if (selectedDate === todayStr && today.getHours() >= endHour) {
+      setTimeGroup("");
+    }
+  }, [selectedDate, timeGroup]);
+
   // Auto-scroll date pill container to the beginning when selected date changes
   useEffect(() => {
     if (selectedDate && dateScrollContainerRef.current) {
@@ -976,15 +991,6 @@ const BookingFlow = () => {
       endHour: 19,
     },
   ];
-
-  // Clear a selected time slot if switching to Today makes it already passed.
-  useEffect(() => {
-    if (!isSelectedDateToday || !timeGroup) return;
-    const chosen = TIME_GROUPS.find((tg) => tg.id === timeGroup);
-    if (chosen?.endHour != null && new Date().getHours() >= chosen.endHour) {
-      setTimeGroup("");
-    }
-  }, [isSelectedDateToday, timeGroup]);
 
   // ── Navigation helpers ─────────────────────────────────────────────────────
   const goNext = () => {

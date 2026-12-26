@@ -137,6 +137,19 @@ const Requests = () => {
         const lat = addr?.latitude ?? item.customerLocation?.latitude ?? null;
         const lng = addr?.longitude ?? item.customerLocation?.longitude ?? null;
 
+          const techPhotoUrls = new Set(
+            Object.values(item.job?.diagnosis?.photos || {}).filter(
+              (u) => typeof u === 'string' && u.trim().length > 0,
+            ),
+          );
+          const customerAttachments = (item.attachments || []).filter(
+            (url) => !techPhotoUrls.has(url),
+          );
+          const isCompletedRecord =
+            item.status === 'Closed' ||
+            bk?.status === 'Completed' ||
+            item.job?.activeStep === 'completed';
+
         return {
           id: item.id || item._id,
           raw: item,
@@ -147,8 +160,8 @@ const Requests = () => {
           customerPhone: bk?.mobile || item.user?.phone || null,
           product: item.category || 'Appliance Service',
           brand: item.brand?.name || bk?.brand || 'Nigam Care',
-          status: item.status,
-          bucket: STATUS_BUCKET[item.status] || item.status,
+          status: isCompletedRecord ? 'Completed' : item.status,
+          bucket: isCompletedRecord ? 'Completed' : (STATUS_BUCKET[item.status] || item.status),
           priority: item.priority || 'Medium',
           date: item.createdAt
             ? new Date(item.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -166,7 +179,7 @@ const Requests = () => {
           warranty: item.warranty || 'Out of Warranty',
           model: item.model || 'Universal',
           serialNo: item.serialNo || null,
-          attachments: item.attachments || [],
+          attachments: customerAttachments,
           timeline: item.timeline || [],
 
           // Cancellation details

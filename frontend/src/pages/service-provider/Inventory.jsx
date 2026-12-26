@@ -273,9 +273,11 @@ const Inventory = () => {
                         ? 'bg-emerald-100 text-emerald-700'
                         : req.status === 'Rejected'
                           ? 'bg-rose-100 text-rose-700'
-                          : 'bg-amber-100 text-amber-700'
+                          : req.mode === 'razorpay'
+                            ? 'bg-slate-200 text-slate-600'
+                            : 'bg-amber-100 text-amber-700'
                     }`}>
-                      {req.status}
+                      {req.status === 'Pending' && req.mode === 'razorpay' ? 'Unpaid' : req.status}
                     </span>
                   </div>
                 ))}
