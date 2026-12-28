@@ -116,16 +116,48 @@ const getCategoryIcon = (category, serviceName) => {
   return iconAc;
 };
 
+function effectiveTotal(booking) {
+  if (booking?.finalBill?.total != null) return booking.finalBill.total;
+  const base = Number(booking?.commercial?.finalAmount ?? booking?.totalPrice ?? 0);
+  const parts = Number(booking?.approvedSparePartsTotal || 0);
+  return Math.round((base + parts) * 100) / 100;
+}
+
 /** Billing lines from the booking's frozen commercial snapshot (docs/master-catalogue Phase 4). */
 function billingRows(booking) {
   const c = booking.commercial;
-  if (!c) return [{ label: "Total Payable", amount: booking.totalPrice ?? 0, total: true }];
+  if (booking.finalBill?.lines?.length) {
+    const rows = booking.finalBill.lines.map((l) => ({
+      label: l.kind === "part" ? `Spare part: ${l.label}` : l.label,
+      amount: l.covered ? 0 : Number(l.amount || 0),
+    }));
+    if (booking.finalBill.alreadyPaid > 0) {
+      rows.push({ label: "Already paid", amount: -Number(booking.finalBill.alreadyPaid) });
+    }
+    rows.push({ label: "Total Payable", amount: Number(booking.finalBill.total || 0), total: true });
+    return rows;
+  }
+  if (!c) {
+    const rows = [{ label: "Service Total", amount: booking.totalPrice ?? 0 }];
+    if (booking.approvedSpareParts?.length) {
+      for (const sp of booking.approvedSpareParts) {
+        rows.push({ label: `Spare part: ${sp.name} (incl. ${sp.gstPercent}% GST)`, amount: sp.customerTotal });
+      }
+    }
+    rows.push({ label: "Total Payable", amount: effectiveTotal(booking), total: true });
+    return rows;
+  }
   const rows = [{ label: `${c.offeringName} × ${c.quantity} (${formatRupees(c.unitPrice)} ${c.unitLabel || "per unit"})`, amount: c.baseAmount }];
   if (c.coverage?.amount > 0) rows.push({ label: `Covered — ${c.coverage.type}`, amount: -c.coverage.amount });
   if (c.discount?.amount > 0) rows.push({ label: `Coupon ${c.discount.code || ""}`.trim(), amount: -c.discount.amount });
   if (c.expressFee > 0) rows.push({ label: "Express fee", amount: c.expressFee });
   rows.push({ label: `GST (${c.gstPercent}%)`, amount: c.gstAmount });
-  rows.push({ label: "Total", amount: c.finalAmount, total: true });
+  if (booking.approvedSpareParts?.length) {
+    for (const sp of booking.approvedSpareParts) {
+      rows.push({ label: `Spare part: ${sp.name} (incl. ${sp.gstPercent}% GST)`, amount: sp.customerTotal });
+    }
+  }
+  rows.push({ label: "Total", amount: effectiveTotal(booking), total: true });
   if (c.coinsApplied > 0) rows.push({ label: "NCC coins used", amount: -c.coinsApplied });
   return rows;
 }
@@ -524,7 +556,7 @@ const BookingDetails = () => {
                   {booking.category || "Appliance Service"}
                 </span>
                 <span className="text-base font-black text-slate-900">
-                  {formatRupees(booking.totalPrice ?? 0)}
+                  {formatRupees(effectiveTotal(booking))}
                 </span>
               </div>
               <h2 className="text-sm md:text-base font-black text-slate-900 mt-0.5 truncate">

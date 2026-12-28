@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { Wrench } from 'lucide-react';
 import { resolveMediaUrl } from '../../lib/apiClient';
 
@@ -13,11 +14,29 @@ export const isImageIcon = (value) => {
  *
  * Admins upload these pictures (with the background removed), so they are drawn
  * as they are — no tile, no tint, `object-contain` on transparent. With no
- * picture uploaded the slot shows a neutral line icon, never text: anything
- * stored in the old "icon" field that is not a picture address (for example an
- * emoji typed in before pictures were supported) is ignored.
+ * picture uploaded (or if a remote image fails to load) the slot shows a
+ * neutral line icon, never text or a broken box.
  */
 export default function ItemIcon({ src, alt = '', className = 'w-6 h-6', fallback: Fallback = Wrench }) {
-  if (isImageIcon(src)) return <img src={resolveMediaUrl(src)} alt={alt} className={`${className} object-contain`} />;
+  const [failed, setFailed] = useState(false);
+  const imgRef = useRef(null);
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+  useEffect(() => {
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth === 0) setFailed(true);
+  }, [src]);
+  if (isImageIcon(src) && !failed) {
+    return (
+      <img
+        ref={imgRef}
+        src={resolveMediaUrl(src)}
+        alt={alt}
+        onError={() => setFailed(true)}
+        className={`${className} object-contain`}
+      />
+    );
+  }
   return <Fallback className={`${className} text-slate-400`} strokeWidth={1.6} aria-hidden="true" />;
 }

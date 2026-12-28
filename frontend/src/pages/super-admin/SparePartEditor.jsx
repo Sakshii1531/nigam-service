@@ -115,6 +115,11 @@ export default function SparePartEditor() {
   const save = async (e) => {
     e.preventDefault();
     setError('');
+    const parsedIncentive = form.incentivePercent === '' ? 0 : Number(form.incentivePercent);
+    if (!Number.isFinite(parsedIncentive) || parsedIncentive < 0 || parsedIncentive > 100) {
+      setError('Partner incentive must be between 0% and 100%.');
+      return;
+    }
     const body = {
       name: form.name.trim(),
       brand: form.brand.trim(),
@@ -136,7 +141,7 @@ export default function SparePartEditor() {
       customerPrice: form.customerPrice === '' ? null : Number(form.customerPrice),
       gstPercent: Number(form.gstPercent ?? 18),
       gstInclusive: Boolean(form.gstInclusive),
-      incentivePercent: Number(form.incentivePercent) || 0,
+      incentivePercent: parsedIncentive,
       hsnCode: form.hsnCode.trim(),
       reorderThreshold: Number(form.reorderThreshold) || 0,
       supplier: form.supplier.trim(),
@@ -294,10 +299,10 @@ export default function SparePartEditor() {
                     ))}
                   </div>
                 </Field>
-                <Field label="Partner Incentive Slab (%)" group className="sm:col-span-2">
-                  <div className="flex flex-wrap gap-1.5">
+                <Field label="Partner Incentive (%)" group className="sm:col-span-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {INCENTIVE_SLABS.map((slab) => {
-                      const active = Number(form.incentivePercent) === slab;
+                      const active = form.incentivePercent !== '' && Number(form.incentivePercent) === slab;
                       return (
                         <button
                           key={slab}
@@ -311,7 +316,24 @@ export default function SparePartEditor() {
                         </button>
                       );
                     })}
+                    <div className="relative flex items-center ml-1">
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="any"
+                        aria-label="Custom incentive percentage"
+                        value={form.incentivePercent}
+                        onChange={(e) => setForm((f) => ({ ...f, incentivePercent: e.target.value }))}
+                        placeholder="Custom"
+                        className="w-24 rounded-lg border border-slate-200 bg-slate-50 pl-2.5 pr-6 py-1.5 text-xs font-bold text-slate-900 outline-none focus:bg-white focus:border-[#0D47A1]"
+                      />
+                      <span className="pointer-events-none absolute right-2.5 text-xs font-bold text-slate-400">%</span>
+                    </div>
                   </div>
+                  {form.incentivePercent !== '' && (Number(form.incentivePercent) < 0 || Number(form.incentivePercent) > 100) && (
+                    <p className="mt-1 text-[11px] font-bold text-rose-600">Incentive must be between 0% and 100%.</p>
+                  )}
                 </Field>
               </div>
               <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-center">

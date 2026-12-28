@@ -119,7 +119,7 @@ export default function Inventory() {
       <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         <Topbar title="Spare Parts Catalogue & Inventory" subtitle="Central spare-parts master, subcategories, pricing, GST and partner incentive slabs" />
         <main className="p-6 space-y-5">
-          <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+          <div className="flex max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xs w-fit">
             {[
               { id: 'catalogue', label: 'Catalogue & Stock', Icon: Package },
               { id: 'subcategories', label: 'Categories & Subcategories', Icon: Layers },
@@ -132,7 +132,7 @@ export default function Inventory() {
                 key={tabId}
                 type="button"
                 onClick={() => setTab(tabId)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${
                   tab === tabId ? 'bg-[#0D47A1] text-white' : 'text-slate-600 hover:bg-slate-50'
                 }`}
               >
@@ -200,11 +200,12 @@ export default function Inventory() {
               <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-extrabold text-slate-900">Partner Incentive Slabs</h3>
-                  <p className="text-xs text-slate-500">Incentive is strictly calculated on Customer Selling Price (Ex-GST). Available slabs: 10% / 15% / 20% / 25% / 30%.</p>
+                  <p className="text-xs text-slate-500">Incentive is strictly calculated on Customer Selling Price (Ex-GST). Preset slabs: 10% / 15% / 20% / 25% / 30%, or any custom % (0–100%).</p>
                 </div>
                 <select aria-label="Filter by incentive slab" className={toolbarControlClass} value={filters.incentivePercent} onChange={setFilter('incentivePercent')}>
                   <option value="">All slabs</option>
                   {INCENTIVE_SLABS.map((s) => <option key={s} value={s}>{s}%</option>)}
+                  <option value="custom">Custom %</option>
                 </select>
               </div>
               <div className="overflow-x-auto">
@@ -220,7 +221,13 @@ export default function Inventory() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {rows.map((p) => (
+                    {rows.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="p-10 text-center text-xs font-semibold text-slate-400">
+                          {loading ? 'Loading parts…' : 'No parts match this incentive filter.'}
+                        </td>
+                      </tr>
+                    ) : rows.map((p) => (
                       <tr key={p.id} className="hover:bg-slate-50/70">
                         <td className="p-4">
                           <p className="font-extrabold text-slate-900">{p.name}</p>
@@ -285,6 +292,7 @@ export default function Inventory() {
               {INCENTIVE_SLABS.map((s) => (
                 <option key={s} value={s}>{s}% incentive</option>
               ))}
+              <option value="custom">Custom %</option>
             </select>
             <select aria-label="Stock" className={toolbarControlClass} value={filters.stock} onChange={setFilter('stock')}>
               <option value="">Any stock</option>

@@ -1,4 +1,4 @@
-import { SparePartCatalog } from './sparePartCatalog.model.js';
+import { SparePartCatalog, INCENTIVE_SLABS } from './sparePartCatalog.model.js';
 import { SparePartSubcategory } from './sparePartSubcategory.model.js';
 import { SparePartStockMovement } from './sparePartStockMovement.model.js';
 import { ApiError } from '../../middleware/errorHandler.js';
@@ -12,9 +12,26 @@ const escapeRegex = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'
 
 export async function listSpareParts({ page, limit, sort, search, category, subcategory, incentivePercent, brand, stock, status } = {}) {
   const query = {};
-  if (category) query.$or = [{ category }, { compatibleCategories: category }];
+  const extraAnd = [];
+  if (category) extraAnd.push({ $or: [{ category }, { compatibleCategories: category }] });
   if (subcategory) query.subcategory = subcategory;
-  if (incentivePercent !== undefined && incentivePercent !== '') query.incentivePercent = Number(incentivePercent);
+  if (incentivePercent !== undefined && incentivePercent !== '') {
+    if (incentivePercent === 'custom') {
+      // Legacy docs omit incentivePercent (defaulting to 10% in schema), so require
+      // an explicit stored value outside preset slabs.
+      query.incentivePercent = { $exists: true, $ne: null, $nin: INCENTIVE_SLABS };
+    } else if (Number(incentivePercent) === 10) {
+      extraAnd.push({
+        $or: [
+          { incentivePercent: 10 },
+          { incentivePercent: { $exists: false } },
+          { incentivePercent: null },
+        ],
+      });
+    } else {
+      query.incentivePercent = Number(incentivePercent);
+    }
+  }
   if (brand) query.brand = new RegExp(`^${escapeRegex(brand)}$`, 'i');
   if (status) query.isActive = status === 'active';
   if (stock === 'out') query.stock = { $lte: 0 };
@@ -22,12 +39,10 @@ export async function listSpareParts({ page, limit, sort, search, category, subc
   if (stock === 'low') query.$expr = { $and: [{ $gt: ['$stock', 0] }, { $lte: ['$stock', { $ifNull: ['$reorderThreshold', 5] }] }] };
   if (search) {
     const rx = new RegExp(escapeRegex(search.trim()), 'i');
-    const text = [{ name: rx }, { sku: rx }, { code: rx }, { hsnCode: rx }, { brand: rx }, { subcategory: rx }, { humanId: rx }, { compatibleModels: rx }];
-    if (query.$or) {
-      query.$and = [{ $or: query.$or }, { $or: text }];
-      delete query.$or;
-    } else query.$or = text;
+    extraAnd.push({ $or: [{ name: rx }, { sku: rx }, { code: rx }, { hsnCode: rx }, { brand: rx }, { subcategory: rx }, { humanId: rx }, { compatibleModels: rx }] });
   }
+  if (extraAnd.length === 1) Object.assign(query, extraAnd[0]);
+  else if (extraAnd.length > 1) query.$and = extraAnd;
   const { skip, limit: lim, page: pg, sort: sortObj } = parsePagination({ page, limit, sort });
   const [items, total, summary] = await Promise.all([
     SparePartCatalog.find(query).sort(sortObj).skip(skip).limit(lim),

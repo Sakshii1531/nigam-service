@@ -108,8 +108,14 @@ const BookingSuccess = () => {
         const res = await apiRequest(`/service-requests/${serviceRequestId}`, {
           auth: true,
         });
-        if (res?.humanId || res?.id) {
-          setBookingId(res?.humanId || res?.id);
+        const resolvedRef =
+          res?.booking?.humanId ||
+          res?.humanId ||
+          res?.bookingId ||
+          res?.id ||
+          serviceRequestId;
+        if (resolvedRef) {
+          setBookingId(resolvedRef);
         }
 
         const isReqAccepted = Boolean(

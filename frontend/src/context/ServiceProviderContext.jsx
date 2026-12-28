@@ -244,6 +244,8 @@ export const ServiceProviderProvider = ({ children }) => {
           sr?.booking?.completionOtp || sr?.completionOtp || null;
         return withWarranty({
           id: job.id || job._id,
+          humanId: job.humanId || null,
+          serviceRequestHumanId: sr?.humanId || null,
           createdAt: job.createdAt || sr?.acceptedAt || sr?.assignedAt || null,
           acceptedAt: sr?.acceptedAt || job.createdAt || null,
           assignedAt: job.assignedAt || sr?.assignedAt || job.createdAt || null,
@@ -306,7 +308,13 @@ export const ServiceProviderProvider = ({ children }) => {
             sr?.extendedWarrantyOrder?.claimsTotal ??
             null,
           address: sr?.booking?.address
-            ? `${sr.booking.address.house || ""}, ${sr.booking.address.landmark || ""}, ${sr.booking.address.city || ""} ${sr.booking.address.pincode || ""}`
+            ? [
+                sr.booking.address.house,
+                sr.booking.address.landmark || sr.booking.address.area,
+                [sr.booking.address.city, sr.booking.address.pincode].filter(Boolean).join(" "),
+              ]
+                .filter(Boolean)
+                .join(", ") || "Customer Address"
             : "Customer Address",
           latitude:
             sr?.booking?.address?.latitude ??

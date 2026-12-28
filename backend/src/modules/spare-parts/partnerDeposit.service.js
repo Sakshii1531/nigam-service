@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import { ServiceProvider } from '../service-provider/serviceProvider.model.js';
 import { ServiceProviderInventoryItem } from '../service-provider/serviceProviderInventoryItem.model.js';
 import { SparePartCatalog } from '../super-admin/sparePartCatalog.model.js';
-import { PartnerSecurityDeposit } from './partnerSecurityDeposit.model.js';
+import { PartnerSecurityDeposit, DEPOSIT_PRESETS } from './partnerSecurityDeposit.model.js';
 import { PartnerDepositLedger } from './partnerDepositLedger.model.js';
 import { PartnerDepositRequest } from './partnerDepositRequest.model.js';
 import { Payment } from '../payments-wallet/payment.model.js';
@@ -26,6 +26,14 @@ export const MAX_SELF_SERVICE_DEPOSIT = 500000;
 export async function getDepositPaymentInfo() {
   const settings = await PlatformSettings.findOne().select('depositPaymentInfo').lean().catch(() => null);
   const info = settings?.depositPaymentInfo || {};
+  const minAmount = Math.max(1, round2(info.minDepositAmount ?? MIN_SELF_SERVICE_DEPOSIT));
+  const rawMax = round2(info.maxDepositAmount ?? MAX_SELF_SERVICE_DEPOSIT);
+  const maxAmount = Math.max(minAmount, rawMax);
+  const rawPresets = Array.isArray(info.depositPresets) && info.depositPresets.length > 0
+    ? info.depositPresets
+    : DEPOSIT_PRESETS;
+  const presets = [...new Set(rawPresets.map((n) => round2(Number(n))).filter((n) => Number.isFinite(n) && n > 0))].sort((a, b) => a - b);
+
   return {
     upiId: info.upiId || process.env.NCC_DEPOSIT_UPI_ID || '',
     accountName: info.accountName || process.env.NCC_DEPOSIT_ACCOUNT_NAME || 'Nigam Care Company',
@@ -33,21 +41,44 @@ export async function getDepositPaymentInfo() {
     accountNumber: info.accountNumber || process.env.NCC_DEPOSIT_ACCOUNT_NO || '',
     ifscCode: info.ifscCode || process.env.NCC_DEPOSIT_IFSC || '',
     onlineEnabled: Boolean(isRazorpayConfigured || env.nodeEnv !== 'production'),
-    minAmount: MIN_SELF_SERVICE_DEPOSIT,
+    minAmount,
+    maxAmount,
+    presets: presets.length > 0 ? presets : [...DEPOSIT_PRESETS],
   };
 }
 
 export async function updateDepositPaymentInfo(input, actorId) {
+  const existing = await getDepositPaymentInfo();
+  const minDepositAmount = input.minAmount != null ? round2(Number(input.minAmount)) : existing.minAmount;
+  const maxDepositAmount = input.maxAmount != null ? round2(Number(input.maxAmount)) : existing.maxAmount;
+  if (!Number.isFinite(minDepositAmount) || minDepositAmount < 1) {
+    throw new ApiError(400, 'Minimum deposit amount must be at least ₹1.');
+  }
+  if (!Number.isFinite(maxDepositAmount) || maxDepositAmount < minDepositAmount) {
+    throw new ApiError(400, 'Maximum deposit amount must be greater than or equal to the minimum.');
+  }
+  let depositPresets = existing.presets;
+  if (Array.isArray(input.presets)) {
+    const cleaned = [...new Set(input.presets.map((n) => round2(Number(n))).filter((n) => Number.isFinite(n) && n >= minDepositAmount && n <= maxDepositAmount))].sort((a, b) => a - b);
+    if (cleaned.length === 0) {
+      throw new ApiError(400, `Add at least one preset amount between ₹${minDepositAmount.toLocaleString('en-IN')} and ₹${maxDepositAmount.toLocaleString('en-IN')}.`);
+    }
+    depositPresets = cleaned;
+  }
+
   const settings = await PlatformSettings.findOneAndUpdate(
     {},
     {
       $set: {
         depositPaymentInfo: {
-          upiId: String(input.upiId || '').trim(),
-          accountName: String(input.accountName || '').trim(),
-          bankName: String(input.bankName || '').trim(),
-          accountNumber: String(input.accountNumber || '').trim(),
-          ifscCode: String(input.ifscCode || '').trim().toUpperCase(),
+          upiId: input.upiId !== undefined ? String(input.upiId || '').trim() : existing.upiId,
+          accountName: input.accountName !== undefined ? String(input.accountName || '').trim() : existing.accountName,
+          bankName: input.bankName !== undefined ? String(input.bankName || '').trim() : existing.bankName,
+          accountNumber: input.accountNumber !== undefined ? String(input.accountNumber || '').trim() : existing.accountNumber,
+          ifscCode: input.ifscCode !== undefined ? String(input.ifscCode || '').trim().toUpperCase() : existing.ifscCode,
+          minDepositAmount,
+          maxDepositAmount,
+          depositPresets,
         },
       },
     },
@@ -56,7 +87,7 @@ export async function updateDepositPaymentInfo(input, actorId) {
 
   await logAudit({
     user: actorId,
-    action: 'Updated NCC deposit payment instructions (UPI / Bank)',
+    action: `Updated NCC deposit settings (Min ₹${minDepositAmount}, Max ₹${maxDepositAmount}, Presets: ${depositPresets.join(', ')})`,
     type: 'Finance',
     entityType: 'PlatformSettings',
     entityId: settings._id,
@@ -426,12 +457,13 @@ export async function adjustOrSettleDeposit(serviceProviderId, { action, amount 
 export async function initiateOnlineDeposit(serviceProviderId, userId, { amount, partnerNote = '' }) {
   const provider = await ServiceProvider.findById(serviceProviderId).select('_id humanId name phone user');
   if (!provider) throw new ApiError(404, 'Partner not found');
+  const { minAmount, maxAmount } = await getDepositPaymentInfo();
   const amt = round2(Number(amount || 0));
-  if (!Number.isFinite(amt) || amt < MIN_SELF_SERVICE_DEPOSIT) {
-    throw new ApiError(400, `Minimum deposit amount is ₹${MIN_SELF_SERVICE_DEPOSIT}`);
+  if (!Number.isFinite(amt) || amt < minAmount) {
+    throw new ApiError(400, `Minimum deposit amount is ₹${minAmount.toLocaleString('en-IN')}`);
   }
-  if (amt > MAX_SELF_SERVICE_DEPOSIT) {
-    throw new ApiError(400, `Maximum single online deposit is ₹${MAX_SELF_SERVICE_DEPOSIT.toLocaleString('en-IN')}`);
+  if (amt > maxAmount) {
+    throw new ApiError(400, `Maximum single online deposit is ₹${maxAmount.toLocaleString('en-IN')}`);
   }
 
   const request = await PartnerDepositRequest.create({
@@ -598,9 +630,13 @@ export async function submitManualDepositProof(serviceProviderId, { amount, paym
   const provider = await ServiceProvider.findById(serviceProviderId).select('_id humanId name');
   if (!provider) throw new ApiError(404, 'Partner not found');
 
+  const { minAmount, maxAmount } = await getDepositPaymentInfo();
   const amt = round2(Number(amount || 0));
-  if (!Number.isFinite(amt) || amt < MIN_SELF_SERVICE_DEPOSIT) {
-    throw new ApiError(400, `Minimum deposit amount is ₹${MIN_SELF_SERVICE_DEPOSIT}`);
+  if (!Number.isFinite(amt) || amt < minAmount) {
+    throw new ApiError(400, `Minimum deposit amount is ₹${minAmount.toLocaleString('en-IN')}`);
+  }
+  if (amt > maxAmount) {
+    throw new ApiError(400, `Maximum single deposit submission is ₹${maxAmount.toLocaleString('en-IN')}`);
   }
   const ref = String(paymentReference || '').trim();
   if (ref.length < 6) throw new ApiError(400, 'Enter a valid UTR / transaction reference (at least 6 characters).');

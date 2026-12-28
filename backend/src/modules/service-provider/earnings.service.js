@@ -4,6 +4,7 @@ import { Payout } from './payout.model.js';
 import { Job } from './job.model.js';
 import { PlatformSettings } from '../super-admin/platformSettings.model.js';
 import { ServiceProvider } from './serviceProvider.model.js';
+import { PartnerWalletTransaction } from '../spare-parts/partnerWalletTransaction.model.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { partnerB2b2cSummary } from '../partner-warranty/b2b2cPayout.service.js';
 import { parsePagination, paginationMeta } from '../../utils/pagination.js';
@@ -92,20 +93,35 @@ export async function listRecentEarnings(serviceProviderId, { page, limit } = {}
     Job.countDocuments(query),
   ]);
 
-  const items = jobs.map((job) => ({
-    id: job.id,
-    title: job.serviceRequest?.category
-      ? `${job.serviceRequest.category} — ${job.type}`
-      : job.type,
-    reference: job.serviceRequest?.humanId || null,
-    type: job.type,
-    amount: job.billingEstimate?.serviceProviderEarnings || 0,
-    paymentMethod: job.paymentMethod || null,
-    completedAt: job.updatedAt,
-    // B2B2C: paid by NCC's manual settlement, not from the balance.
-    isB2B2C: Boolean(job.warrantyClaim),
-    settlementStatus: job.warrantyClaim ? job.settlement?.status || 'unsettled' : null,
-  }));
+  const jobIds = jobs.map((j) => j._id);
+  const incentiveRows = jobIds.length
+    ? await PartnerWalletTransaction.aggregate([
+        { $match: { serviceProvider: new mongoose.Types.ObjectId(serviceProviderId), job: { $in: jobIds }, type: 'SPARE_PARTS_INCENTIVE' } },
+        { $group: { _id: '$job', total: { $sum: '$amount' } } },
+      ])
+    : [];
+  const incentiveByJob = new Map(incentiveRows.map((r) => [String(r._id), Number(r.total || 0)]));
+
+  const items = jobs.map((job) => {
+    const servicePayout = Number(job.billingEstimate?.serviceProviderEarnings || 0);
+    const sparePartsIncentive = incentiveByJob.get(String(job._id)) || 0;
+    return {
+      id: job.id,
+      title: job.serviceRequest?.category
+        ? `${job.serviceRequest.category} — ${job.type}`
+        : job.type,
+      reference: job.serviceRequest?.humanId || null,
+      type: job.type,
+      servicePayout,
+      sparePartsIncentive,
+      amount: Math.round((servicePayout + sparePartsIncentive) * 100) / 100,
+      paymentMethod: job.paymentMethod || null,
+      completedAt: job.updatedAt,
+      // B2B2C: paid by NCC's manual settlement, not from the balance.
+      isB2B2C: Boolean(job.warrantyClaim),
+      settlementStatus: job.warrantyClaim ? job.settlement?.status || 'unsettled' : null,
+    };
+  });
 
   return { items, meta: paginationMeta({ page: pg, limit: lim, total }) };
 }
@@ -133,16 +149,25 @@ export async function getServiceProviderAnalytics(serviceProviderId, { days = 30
   prevStart.setUTCHours(0, 0, 0, 0);
 
   async function windowStats(from, to) {
-    const jobs = await Job.find({ serviceProvider: serviceProviderId, createdAt: { $gte: from, $lte: to } })
-      .populate({ path: 'serviceRequest', select: 'category' });
+    const [jobs, incentiveTxns] = await Promise.all([
+      Job.find({ serviceProvider: serviceProviderId, createdAt: { $gte: from, $lte: to } })
+        .populate({ path: 'serviceRequest', select: 'category' }),
+      PartnerWalletTransaction.find({
+        serviceProvider: new mongoose.Types.ObjectId(serviceProviderId),
+        type: 'SPARE_PARTS_INCENTIVE',
+        createdAt: { $gte: from, $lte: to },
+      }).select('amount createdAt').lean(),
+    ]);
 
     const completed = jobs.filter((j) => j.activeStep === 'completed');
+    const incentiveTotal = incentiveTxns.reduce((sum, t) => sum + Number(t.amount || 0), 0);
     return {
-      earnings: completed.reduce((sum, j) => sum + (j.billingEstimate?.serviceProviderEarnings || 0), 0),
+      earnings: completed.reduce((sum, j) => sum + (j.billingEstimate?.serviceProviderEarnings || 0), 0) + incentiveTotal,
       completedCount: completed.length,
       assignedCount: jobs.length,
       completionRate: jobs.length ? Math.round((completed.length / jobs.length) * 100) : null,
       completedJobs: completed,
+      incentiveTxns,
     };
   }
 
@@ -172,6 +197,10 @@ export async function getServiceProviderAnalytics(serviceProviderId, { days = 30
   for (const job of current.completedJobs) {
     const key = new Date(job.updatedAt).toISOString().slice(0, 10);
     dailyMap[key] = (dailyMap[key] || 0) + (job.billingEstimate?.serviceProviderEarnings || 0);
+  }
+  for (const txn of current.incentiveTxns || []) {
+    const key = new Date(txn.createdAt).toISOString().slice(0, 10);
+    dailyMap[key] = (dailyMap[key] || 0) + Number(txn.amount || 0);
   }
   const daily = [];
   for (let i = 0; i < days; i += 1) {
@@ -208,18 +237,23 @@ export async function getServiceProviderAnalytics(serviceProviderId, { days = 30
  * cards on those screens are describing.
  */
 export async function getEarningsBreakdown(serviceProviderId) {
-  const [tally, paidOutRows, jobs] = await Promise.all([
+  const [tally, paidOutRows, jobs, incentiveAgg] = await Promise.all([
     getEarningsSummary(serviceProviderId),
     Payout.aggregate([
       { $match: { serviceProvider: new mongoose.Types.ObjectId(String(serviceProviderId)), status: 'Settled' } },
       { $group: { _id: null, base: { $sum: '$baseAmount' }, net: { $sum: '$netAmount' } } },
     ]),
     Job.find({ serviceProvider: serviceProviderId, activeStep: 'completed' }).select('type billingEstimate warrantyClaim'),
+    PartnerWalletTransaction.aggregate([
+      { $match: { serviceProvider: new mongoose.Types.ObjectId(String(serviceProviderId)), type: 'SPARE_PARTS_INCENTIVE' } },
+      { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
+    ]),
   ]);
 
   // Partner warranty (B2B2C) jobs are their own bucket, settled manually by
   // NCC and not part of `available` (docs/partner-warranty Phase 11).
   const b2b2c = await partnerB2b2cSummary(serviceProviderId);
+  const sparePartsIncentive = Number(incentiveAgg[0]?.total || 0);
 
   const split = { quick: { amount: 0, jobs: 0 }, invoice: { amount: 0, jobs: 0 } };
   for (const job of jobs) {
@@ -228,6 +262,7 @@ export async function getEarningsBreakdown(serviceProviderId) {
     bucket.amount += job.billingEstimate?.serviceProviderEarnings || 0;
     bucket.jobs += 1;
   }
+  split.quick.amount = Math.round((split.quick.amount + sparePartsIncentive) * 100) / 100;
 
   const holder = await ServiceProvider.findById(serviceProviderId).select('cashCollected cashRemitted').lean();
   const cashInHand = Math.max(0, Math.round(((holder?.cashCollected || 0) - (holder?.cashRemitted || 0)) * 100) / 100);
@@ -243,6 +278,7 @@ export async function getEarningsBreakdown(serviceProviderId) {
     // Settled B2B2C money is already in `withdrawn` (as a settled Invoice payout).
     lifetimeEarned: tally.total + withdrawn + b2b2c.pending.amount,
     split,
+    sparePartsIncentive,
     b2b2c,
     // Customer cash the partner is holding that still has to be handed to NCC.
     cashInHand,

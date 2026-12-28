@@ -622,6 +622,23 @@ export async function getBooking(userId, id) {
         amountToCollect: bill.amountToCollect,
       };
     }
+    // Even before the partner taps "Proceed to Invoice", expose approved
+    // spare parts so the customer booking screen reflects the updated total.
+    const approvedParts = (job.spareParts || []).filter(
+      (p) => p.checked && p.customerApprovalStatus !== 'Declined' && !job.customerSuppliedPart,
+    );
+    if (approvedParts.length > 0 && job.isD2C) {
+      json.approvedSpareParts = approvedParts.map((p) => ({
+        name: p.name,
+        sku: p.sku || '',
+        customerPriceExGst: Number(p.customerPriceExGst || p.price || 0),
+        gstPercent: Number(p.gstPercent ?? 18),
+        customerTotal: Number(p.customerTotal || p.price || 0),
+      }));
+      json.approvedSparePartsTotal = Math.round(
+        approvedParts.reduce((s, p) => s + Number(p.customerTotal || p.price || 0), 0) * 100,
+      ) / 100;
+    }
   }
   return json;
 }

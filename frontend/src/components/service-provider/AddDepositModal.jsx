@@ -1,16 +1,36 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X, Zap, UploadCloud, CheckCircle2, Copy, Check, Loader2, ShieldCheck } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
 import { payWithRazorpay } from '../../lib/razorpayCheckout';
 import { uploadImage } from '../../lib/uploadImage';
 
-const PRESETS = [5000, 10000, 15000, 20000, 50000];
+const DEFAULT_PRESETS = [5000, 10000, 15000, 20000, 50000];
 const fmtRs = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 export default function AddDepositModal({ open, onClose, paymentInfo = {}, partner = {}, onSuccess }) {
   const minAmount = Number(paymentInfo?.minAmount || 500);
+  const maxAmount = Number(paymentInfo?.maxAmount || 500000);
+  const presets = Array.isArray(paymentInfo?.presets) && paymentInfo.presets.length > 0
+    ? paymentInfo.presets
+    : DEFAULT_PRESETS;
   const [tab, setTab] = useState('online'); // 'online' | 'manual'
-  const [amount, setAmount] = useState('5000');
+  const [amount, setAmount] = useState(String(presets[0] || minAmount));
+
+  useEffect(() => {
+    if (open) {
+      setAmount(String(presets[0] || minAmount));
+      setErr('');
+    }
+  }, [open, minAmount, presets.join(',')]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
   const [method, setMethod] = useState('UPI');
   const [reference, setReference] = useState('');
   const [note, setNote] = useState('');
@@ -51,6 +71,10 @@ export default function AddDepositModal({ open, onClose, paymentInfo = {}, partn
       setErr(`Minimum deposit amount is ${fmtRs(minAmount)}.`);
       return;
     }
+    if (num > maxAmount) {
+      setErr(`Maximum deposit amount is ${fmtRs(maxAmount)}.`);
+      return;
+    }
     setBusy(true);
     setErr('');
     try {
@@ -80,6 +104,10 @@ export default function AddDepositModal({ open, onClose, paymentInfo = {}, partn
     const num = Number(amount);
     if (!Number.isFinite(num) || num < minAmount) {
       setErr(`Minimum deposit amount is ${fmtRs(minAmount)}.`);
+      return;
+    }
+    if (num > maxAmount) {
+      setErr(`Maximum deposit amount is ${fmtRs(maxAmount)}.`);
       return;
     }
     if (reference.trim().length < 6) {
@@ -162,7 +190,7 @@ export default function AddDepositModal({ open, onClose, paymentInfo = {}, partn
           <div className="space-y-2">
             <label className="text-[11px] font-bold text-slate-600 block">Select Amount (₹)</label>
             <div className="flex flex-wrap gap-1.5">
-              {PRESETS.map((val) => (
+              {presets.map((val) => (
                 <button
                   key={val}
                   type="button"
@@ -180,10 +208,10 @@ export default function AddDepositModal({ open, onClose, paymentInfo = {}, partn
             <input
               type="number"
               min={minAmount}
-              max={500000}
+              max={maxAmount}
               value={amount}
               onChange={(e) => { setAmount(e.target.value); setErr(''); }}
-              placeholder={`Custom amount (min ${fmtRs(minAmount)})`}
+              placeholder={`Custom amount (${fmtRs(minAmount)} – ${fmtRs(maxAmount)})`}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold text-slate-900 outline-none focus:bg-white focus:border-[#0D47A1]"
             />
           </div>
@@ -219,7 +247,7 @@ export default function AddDepositModal({ open, onClose, paymentInfo = {}, partn
               </button>
             </form>
           ) : (
-            <form onSubmit={handleSubmitProof} className="space-y-3">
+            <form noValidate onSubmit={handleSubmitProof} className="space-y-3">
               {/* NCC Payment Details */}
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
                 <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Pay NCC Account First</p>

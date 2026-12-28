@@ -120,7 +120,7 @@ export default function SparePartDetail() {
       <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         <Topbar title="Spare part" subtitle="Central inventory — details, pricing and stock history" />
         {toast && (
-          <div className="fixed top-20 right-6 z-50 bg-emerald-600 text-white px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-bold">
+          <div className="fixed bottom-6 right-6 z-50 bg-emerald-600 text-white px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-bold">
             <CheckCircle2 size={16} /> {toast}
           </div>
         )}
@@ -285,7 +285,7 @@ export default function SparePartDetail() {
               <aside className="space-y-5 xl:sticky xl:top-4">
                 <section className="bg-white rounded-2xl border border-slate-200/80 p-5">
                   <h2 className="text-sm font-extrabold text-slate-800 mb-3">Stock</h2>
-                  <p className="text-3xl font-black text-slate-900">{part.stock} <span className="text-sm font-bold text-slate-400">{part.unit || 'piece'}s</span></p>
+                  <p className="text-3xl font-black text-slate-900">{part.stock} <span className="text-sm font-bold text-slate-400">{part.stock === 1 ? (part.unit || 'piece') : `${part.unit || 'piece'}s`}</span></p>
                   <p className="text-xs text-slate-400 mt-1">Re-order at {part.reorderThreshold ?? 5} · worth {rupees(part.stockValue)} at cost</p>
                   <div className="grid grid-cols-3 gap-2 mt-4">
                     {Object.entries(ACTIONS).map(([type, { title, Icon }]) => (

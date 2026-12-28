@@ -46,8 +46,9 @@ const sparePartCatalogSchema = new mongoose.Schema(
     customerPrice: { type: Number, default: null, min: 0 },
     gstPercent: { type: Number, default: 18 },
     gstInclusive: { type: Boolean, default: false },
-    // Partner incentive slab (%) — calculated strictly on Customer Selling Price (Ex-GST).
-    incentivePercent: { type: Number, enum: [0, ...INCENTIVE_SLABS], default: 10 },
+    // Partner incentive (%) — preset slabs or any custom 0–100% value, calculated
+    // strictly on Customer Selling Price (Ex-GST).
+    incentivePercent: { type: Number, min: 0, max: 100, default: 10 },
     hsnCode: { type: String, trim: true },
     stock: { type: Number, default: 0 },
     // Re-order controls. The console rendered a fixed "Authorized Distributor:

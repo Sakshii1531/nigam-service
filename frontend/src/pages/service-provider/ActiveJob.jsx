@@ -452,6 +452,15 @@ const ActiveJob = () => {
   const [showAddServicesModal, setShowAddServicesModal] = useState(false);
   const [spareParts, setSpareParts] = useState([]);
   const [partAvailability, setPartAvailability] = useState("not_available");
+  useEffect(() => {
+    const hasInHandPart = spareParts.some(
+      (p) => p.checked && (p.inMyStock || Number(p.myStockQty || 0) > 0),
+    );
+    if (hasInHandPart && partAvailability === "not_available") {
+      setPartAvailability("serviceProvider_stock");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spareParts]);
   const [showAddPartsModal, setShowAddPartsModal] = useState(false);
   const [partSearchQuery, setPartSearchQuery] = useState("");
   // Staged copy of spareParts the Add Spare Parts modal edits — only written
@@ -1501,7 +1510,7 @@ const ActiveJob = () => {
                 Job Details
               </h1>
               <span className="text-[10px] text-white/70 block font-normal mt-0.5">
-                #{activeJob.id}
+                #{activeJob.humanId || activeJob.serviceRequestHumanId || activeJob.id}
               </span>
             </div>
             <button className="p-1.5 hover:bg-white/10 rounded-full transition-colors">
@@ -1537,7 +1546,7 @@ const ActiveJob = () => {
               Job Progress
             </h1>
             <span className="text-[10px] text-slate-600 block font-normal mt-0.5">
-              #{activeJob.id}
+              #{activeJob.humanId || activeJob.serviceRequestHumanId || activeJob.id}
             </span>
           </div>
 
@@ -3783,7 +3792,9 @@ const ActiveJob = () => {
                               ? "Verifying NCC coverage for selected parts. Parts covered under warranty will be FOC. Usually approved within 5 minutes."
                               : isAMC
                                 ? "Verifying if selected parts fall under your AMC plan scope. Usually approved within 5 minutes."
-                                : "We are verifying extended warranty coverage for your selected parts. Usually approved within 5 minutes."}
+                                : activeJob?.isD2C
+                                  ? "Waiting for the customer to approve the spare part estimate in their app before proceeding."
+                                  : "We are verifying extended warranty coverage for your selected parts. Usually approved within 5 minutes."}
                           </p>
                         </div>
 
@@ -3888,7 +3899,7 @@ const ActiveJob = () => {
                             Spare Part Required
                           </h1>
                           <span className="text-[10px] text-white/70 block font-normal mt-0.5">
-                            #{activeJob.id}
+                            #{activeJob.humanId || activeJob.serviceRequestHumanId || activeJob.id}
                           </span>
                         </div>
                       </div>
@@ -4339,7 +4350,7 @@ const ActiveJob = () => {
                     <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 text-left text-xs font-normal text-slate-600 space-y-2.5">
                       <div className="flex justify-between border-b border-slate-200/50 pb-2">
                         <span className="text-slate-600">Job Reference</span>
-                        <span className="text-[#052355]">#{activeJob.id}</span>
+                        <span className="text-[#052355]">#{activeJob.humanId || activeJob.serviceRequestHumanId || activeJob.id}</span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-slate-600">Status</span>
@@ -4392,7 +4403,7 @@ const ActiveJob = () => {
                             Job Details
                           </h1>
                           <span className="text-xs text-white/80 block font-normal mt-0.5">
-                            #{activeJob.id}
+                            #{activeJob.humanId || activeJob.serviceRequestHumanId || activeJob.id}
                           </span>
                         </div>
                       </div>
@@ -4420,7 +4431,7 @@ const ActiveJob = () => {
                         <div className="flex justify-between border-b border-slate-200/50 pb-2">
                           <span className="text-slate-600">Job Reference</span>
                           <span className="text-[#052355]">
-                            #{activeJob.id}
+                            #{activeJob.humanId || activeJob.serviceRequestHumanId || activeJob.id}
                           </span>
                         </div>
                         <div className="flex justify-between">
@@ -4467,7 +4478,7 @@ const ActiveJob = () => {
                             Job Details
                           </h1>
                           <span className="text-xs text-white/80 block font-normal mt-0.5">
-                            #{activeJob.id}
+                            #{activeJob.humanId || activeJob.serviceRequestHumanId || activeJob.id}
                           </span>
                         </div>
                         <button className="p-1 hover:bg-white/10 rounded-full transition-colors">

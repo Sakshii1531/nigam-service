@@ -73,7 +73,7 @@ function AssignPanel({ request, onAssigned, onToast }) {
     setError('');
     try {
       const res = await apiRequest(`/service-requests/${request.id}/assign`, { method: 'PATCH', auth: true, body: partner ? { serviceProvider: partner.id } : {} });
-      onToast(`${request.ref} offered to ${res?.serviceProvider?.name || partner?.name || 'the best partner'}. They have 40 seconds to accept in the partner app.`);
+      onToast(`${request.ref} offered to ${res?.serviceProvider?.name || partner?.name || 'the best partner'}. They have 60 seconds to accept in the partner app.`);
       onAssigned();
     } catch (err) {
       setError(err.message || 'Could not assign.');
@@ -286,7 +286,7 @@ const Assignment = () => {
           <div className="bg-white rounded-2xl border border-slate-200 p-5">
             <h2 className="text-base font-black text-slate-900">Assign partners to bookings</h2>
             <p className="text-sm text-slate-600 mt-1">
-              New bookings are offered to the nearest suitable partner automatically. Bookings below are still waiting. Click <b>Assign</b>, then either let the system pick the best partner or choose one yourself. A partner must accept within 40 seconds in the partner app; a booking nobody takes is cancelled after 30 minutes.
+              New bookings are offered to the nearest suitable partner automatically. Bookings below are still waiting. Click <b>Assign</b>, then either let the system pick the best partner or choose one yourself. A partner must accept within 60 seconds in the partner app; a booking nobody takes is cancelled after 30 minutes.
             </p>
           </div>
 

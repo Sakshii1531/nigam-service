@@ -85,6 +85,9 @@ function DepositDrawer({ partnerId, onClose, onChanged }) {
     }
   };
 
+  const presets = Array.isArray(detail?.paymentInfo?.presets) && detail.paymentInfo.presets.length > 0
+    ? detail.paymentInfo.presets
+    : PRESETS;
   const pctUsed = detail?.approvedStockLimit > 0
     ? Math.min(100, Math.round((detail.currentStockValueHeld / detail.approvedStockLimit) * 100))
     : 0;
@@ -128,7 +131,7 @@ function DepositDrawer({ partnerId, onClose, onChanged }) {
                 <div className="rounded-xl border border-slate-200 bg-white p-3">
                   <p className="text-[10px] font-bold uppercase text-slate-400">Stock Value Held</p>
                   <p className="mt-0.5 text-base font-black text-slate-800">{rupees(detail.currentStockValueHeld)}</p>
-                  <p className="text-[10px] text-slate-400">{detail.heldUnits} units held</p>
+                  <p className="text-[10px] text-slate-400">{detail.heldUnits} {detail.heldUnits === 1 ? 'unit' : 'units'} held</p>
                 </div>
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
                   <p className="text-[10px] font-bold uppercase text-emerald-700">Ordering Capacity</p>
@@ -183,7 +186,7 @@ function DepositDrawer({ partnerId, onClose, onChanged }) {
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {PRESETS.map((val) => (
+                  {presets.map((val) => (
                     <button
                       key={val}
                       type="button"

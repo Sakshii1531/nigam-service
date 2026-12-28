@@ -42,14 +42,17 @@ const platformSettingsSchema = new mongoose.Schema(
     // or was unavailable for. 0 disables the payment entirely.
     visitFeeAmount: { type: Number, default: 150 },
 
-    // NCC payment instructions shown to partners submitting manual UPI / Bank
-    // proof for their refundable spare-parts security deposit.
+    // NCC payment instructions & self-service limits shown to partners for
+    // their refundable spare-parts security deposit (Razorpay & manual proof).
     depositPaymentInfo: {
       upiId: { type: String, trim: true, default: '' },
       accountName: { type: String, trim: true, default: '' },
       bankName: { type: String, trim: true, default: '' },
       accountNumber: { type: String, trim: true, default: '' },
       ifscCode: { type: String, trim: true, default: '' },
+      minDepositAmount: { type: Number, min: 1, default: 500 },
+      maxDepositAmount: { type: Number, min: 1, default: 500000 },
+      depositPresets: { type: [Number], default: [5000, 10000, 15000, 20000, 50000] },
     },
 
     // Super Admin sidebar arrangement chosen in Settings → Sidebar:

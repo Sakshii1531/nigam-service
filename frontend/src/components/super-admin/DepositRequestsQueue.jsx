@@ -28,9 +28,19 @@ export default function DepositRequestsQueue({ onChanged, onPendingCount }) {
   const [rejectingId, setRejectingId] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
 
-  // Inline payment info config (NCC UPI / Bank shown to partners)
+  // Inline payment info & limits config (shown live in Partner App & Admin drawer)
   const [showInfoForm, setShowInfoForm] = useState(false);
-  const [payInfo, setPayInfo] = useState({ upiId: '', accountName: '', bankName: '', accountNumber: '', ifscCode: '' });
+  const [loadingInfo, setLoadingInfo] = useState(false);
+  const [payInfo, setPayInfo] = useState({
+    upiId: '',
+    accountName: '',
+    bankName: '',
+    accountNumber: '',
+    ifscCode: '',
+    minAmount: '500',
+    maxAmount: '500000',
+    presetsText: '5000, 10000, 15000, 20000, 50000',
+  });
   const [savingInfo, setSavingInfo] = useState(false);
   const [infoMsg, setInfoMsg] = useState('');
 
@@ -64,6 +74,7 @@ export default function DepositRequestsQueue({ onChanged, onPendingCount }) {
 
   useEffect(() => {
     if (!showInfoForm) return;
+    setLoadingInfo(true);
     apiRequest('/super-admin/partner-deposits/payment-info', { auth: true })
       .then((d) => d && setPayInfo({
         upiId: d.upiId || '',
@@ -71,8 +82,12 @@ export default function DepositRequestsQueue({ onChanged, onPendingCount }) {
         bankName: d.bankName || '',
         accountNumber: d.accountNumber || '',
         ifscCode: d.ifscCode || '',
+        minAmount: String(d.minAmount ?? 500),
+        maxAmount: String(d.maxAmount ?? 500000),
+        presetsText: Array.isArray(d.presets) && d.presets.length > 0 ? d.presets.join(', ') : '5000, 10000, 15000, 20000, 50000',
       }))
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoadingInfo(false));
   }, [showInfoForm]);
 
   const confirmApprove = async (e) => {
@@ -126,12 +141,38 @@ export default function DepositRequestsQueue({ onChanged, onPendingCount }) {
     setInfoMsg('');
     setError('');
     try {
-      await apiRequest('/super-admin/partner-deposits/payment-info', {
+      const presets = payInfo.presetsText
+        .split(',')
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      if (presets.length === 0) {
+        setError('Enter at least one preset amount (comma-separated numbers).');
+        setSavingInfo(false);
+        return;
+      }
+      const updated = await apiRequest('/super-admin/partner-deposits/payment-info', {
         method: 'PUT',
         auth: true,
-        body: payInfo,
+        body: {
+          upiId: payInfo.upiId,
+          accountName: payInfo.accountName,
+          bankName: payInfo.bankName,
+          accountNumber: payInfo.accountNumber,
+          ifscCode: payInfo.ifscCode,
+          minAmount: Number(payInfo.minAmount),
+          maxAmount: Number(payInfo.maxAmount),
+          presets,
+        },
       });
-      setInfoMsg('Payment instructions saved and shown live in the Partner App.');
+      if (updated?.presets) {
+        setPayInfo((p) => ({
+          ...p,
+          minAmount: String(updated.minAmount ?? p.minAmount),
+          maxAmount: String(updated.maxAmount ?? p.maxAmount),
+          presetsText: updated.presets.join(', '),
+        }));
+      }
+      setInfoMsg('Deposit settings saved and updated live in the Partner App & Admin drawer.');
     } catch (err) {
       setError(err.message || 'Could not save payment info.');
     } finally {
@@ -168,7 +209,7 @@ export default function DepositRequestsQueue({ onChanged, onPendingCount }) {
           onClick={() => setShowInfoForm((v) => !v)}
           className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer ${showInfoForm ? 'border-[#0D47A1] bg-blue-50 text-[#0D47A1]' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
         >
-          <Settings2 size={14} /> NCC UPI / Bank Info
+          <Settings2 size={14} /> Deposit Settings
         </button>
         <button type="button" onClick={load} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer">
           <RefreshCw size={14} /> Refresh
@@ -180,10 +221,16 @@ export default function DepositRequestsQueue({ onChanged, onPendingCount }) {
         <form onSubmit={savePaymentInfo} className="bg-white rounded-2xl border border-blue-200 p-4 space-y-3 shadow-xs">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-extrabold text-[#052355] flex items-center gap-1.5">
-              <Landmark size={14} className="text-[#0D47A1]" /> NCC Account Details (shown to partners on UPI / Bank Proof tab)
+              <Landmark size={14} className="text-[#0D47A1]" /> Deposit Settings (NCC UPI / Bank &amp; Amount Limits)
             </h4>
             <button type="button" onClick={() => setShowInfoForm(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer"><X size={16} /></button>
           </div>
+          {loadingInfo ? (
+            <div className="py-6 flex items-center justify-center gap-2 text-xs font-semibold text-slate-400">
+              <Loader2 size={15} className="animate-spin" /> Loading deposit settings…
+            </div>
+          ) : (
+            <>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Field label="UPI ID">
               <input className={inputClass} value={payInfo.upiId} onChange={(e) => setPayInfo((p) => ({ ...p, upiId: e.target.value }))} placeholder="ncc@upi" />
@@ -201,8 +248,21 @@ export default function DepositRequestsQueue({ onChanged, onPendingCount }) {
               <input className={inputClass} value={payInfo.ifscCode} onChange={(e) => setPayInfo((p) => ({ ...p, ifscCode: e.target.value.toUpperCase() }))} placeholder="HDFC0001234" />
             </Field>
           </div>
+          <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Field label="Minimum Deposit (₹)">
+              <input required type="number" min={1} className={inputClass} value={payInfo.minAmount} onChange={(e) => setPayInfo((p) => ({ ...p, minAmount: e.target.value }))} />
+            </Field>
+            <Field label="Maximum Deposit (₹)">
+              <input required type="number" min={1} className={inputClass} value={payInfo.maxAmount} onChange={(e) => setPayInfo((p) => ({ ...p, maxAmount: e.target.value }))} />
+            </Field>
+            <Field label="Preset Buttons (₹, comma-separated)">
+              <input required className={inputClass} value={payInfo.presetsText} onChange={(e) => setPayInfo((p) => ({ ...p, presetsText: e.target.value }))} placeholder="5000, 10000, 15000, 20000, 50000" />
+            </Field>
+          </div>
           {infoMsg && <p className="text-xs font-bold text-emerald-700">{infoMsg}</p>}
-          <PrimaryButton type="submit" disabled={savingInfo}>{savingInfo ? 'Saving…' : 'Save Payment Details'}</PrimaryButton>
+          <PrimaryButton type="submit" disabled={savingInfo}>{savingInfo ? 'Saving…' : 'Save Deposit Settings'}</PrimaryButton>
+            </>
+          )}
         </form>
       )}
 

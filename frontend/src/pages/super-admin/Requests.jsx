@@ -189,6 +189,7 @@ const Requests = () => {
 
           // Address & Location
           address: addr ? {
+            type: addr.type || '',
             house: addr.house || '',
             area: addr.landmark || addr.area || '',
             city: addr.city || item.zone || '',
@@ -201,8 +202,19 @@ const Requests = () => {
           latitude: lat,
           longitude: lng,
 
-          // Financial & Booking Schedule
-          totalPrice: bk?.totalPrice ?? null,
+          // Financial & Booking Schedule (prefer final billed/approved total over initial quote)
+          bookedPrice: bk?.totalPrice ?? null,
+          totalPrice:
+            item.job?.billingEstimate?.total != null
+              ? Number(item.job.billingEstimate.total)
+              : bk?.totalPrice != null
+                ? Number(bk.totalPrice) +
+                  (item.job?.isD2C && !item.job?.customerSuppliedPart
+                    ? (item.job?.spareParts || [])
+                        .filter((sp) => sp.checked && sp.customerApprovalStatus !== 'Declined')
+                        .reduce((s, sp) => s + Number(sp.customerTotal || sp.price || 0), 0)
+                    : 0)
+                : null,
           advanceAmount: bk?.advanceAmount ?? 0,
           advancePaid: Boolean(bk?.advancePaid),
           paymentMode: bk?.paymentMode || 'after',
@@ -502,16 +514,16 @@ const Requests = () => {
                               <span className="font-bold text-slate-800">{selectedRequest.address.house || '—'}</span>
                             </div>
                             <div>
+                              <span className="text-[10px] text-slate-400 block">Address Type</span>
+                              <span className="font-bold text-slate-800">{selectedRequest.address.type || '—'}</span>
+                            </div>
+                            <div>
                               <span className="text-[10px] text-slate-400 block">Landmark / Area</span>
                               <span className="font-bold text-slate-800">{selectedRequest.address.area || '—'}</span>
                             </div>
                             <div>
-                              <span className="text-[10px] text-slate-400 block">City</span>
-                              <span className="font-bold text-slate-800">{selectedRequest.address.city || '—'}</span>
-                            </div>
-                            <div>
-                              <span className="text-[10px] text-slate-400 block">Pincode</span>
-                              <span className="font-bold text-slate-800">{selectedRequest.address.pincode || '—'}</span>
+                              <span className="text-[10px] text-slate-400 block">City / Pincode</span>
+                              <span className="font-bold text-slate-800">{[selectedRequest.address.city, selectedRequest.address.pincode].filter(Boolean).join(' - ') || '—'}</span>
                             </div>
                           </div>
                         )}
@@ -743,8 +755,15 @@ const Requests = () => {
                         <div className="bg-white p-3 rounded-xl border border-slate-200/60">
                           <span className="text-[10px] text-slate-400 uppercase font-semibold block">Total Price</span>
                           <span className="font-black text-slate-900 text-sm mt-0.5 block">
-                            {selectedRequest.totalPrice != null ? `₹${selectedRequest.totalPrice}` : 'Calculated on diagnosis'}
+                            {selectedRequest.totalPrice != null ? `₹${Number(selectedRequest.totalPrice).toLocaleString('en-IN')}` : 'Calculated on diagnosis'}
                           </span>
+                          {selectedRequest.bookedPrice != null &&
+                            selectedRequest.totalPrice != null &&
+                            Number(selectedRequest.totalPrice) > Number(selectedRequest.bookedPrice) && (
+                              <span className="text-[10px] text-slate-500 font-semibold">
+                                Booked ₹{Number(selectedRequest.bookedPrice).toLocaleString('en-IN')} + approved parts
+                              </span>
+                            )}
                         </div>
                         <div className="bg-white p-3 rounded-xl border border-slate-200/60">
                           <span className="text-[10px] text-slate-400 uppercase font-semibold block">Advance Payment</span>
@@ -960,17 +979,17 @@ const Requests = () => {
           <div className="bg-white rounded-2xl border border-[#E2E8F0] overflow-hidden shadow-sm">
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
-                <thead className="bg-[#F8FAFC] text-[#64748B] text-xs uppercase">
+                <thead className="bg-[#F8FAFC] text-[#64748B] text-[11px] uppercase">
                   <tr>
-                    <th className="px-6 py-4">Ticket ID</th>
-                    <th className="px-6 py-4">Customer</th>
-                    <th className="px-6 py-4">Product</th>
-                    <th className="px-6 py-4">Brand</th>
-                    <th className="px-6 py-4">Priority</th>
-                    <th className="px-6 py-4">Status</th>
-                    <th className="px-6 py-4">Service Provider</th>
-                    <th className="px-6 py-4">Date</th>
-                    <th className="px-6 py-4 text-center">Actions</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Ticket ID</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Customer</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Product</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Brand</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Priority</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Status</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Partner</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Date</th>
+                    <th className="px-3 py-3 text-center whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
@@ -980,7 +999,7 @@ const Requests = () => {
                       className="hover:bg-[#F8FAFC] transition-colors cursor-pointer"
                       onClick={() => { setSelectedRequest(req); setShowDrawer(true); }}
                     >
-                      <td className="px-6 py-4 font-medium text-[#0D47A1]">
+                      <td className="px-3 py-3 font-medium text-[#0D47A1] whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <span>{req.ref}</span>
                           {req.isInstant && (
@@ -990,8 +1009,8 @@ const Requests = () => {
                           )}
                         </div>
                       </td>
-                      <td className="px-6 py-4 text-[#1E293B] font-medium">
-                        <div className="flex items-center gap-2">
+                      <td className="px-3 py-3 text-[#1E293B] font-medium">
+                        <div className="flex items-center gap-1.5">
                           <span>{req.customer}</span>
                           <span className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider ${
                             req.mode === 'B2B' ? 'bg-purple-50 text-purple-600 border border-purple-100' :
@@ -1001,9 +1020,9 @@ const Requests = () => {
                           </span>
                         </div>
                       </td>
-                      <td className="px-6 py-4 text-[#1E293B]">{req.product}</td>
-                      <td className="px-6 py-4 text-[#1E293B]">{req.brand}</td>
-                      <td className="px-6 py-4">
+                      <td className="px-3 py-3 text-[#1E293B]">{req.product}</td>
+                      <td className="px-3 py-3 text-[#1E293B]">{req.brand}</td>
+                      <td className="px-3 py-3">
                         <span className={`px-2 py-0.5 rounded text-xs font-semibold ${
                           req.priority === 'High' ? 'bg-red-50 text-red-600' :
                           req.priority === 'Medium' ? 'bg-yellow-50 text-yellow-600' :
@@ -1012,7 +1031,7 @@ const Requests = () => {
                           {req.priority}
                         </span>
                       </td>
-                      <td className="px-6 py-4">
+                      <td className="px-3 py-3">
                         <span className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${
                           req.bucket === 'Completed' ? 'bg-green-50 text-green-600' :
                           req.bucket === 'In Progress' ? 'bg-blue-50 text-blue-600' :
@@ -1023,9 +1042,9 @@ const Requests = () => {
                           {req.status === 'Closed' ? 'Completed' : req.status}
                         </span>
                       </td>
-                      <td className="px-6 py-4 text-[#1E293B] font-medium">{req.serviceProvider}</td>
-                      <td className="px-6 py-4 text-[#64748B]">{req.date}</td>
-                      <td className="px-6 py-4 text-center" onClick={(e) => e.stopPropagation()}>
+                      <td className="px-3 py-3 text-[#1E293B] font-medium">{req.serviceProvider}</td>
+                      <td className="px-3 py-3 text-[#64748B] whitespace-nowrap text-xs">{req.date}</td>
+                      <td className="px-3 py-3 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="flex gap-2 justify-center min-w-28 mx-auto">
                           <button 
                             onClick={() => { setSelectedRequest(req); setShowDrawer(true); }}

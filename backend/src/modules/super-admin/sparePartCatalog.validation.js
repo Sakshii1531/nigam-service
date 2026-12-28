@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { mediaUrl } from '../shared/mediaUrl.js';
-import { PART_UNITS, INCENTIVE_SLABS } from './sparePartCatalog.model.js';
+import { PART_UNITS } from './sparePartCatalog.model.js';
 
 const text = (max) => z.string().trim().max(max);
 
@@ -15,7 +15,7 @@ export const createSparePartSchema = z.object({
   customerPrice: z.coerce.number().min(0).nullable().optional(),
   gstPercent: z.coerce.number().min(0).max(28).optional(),
   gstInclusive: z.boolean().optional(),
-  incentivePercent: z.coerce.number().refine((n) => [0, ...INCENTIVE_SLABS].includes(n), 'Choose 10, 15, 20, 25, or 30%').optional(),
+  incentivePercent: z.coerce.number().min(0, 'Incentive must be between 0% and 100%').max(100, 'Incentive must be between 0% and 100%').optional(),
   hsnCode: text(20).optional(),
   stock: z.coerce.number().int().min(0).optional(),
   category: text(60).optional(),
@@ -53,7 +53,7 @@ export const listQuerySchema = z.object({
   search: z.string().optional(),
   category: z.string().optional(),
   subcategory: z.string().optional(),
-  incentivePercent: z.coerce.number().optional(),
+  incentivePercent: z.union([z.literal('custom'), z.coerce.number().min(0).max(100)]).optional(),
   brand: z.string().optional(),
   stock: z.enum(['in', 'low', 'out']).optional(),
   status: z.enum(['active', 'inactive']).optional(),

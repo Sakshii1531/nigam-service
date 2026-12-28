@@ -370,15 +370,21 @@ export async function getJobSummary(serviceProviderId) {
 
   const jobs = jobStats[0] || {};
   const ratings = ratingStats[0];
+  const incentiveAgg = await PartnerWalletTransaction.aggregate([
+    { $match: { serviceProvider: providerObjectId, type: 'SPARE_PARTS_INCENTIVE' } },
+    { $group: { _id: null, total: { $sum: '$amount' } } },
+  ]);
+  const sparePartsIncentiveTotal = Number(incentiveAgg[0]?.total || 0);
   const totalJobs = jobs.totalJobs || 0;
   const completedJobs = jobs.completedJobs || 0;
 
-  return {
-    totalJobs,
-    completedJobs,
-    inProgressJobs: jobs.inProgressJobs || 0,
-    completedToday: jobs.completedToday || 0,
-    lifetimeEarnings: jobs.lifetimeEarnings || 0,
+    return {
+      totalJobs,
+      completedJobs,
+      inProgressJobs: jobs.inProgressJobs || 0,
+      completedToday: jobs.completedToday || 0,
+      lifetimeEarnings: (jobs.lifetimeEarnings || 0) + sparePartsIncentiveTotal,
+      sparePartsIncentiveTotal,
     // Exclude active in-progress jobs from the denominator so ongoing work
     // isn't counted as an incomplete/failed job.
     completionRate:

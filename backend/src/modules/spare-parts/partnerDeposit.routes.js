@@ -21,7 +21,7 @@ const safeProofUrl = z
   );
 
 const initiateOnlineSchema = z.object({
-  amount: z.coerce.number().min(service.MIN_SELF_SERVICE_DEPOSIT, `Minimum deposit is ₹${service.MIN_SELF_SERVICE_DEPOSIT}`).max(service.MAX_SELF_SERVICE_DEPOSIT),
+  amount: z.coerce.number().positive('Enter a valid deposit amount'),
   partnerNote: z.string().trim().max(300).optional(),
 });
 
@@ -31,7 +31,7 @@ const verifyOnlineSchema = z.object({
 });
 
 const submitProofSchema = z.object({
-  amount: z.coerce.number().min(service.MIN_SELF_SERVICE_DEPOSIT, `Minimum deposit is ₹${service.MIN_SELF_SERVICE_DEPOSIT}`).max(service.MAX_SELF_SERVICE_DEPOSIT),
+  amount: z.coerce.number().positive('Enter a valid deposit amount'),
   paymentMethod: z.enum(['UPI', 'Bank Transfer']),
   paymentReference: z.string().trim().min(6, 'Enter UTR / Reference (min 6 characters)').max(120),
   proofImageUrl: safeProofUrl,
@@ -53,6 +53,9 @@ const paymentInfoSchema = z.object({
   bankName: z.string().trim().max(120).optional(),
   accountNumber: z.string().trim().max(60).optional(),
   ifscCode: z.string().trim().max(20).optional(),
+  minAmount: z.coerce.number().min(1).optional(),
+  maxAmount: z.coerce.number().min(1).optional(),
+  presets: z.array(z.coerce.number().positive()).max(10).optional(),
 });
 
 const recordDepositSchema = z.object({

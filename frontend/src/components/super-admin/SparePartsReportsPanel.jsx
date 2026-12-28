@@ -133,7 +133,7 @@ export default function SparePartsReportsPanel() {
                     <p className="text-[10.5px] font-mono text-slate-400">{t.partnerId}</p>
                   </td>
                   <td className="p-4">
-                    <span className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold ${
+                    <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10.5px] font-bold ${
                       t.type === 'SPARE_PARTS_INCENTIVE' ? 'bg-emerald-50 text-emerald-700' : 'bg-blue-50 text-[#0D47A1]'
                     }`}>
                       {t.type === 'SPARE_PARTS_INCENTIVE' ? 'Spare Parts Incentive' : 'Service Payout'}
@@ -160,6 +160,63 @@ export default function SparePartsReportsPanel() {
             </div>
           </div>
         )}
+      </div>
+
+      {/* Central Partner Stock Movements Ledger */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+        <div className="p-4 border-b border-slate-100">
+          <h3 className="text-sm font-extrabold text-slate-900">Recent Partner Stock Movements</h3>
+          <p className="text-xs text-slate-500">Latest deliveries, job consumptions (JOB_CONSUMED), and returns across all partners.</p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-black uppercase text-slate-500 tracking-wider">
+              <tr>
+                <th className="p-3.5">When</th>
+                <th className="p-3.5">Partner</th>
+                <th className="p-3.5">Part / SKU</th>
+                <th className="p-3.5">Movement</th>
+                <th className="p-3.5">Ref</th>
+                <th className="p-3.5 text-right">Qty</th>
+                <th className="p-3.5 text-right">Value</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {!summary?.recentLedger?.length ? (
+                <tr><td colSpan={7} className="p-8 text-center text-slate-400 font-semibold">No partner stock movements yet.</td></tr>
+              ) : summary.recentLedger.map((l) => (
+                <tr key={l.id} className="hover:bg-slate-50/70">
+                  <td className="p-3.5 whitespace-nowrap text-slate-500">
+                    {new Date(l.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  </td>
+                  <td className="p-3.5">
+                    <p className="font-bold text-slate-800">{l.partnerName}</p>
+                    <p className="text-[10px] font-mono text-slate-400">{l.partnerId}</p>
+                  </td>
+                  <td className="p-3.5">
+                    <p className="font-bold text-slate-800">{l.partName}</p>
+                    {l.sku && <p className="text-[10px] font-mono text-slate-400">{l.sku}</p>}
+                  </td>
+                  <td className="p-3.5">
+                    <span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      l.qtyChange >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                    }`}>
+                      {l.type}
+                    </span>
+                  </td>
+                  <td className="p-3.5 font-mono text-[11px] text-slate-600">{l.referenceId || '—'}</td>
+                  <td className="p-3.5 text-right font-black whitespace-nowrap">
+                    <span className={l.qtyChange >= 0 ? 'text-emerald-700' : 'text-rose-600'}>
+                      {l.qtyChange > 0 ? `+${l.qtyChange}` : l.qtyChange}
+                    </span>
+                    <span className="block text-[10px] font-normal text-slate-400">Bal: {l.qtyAfter}</span>
+                  </td>
+                  <td className="p-3.5 text-right font-semibold text-slate-700 whitespace-nowrap">{rupees(Math.abs(l.valueChange || 0))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
