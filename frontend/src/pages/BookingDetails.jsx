@@ -923,13 +923,22 @@ const BookingDetails = () => {
             {/* Spares if any */}
             {isSpareReq && (
               <div className="relative pl-5">
-                <div className="absolute -left-4.75 top-0 w-3.5 h-3.5 rounded-full bg-amber-500 border-2 border-white shadow-xs" />
-                <p className="text-xs font-black text-amber-900">
-                  Spare Parts In Transit
+                <div
+                  className={`absolute -left-4.75 top-0 w-3.5 h-3.5 rounded-full border-2 border-white shadow-xs ${
+                    isCompleted ? "bg-emerald-500" : "bg-amber-500"
+                  }`}
+                />
+                <p
+                  className={`text-xs font-black ${
+                    isCompleted ? "text-emerald-800" : "text-amber-900"
+                  }`}
+                >
+                  {isCompleted ? "Spare Parts Fitted" : "Spare Parts In Transit"}
                 </p>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Genuine parts requested from warehouse; technician will
-                  revisit to complete installation.
+                  {isCompleted
+                    ? "Genuine spare parts were approved and installed during the service."
+                    : "Genuine parts requested from warehouse; technician will revisit to complete installation."}
                 </p>
               </div>
             )}

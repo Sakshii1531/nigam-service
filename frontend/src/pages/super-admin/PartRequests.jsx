@@ -32,24 +32,54 @@ const STATUS_STYLES = {
 // and delivered. Two different ladders, picked by fulfillmentType.
 const FILTERS = ['All', 'Pending', 'Approved', 'Ready to Hand Over', 'Handed Over', 'Dispatched', 'Delivered', 'Received', 'Installed', 'Rejected'];
 
+const PAGE_SIZE = 25;
+const TIME_SLOTS = [
+  '08:00 AM - 11:00 AM',
+  '10:00 AM - 01:00 PM',
+  '12:00 PM - 03:00 PM',
+  '04:00 PM - 07:00 PM',
+];
+const tomorrowDateInput = () => {
+  const d = new Date(Date.now() + 86400000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
 const PartRequests = () => {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
-  const [brandApproval,setBrandApproval]=useState('');
+  const [brandApproval, setBrandApproval] = useState('');
   const [filter, setFilter] = useState('All');
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState({ total: 0, totalPages: 1, counts: {} });
   const [busyId, setBusyId] = useState(null);
 
   // Modal State for viewing spare part details
   const [selectedRequest, setSelectedRequest] = useState(null);
+  // Optional Revisit date/time picker modal for terminal handover (Handed Over / Delivered)
+  const [handoverModal, setHandoverModal] = useState(null); // { id, status }
+  const [revisitDate, setRevisitDate] = useState(tomorrowDateInput);
+  const [revisitSlot, setRevisitSlot] = useState('10:00 AM - 01:00 PM');
+  const [revisitNotes, setRevisitNotes] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest(`/super-admin/part-orders?limit=200${brandApproval ? `&brandApproval=${brandApproval}` : ''}${filter === 'All' ? '' : `&status=${filter}`}`, { auth: true });
-      const items = Array.isArray(data) ? data : [];
+      const qs = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
+      if (brandApproval) qs.set('brandApproval', brandApproval);
+      if (filter !== 'All') qs.set('status', filter);
+      const res = await apiRequest(`/super-admin/part-orders?${qs.toString()}`, { auth: true, envelope: true });
+      const items = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
       setRequests(items);
+      if (res?.meta) {
+        setMeta({
+          total: Number(res.meta.total ?? items.length),
+          totalPages: Number(res.meta.totalPages ?? 1),
+          counts: res.meta.counts || {},
+        });
+      }
 
       // If a modal is open, keep selectedRequest updated
       if (selectedRequest) {
@@ -62,7 +92,7 @@ const PartRequests = () => {
     } finally {
       setLoading(false);
     }
-  }, [filter,brandApproval]);
+  }, [filter, brandApproval, page]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -78,17 +108,29 @@ const PartRequests = () => {
     };
   }, [selectedRequest]);
 
-  const decide = async (id, status) => {
+  const decide = async (id, status, extraBody = null) => {
+    if ((status === 'Handed Over' || status === 'Delivered') && !extraBody) {
+      setRevisitDate(tomorrowDateInput());
+      setRevisitSlot('10:00 AM - 01:00 PM');
+      setRevisitNotes('');
+      setHandoverModal({ id, status });
+      return;
+    }
     setBusyId(id);
     try {
-      await apiRequest(`/super-admin/part-orders/${id}`, { method: 'PATCH', auth: true, body: { status } });
+      await apiRequest(`/super-admin/part-orders/${id}`, {
+        method: 'PATCH',
+        auth: true,
+        body: extraBody ? { status, ...extraBody } : { status },
+      });
+      setHandoverModal(null);
       setToast(
         status === 'Approved'
           ? 'Approved — request approved.'
           : status === 'Ready to Hand Over'
           ? 'Marked ready — part is ready to hand over to the service partner.'
           : status === 'Handed Over'
-          ? 'Handed over — parts given to service partner & revisit has been rescheduled!'
+          ? 'Handed over — stock updated & revisit has been rescheduled!'
           : status === 'Dispatched'
           ? 'Dispatched — spare parts are on the way to service partner.'
           : status === 'Delivered'
@@ -105,7 +147,10 @@ const PartRequests = () => {
   };
 
   const counts = FILTERS.reduce((acc, f) => {
-    acc[f] = f === 'All' ? requests.length : requests.filter((r) => r.status === f).length;
+    acc[f] =
+      meta.counts && Object.keys(meta.counts).length > 0
+        ? (meta.counts[f] ?? 0)
+        : (f === 'All' ? requests.length : requests.filter((r) => r.status === f).length);
     return acc;
   }, {});
 
@@ -119,7 +164,7 @@ const PartRequests = () => {
         />
 
         <div className="p-6 flex flex-col gap-5">
-          <label className="text-xs">Brand approval<select aria-label="Brand approval" value={brandApproval} onChange={e=>setBrandApproval(e.target.value)} className="ml-2 border rounded p-2"><option value="">All</option>{['Pending','Approved','Rejected','Not Required'].map(s=><option key={s}>{s}</option>)}</select></label>
+          <label className="text-xs">Brand approval<select aria-label="Brand approval" value={brandApproval} onChange={e=>{ setBrandApproval(e.target.value); setPage(1); }} className="ml-2 border rounded p-2"><option value="">All</option>{['Pending','Approved','Rejected','Not Required'].map(s=><option key={s}>{s}</option>)}</select></label>
           {toast && (
             <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold rounded-xl px-4 py-3 flex items-center gap-2 animate-in fade-in">
               <CheckCircle2 size={15} /> {toast}
@@ -135,12 +180,12 @@ const PartRequests = () => {
             {FILTERS.map((f) => (
               <button
                 key={f}
-                onClick={() => setFilter(f)}
+                onClick={() => { setFilter(f); setPage(1); }}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
                   filter === f ? 'bg-[#0D47A1] text-white border-[#0D47A1]' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                 }`}
               >
-                {f}{filter === f ? ` (${counts[f] ?? 0})` : ''}
+                {f} ({counts[f] ?? 0})
               </button>
             ))}
           </div>
@@ -343,9 +388,101 @@ const PartRequests = () => {
                 </table>
               </div>
             )}
+            {meta.totalPages > 1 && (
+              <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 bg-slate-50/60 text-xs text-slate-600">
+                <span>
+                  Page <strong>{page}</strong> of <strong>{meta.totalPages}</strong> · {meta.total} requests
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={page <= 1 || loading}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={page >= meta.totalPages || loading}
+                    onClick={() => setPage((p) => Math.min(meta.totalPages, p + 1))}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
+
+      {/* Revisit Date & Time Slot Picker Modal for Handed Over / Delivered */}
+      {handoverModal && (
+        <div className="fixed inset-0 z-[60] bg-slate-900/50 flex items-center justify-center p-4" onClick={() => setHandoverModal(null)}>
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-sm p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">Confirm {handoverModal.status} &amp; Revisit</h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">Choose the customer revisit date &amp; time slot.</p>
+              </div>
+              <button type="button" onClick={() => setHandoverModal(null)} className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="space-y-3 text-xs">
+              <label className="block">
+                <span className="font-bold text-slate-700">Revisit Date</span>
+                <input
+                  type="date"
+                  value={revisitDate}
+                  onChange={(e) => setRevisitDate(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                />
+              </label>
+              <label className="block">
+                <span className="font-bold text-slate-700">Time Slot</span>
+                <select
+                  value={revisitSlot}
+                  onChange={(e) => setRevisitSlot(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                >
+                  {TIME_SLOTS.map((slot) => (
+                    <option key={slot} value={slot}>{slot}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="font-bold text-slate-700">Notes (optional)</span>
+                <input
+                  type="text"
+                  value={revisitNotes}
+                  onChange={(e) => setRevisitNotes(e.target.value)}
+                  placeholder="Courier / handover details..."
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                />
+              </label>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setHandoverModal(null)} className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 cursor-pointer">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busyId === handoverModal.id}
+                onClick={() => decide(handoverModal.id, handoverModal.status, {
+                  scheduledDate: revisitDate || undefined,
+                  timeSlot: revisitSlot || undefined,
+                  notes: revisitNotes.trim() || undefined,
+                })}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-60 cursor-pointer"
+              >
+                {busyId === handoverModal.id ? 'Saving…' : `Confirm ${handoverModal.status}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Spare Part Details Modal */}
       {selectedRequest && (

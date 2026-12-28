@@ -6972,7 +6972,7 @@ const ActiveJob = () => {
                           </p>
                           <div className="flex flex-wrap items-center gap-1.5 mt-1">
                             <span className="text-xs font-semibold text-[#0D47A1]">
-                              ₹{part.price}
+                              ₹{part.price} <span className="text-[10px] font-medium text-slate-500">+ GST</span>
                             </span>
                             {part.inMyStock ? (
                               <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
@@ -6992,15 +6992,23 @@ const ActiveJob = () => {
                         </div>
                         <button
                           type="button"
-                          disabled={customerSuppliedPart || !part.inMyStock}
+                          disabled={customerSuppliedPart}
                           onClick={() => addPart(part)}
-                          title={part.inMyStock ? "Add from my NCC stock" : "Order this part from Inventory → Order first"}
+                          title={
+                            part.inMyStock
+                              ? "Add from my NCC stock"
+                              : part.stock > 0
+                                ? "Request from NCC Warehouse for this job"
+                                : "Request procurement for this job"
+                          }
                           className={`text-xs font-semibold px-3 py-1.5 rounded-xl transition-all shadow-xs shrink-0 ${
-                            customerSuppliedPart || !part.inMyStock
+                            customerSuppliedPart
                               ? "bg-slate-200 text-slate-400 cursor-not-allowed"
-                              : "bg-[#E3ECF9] hover:bg-[#c2d7f5] text-[#0D47A1] cursor-pointer"
+                              : part.inMyStock
+                                ? "bg-[#E3ECF9] hover:bg-[#c2d7f5] text-[#0D47A1] cursor-pointer"
+                                : "bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 cursor-pointer"
                           }`}>
-                          + Add
+                          {part.inMyStock ? "+ Add" : "+ Request"}
                         </button>
                       </div>
                     ))
@@ -7041,9 +7049,23 @@ const ActiveJob = () => {
                               price: Number(p.price) || 0,
                               supplyPrice: Number(p.partnerSupplyPrice || 0),
                               sku: p.sku || p.code || "",
+                              inMyStock: Boolean(p.inMyStock),
+                              stock: Number(p.stock || 0),
                               checked: true,
                             }));
                       setSelectedParts(checked);
+                      if (checked.length > 0) {
+                        const missingFromHand = checked.filter((p) => !p.inMyStock);
+                        if (missingFromHand.length > 0) {
+                          setPartAvailability(
+                            missingFromHand.every((p) => p.stock > 0)
+                              ? "warehouse"
+                              : "not_available",
+                          );
+                        } else {
+                          setPartAvailability("serviceProvider_stock");
+                        }
+                      }
                       closeModal();
                     }}
                     className="flex-1 bg-[#0D47A1] hover:bg-[#0A3F91] text-white font-semibold py-3 rounded-2xl text-sm transition-all shadow-md">

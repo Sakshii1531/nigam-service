@@ -4,6 +4,8 @@ import { Job } from '../service-provider/job.model.js';
 import { ServiceRequest } from '../service-requests/serviceRequest.model.js';
 import { Booking } from '../booking/booking.model.js';
 import { ServiceProvider } from '../service-provider/serviceProvider.model.js';
+import { SparePartCatalog } from './sparePartCatalog.model.js';
+import { PartnerStockLedger } from '../spare-parts/partnerStockLedger.model.js';
 import { emit as emitNotification } from '../notifications/notification.service.js';
 import { getIO } from '../../sockets/io.js';
 import { ApiError } from '../../middleware/errorHandler.js';
@@ -27,7 +29,12 @@ export async function listPartOrders({ status, orderSource, fulfillmentType, bra
   if (fulfillmentType) query.fulfillmentType = fulfillmentType;
 
   const { skip, limit: lim, page: pg, sort: sortObj } = parsePagination({ page, limit, sort });
-  const [items, total] = await Promise.all([
+  const countQuery = {};
+  if (brandApproval) countQuery['approval.brand.status'] = brandApproval;
+  if (orderSource) countQuery.orderSource = orderSource;
+  if (fulfillmentType) countQuery.fulfillmentType = fulfillmentType;
+
+  const [items, total, groupedCounts] = await Promise.all([
     PartOrder.find(query)
       .populate('serviceProvider', 'name phone')
       .populate({
@@ -39,9 +46,19 @@ export async function listPartOrders({ status, orderSource, fulfillmentType, bra
       .skip(skip)
       .limit(lim),
     PartOrder.countDocuments(query),
+    PartOrder.aggregate([
+      { $match: countQuery },
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]),
   ]);
 
-  return { items, meta: paginationMeta({ page: pg, limit: lim, total }) };
+  const counts = { All: 0 };
+  for (const row of groupedCounts) {
+    counts[row._id] = row.count;
+    counts.All += row.count;
+  }
+
+  return { items, meta: { ...paginationMeta({ page: pg, limit: lim, total }), counts } };
 }
 
 /**
@@ -79,8 +96,49 @@ export async function updatePartOrderStatus(partOrderId, { status, scheduledDate
     throw new ApiError(400, `'${status}' is not a valid status for a ${partOrder.fulfillmentType === 'in_stock' ? 'warehouse in-stock' : 'procurement'} part request.`);
   }
 
+  const previousStatus = partOrder.status;
   partOrder.status = status;
   await partOrder.save();
+
+  // Deduct central NCC warehouse stock & record ledger once on terminal handover
+  const isNowTerminalHandover =
+    (status === 'Handed Over' || status === 'Delivered') &&
+    previousStatus !== 'Handed Over' &&
+    previousStatus !== 'Delivered';
+  if (isNowTerminalHandover) {
+    const qty = Math.max(1, Number(partOrder.qty || 1));
+    let catalogPart = null;
+    if (partOrder.sku) {
+      catalogPart = await SparePartCatalog.findOne({ sku: String(partOrder.sku).toUpperCase() });
+    }
+    if (!catalogPart && partOrder.partName) {
+      catalogPart = await SparePartCatalog.findOne({ name: partOrder.partName });
+    }
+    if (catalogPart && partOrder.fulfillmentType === 'in_stock' && catalogPart.stock >= qty) {
+      catalogPart = await SparePartCatalog.findOneAndUpdate(
+        { _id: catalogPart._id, stock: { $gte: qty } },
+        { $inc: { stock: -qty } },
+        { new: true },
+      );
+    }
+    if (catalogPart && partOrder.serviceProvider) {
+      const unitSupply = Number(catalogPart.partnerSupplyPrice || 0);
+      await PartnerStockLedger.create({
+        serviceProvider: partOrder.serviceProvider,
+        part: catalogPart._id,
+        sku: catalogPart.sku || partOrder.sku || '',
+        partName: catalogPart.name || partOrder.partName || 'Spare Part',
+        type: 'DISPATCH_IN',
+        qtyChange: qty,
+        qtyAfter: qty,
+        unitSupplyPrice: unitSupply,
+        valueChange: Math.round(unitSupply * qty * 100) / 100,
+        referenceType: 'part_order',
+        referenceId: partOrder.humanId || String(partOrder._id),
+        note: `${status} for job part request`,
+      }).catch(() => {});
+    }
+  }
 
   if (partOrder.job) {
     const job = await Job.findById(partOrder.job);
@@ -119,13 +177,16 @@ export async function updatePartOrderStatus(partOrderId, { status, scheduledDate
       const [stepLabel, defaultNote] = REVISIT_STEP[status];
 
       if (job) {
-        job.activeStep = 'revisit_scheduled';
+        const shouldScheduleRevisit = ['Ready to Hand Over', 'Handed Over', 'Delivered'].includes(status);
+        if (shouldScheduleRevisit) {
+          job.activeStep = 'revisit_scheduled';
+        }
         job.revisit = {
-          scheduledDate: parsedDate,
-          partReceivedAt: ['Delivered','Handed Over'].includes(status) ? new Date() : job.revisit?.partReceivedAt,
+          scheduledDate: shouldScheduleRevisit ? parsedDate : job.revisit?.scheduledDate,
+          partReceivedAt: ['Delivered', 'Handed Over'].includes(status) ? new Date() : job.revisit?.partReceivedAt,
           expectedDate: parsedDate,
-          timeSlot: timeSlotStr,   // revisitSchema defines timeSlot as String
-          status: 'Scheduled',
+          timeSlot: shouldScheduleRevisit ? timeSlotStr : job.revisit?.timeSlot,
+          status: shouldScheduleRevisit ? 'Scheduled' : status,
           partOrderId: partOrder._id,
           notes: notes || defaultNote,
         };

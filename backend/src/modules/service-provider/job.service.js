@@ -1531,26 +1531,76 @@ export async function requestSparePart(
     ? parts
     : [{ name: partName || 'Spare Part', sku, price: Number(price) || 0, qty: Number(qty) || 1 }];
 
-  job.spareParts = items.map((item) => ({
-    name: item.name || partName || 'Spare Part',
-    sku: item.sku || sku,
-    price: Number(item.price != null ? item.price : price) || 0,
+  const r2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+  const enrichedItems = await Promise.all(
+    items.map(async (item) => {
+      const itemName = item.name || partName || 'Spare Part';
+      const itemSku = item.sku || sku || undefined;
+      const itemQty = Number(item.qty || qty || 1);
+      const itemPartId = item.part || item.partId || item.id || null;
+      let catalogPart = null;
+      if (itemPartId && mongoose.isValidObjectId(itemPartId)) {
+        catalogPart = await SparePartCatalog.findById(itemPartId).lean();
+      }
+      if (!catalogPart && itemSku) {
+        catalogPart = await SparePartCatalog.findOne({ sku: String(itemSku).toUpperCase() }).lean();
+      }
+      if (!catalogPart && itemName) {
+        catalogPart = await SparePartCatalog.findOne({ name: itemName }).lean();
+      }
+      const exGstUnit = r2(
+        catalogPart
+          ? (catalogPart.customerPriceExGst || catalogPart.retailPrice || item.price || price || 0)
+          : (item.price != null ? item.price : price || 0),
+      );
+      const gstPercent = Number(catalogPart?.gstPercent ?? 18);
+      const customerTotalUnit = r2(exGstUnit * (1 + gstPercent / 100));
+      const supplyPrice = r2(catalogPart?.partnerSupplyPrice ?? 0);
+      const incentivePercent = Number(catalogPart?.incentivePercent ?? 10);
+      const incentiveAmount = job.isD2C ? r2((exGstUnit * incentivePercent) / 100) : 0;
+      return {
+        part: catalogPart?._id || null,
+        name: catalogPart?.name || itemName,
+        sku: catalogPart?.sku || itemSku || undefined,
+        qty: itemQty,
+        price: exGstUnit,
+        customerPriceExGst: exGstUnit,
+        gstPercent,
+        customerTotal: customerTotalUnit,
+        partnerSupplyPrice: supplyPrice,
+        incentivePercent,
+        incentiveAmount,
+      };
+    }),
+  );
+
+  job.spareParts = enrichedItems.map((ei) => ({
+    part: ei.part,
+    name: ei.name,
+    sku: ei.sku,
+    price: ei.price,
+    customerPriceExGst: ei.customerPriceExGst,
+    gstPercent: ei.gstPercent,
+    customerTotal: ei.customerTotal,
+    partnerSupplyPrice: ei.partnerSupplyPrice,
+    incentivePercent: ei.incentivePercent,
+    incentiveAmount: ei.incentiveAmount,
     checked: true,
-    source: 'manual',
+    source: ei.part ? 'catalog' : 'manual',
   }));
 
   job.activeStep = 'completed_pending';
 
   // Create PartOrder records for super admin queue
   const createdOrders = await Promise.all(
-    items.map((item) =>
+    enrichedItems.map((ei) =>
       PartOrder.create({
         serviceProvider: serviceProviderId,
         job: job._id,
-        partName: item.name || partName || 'Spare Part',
-        sku: item.sku || sku || undefined,
-        qty: Number(item.qty || qty || 1),
-        price: Number(item.price != null ? item.price : price) || 0,
+        partName: ei.name,
+        sku: ei.sku,
+        qty: ei.qty,
+        price: ei.price,
         orderSource: orderSource || 'NCC Warehouse',
         fulfillmentType,
         status: 'Pending',
@@ -1575,7 +1625,7 @@ export async function requestSparePart(
     const currentSr = await ServiceRequest.findById(job.serviceRequest);
     if (SERVICE_REQUEST_TRANSITIONS[currentSr.status]?.includes('Spare Required')) {
       await transitionStatus(job.serviceRequest, 'Spare Required', {
-        description: `Spare part required: ${items.map((i) => i.name).join(', ')}`,
+        description: `Spare part required: ${enrichedItems.map((i) => i.name).join(', ')}`,
       });
     }
     const updatedSr = await ServiceRequest.findById(job.serviceRequest);
@@ -1585,9 +1635,9 @@ export async function requestSparePart(
       });
     }
 
-    // Update Booking status and notify customer
+    // Update Booking status and notify customer (GST-inclusive final estimate)
     let customerUserId = null;
-    const requestedAmount = items.reduce((sum, i) => sum + (Number(i.price) || 0) * (Number(i.qty) || 1), 0);
+    const requestedAmount = r2(enrichedItems.reduce((sum, i) => sum + i.customerTotal * i.qty, 0));
     if (sr.booking) {
       const booking = await Booking.findById(sr.booking);
       if (booking) {

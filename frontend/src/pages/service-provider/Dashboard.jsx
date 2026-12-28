@@ -653,6 +653,27 @@ const Dashboard = () => {
         action: "Continue",
       };
     }
+    if (job.activeStep === "repaircomplete") {
+      return {
+        label: "Repair Complete · Billing Next",
+        tone: "bg-emerald-50 text-emerald-700 border-emerald-200",
+        action: "Continue",
+      };
+    }
+    if (job.activeStep === "billing") {
+      return {
+        label: "Billing · Collect Payment",
+        tone: "bg-blue-50 text-[#0D47A1] border-blue-200",
+        action: "Collect Payment",
+      };
+    }
+    if (job.activeStep === "awaitingpayment") {
+      return {
+        label: "Awaiting Customer Payment",
+        tone: "bg-amber-50 text-amber-800 border-amber-200",
+        action: "Check Status",
+      };
+    }
     if (
       job.activeStep === "spare_part_required" ||
       job.activeStep === "spareapproval"
