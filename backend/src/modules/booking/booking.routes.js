@@ -129,3 +129,28 @@ bookingRouter.post(
     }
   },
 );
+
+bookingRouter.post(
+  '/:id/balance-payment/order',
+  validate(idParamSchema, 'params'),
+  async (req, res, next) => {
+    try {
+      ok(res, await bookingService.createBalancePaymentOrder(req.user.id, req.params.id));
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+bookingRouter.post(
+  '/:id/balance-payment/verify',
+  validate(idParamSchema, 'params'),
+  validate(verifyBookingPaymentSchema),
+  async (req, res, next) => {
+    try {
+      ok(res, await bookingService.verifyBalancePayment(req.user.id, req.params.id, req.body));
+    } catch (err) {
+      next(err);
+    }
+  },
+);

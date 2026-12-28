@@ -28,7 +28,7 @@ import { Brand } from '../super-admin/brand.model.js';
 import { WarrantyClaim } from '../partner-warranty/warrantyClaim.model.js';
 import { warrantyInfoBySr, warrantyJobInfo, syncClaimFromJob } from '../partner-warranty/claimDispatch.js';
 import { getOrCreateConversation } from '../chat/conversation.service.js';
-import { emit as emitNotification } from '../notifications/notification.service.js';
+import { emit as emitNotification, sendAdHocPush } from '../notifications/notification.service.js';
 import { getIO } from '../../sockets/io.js';
 import { env } from '../../config/env.js';
 import { ApiError } from '../../middleware/errorHandler.js';
@@ -442,6 +442,30 @@ const HISTORY_TYPE_FILTERS = {
   amc: ['AMC Visit'],
 };
 
+async function attachSparePartsIncentive(serviceProviderId, jobs) {
+  const list = Array.isArray(jobs) ? jobs : [jobs];
+  const valid = list.filter(Boolean);
+  if (!valid.length) return jobs;
+  const jobIds = valid.map((j) => j._id).filter(Boolean);
+  const rows = await PartnerWalletTransaction.aggregate([
+    {
+      $match: {
+        serviceProvider: new mongoose.Types.ObjectId(String(serviceProviderId)),
+        job: { $in: jobIds },
+        type: 'SPARE_PARTS_INCENTIVE',
+      },
+    },
+    { $group: { _id: '$job', total: { $sum: '$amount' } } },
+  ]);
+  const byJob = new Map(rows.map((r) => [String(r._id), Number(r.total || 0)]));
+  const mapOne = (j) => {
+    const obj = typeof j.toJSON === 'function' ? j.toJSON() : { ...j };
+    obj.sparePartsIncentive = Math.round((byJob.get(String(j._id)) || 0) * 100) / 100;
+    return obj;
+  };
+  return Array.isArray(jobs) ? list.map((j) => (j ? mapOne(j) : j)) : (jobs ? mapOne(jobs) : jobs);
+}
+
 export async function listJobHistory(serviceProviderId, { status = 'all', type = 'all', search = '', page = 1, limit = 50 } = {}) {
   const query = { serviceProvider: serviceProviderId };
 
@@ -487,7 +511,7 @@ export async function listJobHistory(serviceProviderId, { status = 'all', type =
       find().skip((pageNum - 1) * lim).limit(lim),
       Job.countDocuments(query),
     ]);
-    return { items, total, page: pageNum, limit: lim };
+    return { items: await attachSparePartsIncentive(serviceProviderId, items), total, page: pageNum, limit: lim };
   }
 
   // Search spans populated fields (customer, brand, ticket number), so it has to
@@ -517,7 +541,7 @@ export async function listJobHistory(serviceProviderId, { status = 'all', type =
   });
 
   return {
-    items: matches.slice((pageNum - 1) * lim, pageNum * lim),
+    items: await attachSparePartsIncentive(serviceProviderId, matches.slice((pageNum - 1) * lim, pageNum * lim)),
     total: matches.length,
     page: pageNum,
     limit: lim,
@@ -525,7 +549,8 @@ export async function listJobHistory(serviceProviderId, { status = 'all', type =
 }
 
 export async function getJob(serviceProviderId, id) {
-  return findOwnedJob(serviceProviderId, id);
+  const job = await findOwnedJob(serviceProviderId, id);
+  return attachSparePartsIncentive(serviceProviderId, job);
 }
 
 function escapeRegExp(value) {
@@ -577,6 +602,7 @@ async function buildJobSummary(job, sr) {
       toCollect: bill.amountToCollect,
       paymentMode: booking?.paymentMode || 'after',
     },
+    partApproval: booking?.partApproval || null,
     payout: withAddOnPayout(job.payout, job.additionalServices),
   };
 }
@@ -1427,7 +1453,7 @@ export async function submitSpareParts(serviceProviderId, jobId, { parts = [], c
   if (job.isD2C && checkedParts.length > 0) {
     const partsSub = checkedParts.reduce((s, p) => s + Number(p.price || 0), 0);
     const partsTotalWithGst = round2(partsSub * 1.18);
-    const srDoc = await ServiceRequest.findById(job.serviceRequest._id || job.serviceRequest).select('booking user');
+    const srDoc = await ServiceRequest.findById(job.serviceRequest._id || job.serviceRequest).select('booking user category');
     if (srDoc?.booking) {
       await Booking.findByIdAndUpdate(srDoc.booking, {
         $set: {
@@ -1444,10 +1470,10 @@ export async function submitSpareParts(serviceProviderId, jobId, { parts = [], c
     if (srForNotify?.user) {
       await emitNotification('job.extra_part_approval', {
         user: srForNotify.user,
-        title: 'Spare part approval needed',
-        message: `Your technician added ${checkedParts.map((p) => p.name).join(', ')} (₹${partsTotalWithGst} incl. GST) to your job. Open booking details to approve or decline.`,
-        route: srForNotify.booking ? `/bookings/${srForNotify.booking}` : '/bookings',
-        label: 'Review estimate',
+        appliance: srDoc?.category || 'appliance',
+        partName: checkedParts.map((p) => p.name).join(', '),
+        amount: partsTotalWithGst,
+        bookingId: srForNotify.booking || srDoc?.booking || undefined,
       });
     }
   }
@@ -1945,6 +1971,65 @@ export async function collectPayment(serviceProviderId, jobId, { paymentMethod =
     payment: null,
     razorpay: { orderId: razorpayOrder.id, amount: razorpayOrder.amount, currency: razorpayOrder.currency, keyId: env.razorpay.keyId },
   };
+}
+
+export async function requestCustomerOnlinePayment(serviceProviderId, jobId, { otp } = {}) {
+  const job = await findOwnedJob(serviceProviderId, jobId);
+  const serviceRequest = await ServiceRequest.findById(job.serviceRequest).populate('booking');
+
+  const expectedOtp = serviceRequest?.booking?.completionOtp || serviceRequest?.completionOtp;
+  if (expectedOtp) {
+    if (!otp) {
+      throw new ApiError(400, "Completion OTP is required. Please enter the 4-digit OTP shown in the customer's app.");
+    }
+    if (String(otp).trim() !== String(expectedOtp).trim()) {
+      throw new ApiError(400, "Invalid completion OTP. Please enter the correct 4-digit OTP shown in the customer's app.");
+    }
+  }
+
+  if (job.activeStep === 'completed') {
+    throw new ApiError(400, 'This job is already completed.');
+  }
+
+  assertNoPendingExtraParts(job);
+  if (expectedOtp) { job.completion ||= {}; job.completion.otpVerifiedAt = new Date(); }
+
+  if (!job.billingEstimate || job.billingEstimate.total == null) {
+    job.billingEstimate = computeJobBilling(job, serviceRequest?.booking);
+    job.payout = withAddOnPayout(job.payout, job.additionalServices);
+    job.estEarnings = job.payout.total;
+  }
+
+  if (otp || expectedOtp) {
+    if (!job.revisit) job.revisit = {};
+    job.revisit.otp = otp || expectedOtp;
+  }
+
+  const amount = Math.round((Number(job.billingEstimate.amountToCollect ?? job.billingEstimate.total ?? 0) + Number.EPSILON) * 100) / 100;
+  if (amount <= 0) {
+    throw new ApiError(400, 'No balance amount is due for this job.');
+  }
+
+  if (job.activeStep !== 'awaitingpayment') {
+    ensureTransition(job, 'awaitingpayment');
+    job.activeStep = 'awaitingpayment';
+  }
+  await job.save();
+
+  const bookingId = serviceRequest?.booking?._id || serviceRequest?.booking || null;
+  if (serviceRequest?.user) {
+    await sendAdHocPush({
+      recipientId: serviceRequest.user,
+      title: `Balance payment due — ₹${amount.toLocaleString('en-IN')}`,
+      body: `Please pay the remaining balance of ₹${amount.toLocaleString('en-IN')} online to complete your service.`,
+      type: 'payment',
+      priority: 'High',
+      cta: bookingId ? { label: `Pay ₹${amount.toLocaleString('en-IN')} Now`, route: `/bookings/${bookingId}` } : undefined,
+    }).catch(() => {});
+  }
+  await notifyCustomerOfJob(job, 'booking:updated', { balancePaymentPending: true, amount });
+
+  return { job, amount, requested: true };
 }
 
 /**

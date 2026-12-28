@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { 
-  ChevronLeft, Search, Filter, Wrench, Check, ShieldAlert, Wallet, ShoppingBag, Truck, History, Plus, Minus, Package
+  ChevronLeft, Search, Filter, Wrench, Check, ShieldAlert, Wallet, ShoppingBag, Truck, History, Plus, Minus, Package, ShieldCheck
 } from 'lucide-react';
 import ServiceProviderBottomNav from '../../components/ServiceProviderBottomNav';
 import AddDepositModal from '../../components/service-provider/AddDepositModal';
+import FocClaimsTab from '../../components/service-provider/FocClaimsTab';
 import { useTech } from '../../context/ServiceProviderContext';
 import { apiRequest } from '../../lib/apiClient';
 import { LoadingSection, SkeletonList } from '../../components/common/Skeleton';
+
+const normalizeInventoryTab = (raw) => {
+  if (raw === 'claims') return 'claims';
+  if (raw === 'order') return 'order';
+  if (raw === 'orders') return 'orders';
+  if (raw === 'ledger') return 'ledger';
+  return 'stock';
+};
 
 const fmtRs = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
@@ -32,8 +41,21 @@ const LEDGER_LABEL = {
 
 const Inventory = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { inventory, inventoryLoading } = useTech();
-  const [activeTab, setActiveTab] = useState('stock'); // 'stock' | 'order' | 'orders' | 'ledger'
+  const [activeTab, setActiveTabState] = useState(() => normalizeInventoryTab(searchParams.get('tab'))); // 'stock' | 'order' | 'orders' | 'ledger' | 'claims'
+  const setActiveTab = useCallback((nextTab) => {
+    const normalized = normalizeInventoryTab(nextTab);
+    setActiveTabState(normalized);
+    const nextParams = new URLSearchParams(searchParams);
+    if (normalized === 'stock') nextParams.delete('tab');
+    else nextParams.set('tab', normalized);
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
+  useEffect(() => {
+    const fromUrl = normalizeInventoryTab(searchParams.get('tab'));
+    setActiveTabState((prev) => (prev === fromUrl ? prev : fromUrl));
+  }, [searchParams]);
   const [deposit, setDeposit] = useState(null);
   const [showDepositModal, setShowDepositModal] = useState(false);
   const [catalog, setCatalog] = useState([]);
@@ -287,22 +309,23 @@ const Inventory = () => {
         )}
 
         {/* Section Tabs */}
-        <div className="grid grid-cols-4 gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 shadow-xs">
+        <div className="flex overflow-x-auto sm:grid sm:grid-cols-5 gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 shadow-xs">
           {[
             { id: 'stock', label: 'My Stock', Icon: Package },
-            { id: 'order', label: 'Order', Icon: ShoppingBag },
-            { id: 'orders', label: 'Orders', Icon: Truck },
-            { id: 'ledger', label: 'Ledger', Icon: History },
+            { id: 'order', label: 'Order Parts', Icon: ShoppingBag },
+            { id: 'orders', label: 'My Orders', Icon: Truck },
+            { id: 'ledger', label: 'Stock History', Icon: History },
+            { id: 'claims', label: 'FOC Claim', Icon: ShieldCheck },
           ].map(({ id, label, Icon }) => (
             <button
               key={id}
               type="button"
               onClick={() => setActiveTab(id)}
-              className={`flex items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-bold transition-colors cursor-pointer ${
+              className={`flex items-center justify-center gap-1 rounded-xl px-3 sm:px-2 py-2 text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 activeTab === id ? 'bg-[#0D47A1] text-white' : 'text-slate-600 hover:bg-slate-50'
               }`}
             >
-              <Icon className="h-3.5 w-3.5" />
+              <Icon className="h-3.5 w-3.5 shrink-0" />
               <span>{label}</span>
             </button>
           ))}
@@ -402,6 +425,8 @@ const Inventory = () => {
               </div>
             ))}
           </div>
+        ) : activeTab === 'claims' ? (
+          <FocClaimsTab />
         ) : activeTab === 'ledger' ? (
           <div className="flex flex-col gap-2.5">
             {ledger.length === 0 ? (

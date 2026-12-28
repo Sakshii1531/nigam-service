@@ -25,6 +25,7 @@ import { goBack } from '../lib/navigation';
 import { io } from "socket.io-client";
 import CancelBookingModal from "../components/booking/CancelBookingModal";
 import RescheduleBookingModal from "../components/booking/RescheduleBookingModal";
+import { payWithRazorpay } from "../lib/razorpayCheckout";
 
 // 3D Category icons
 import iconAc from "../assets/icon_3d_ac.png";
@@ -175,7 +176,38 @@ const BookingDetails = () => {
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [showRescheduleModal, setShowRescheduleModal] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [balancePaying, setBalancePaying] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
+
+  const handlePayBalanceOnline = async () => {
+    if (!booking?.balancePayment?.amount) return;
+    setBalancePaying(true);
+    try {
+      const orderRes = await apiRequest(`/bookings/${id}/balance-payment/order`, {
+        method: "POST",
+        auth: true,
+      });
+      if (!orderRes?.razorpay) {
+        throw new Error("Could not start online payment.");
+      }
+      await payWithRazorpay({
+        razorpay: orderRes.razorpay,
+        verifyPath: `/bookings/${id}/balance-payment/verify`,
+        name: "Nigam Care",
+        description: `Balance payment — ${booking.humanId || booking.service?.name || "Service"}`,
+        prefill: {
+          name: booking.customerName || "",
+          contact: booking.customerPhone || "",
+        },
+      });
+      setToastMessage("Payment successful! Your service is now complete.");
+      await loadBooking(true);
+    } catch (err) {
+      setToastMessage(err?.message || "Payment was not completed. Please try again.");
+    } finally {
+      setBalancePaying(false);
+    }
+  };
 
   const loadBooking = useCallback(
     async (isSilent = false) => {
@@ -504,6 +536,61 @@ const BookingDetails = () => {
               ) : (
                 <Copy className="w-4 h-4 text-slate-400" />
               )}
+            </button>
+          </div>
+        )}
+
+        {/* Balance Payment Due Card (Customer pays directly to NCC on their own phone) */}
+        {!isCancelled && !isCompleted && booking.balancePayment?.status === "Pending" && booking.balancePayment.amount > 0 && (
+          <div className="bg-white border-2 border-[#0D47A1]/25 rounded-3xl p-5 shadow-md space-y-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-blue-50 text-[#0D47A1] flex items-center justify-center shrink-0">
+                  <CreditCard className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-black uppercase tracking-wider text-[#0D47A1]">
+                    Balance Payment Due
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Pay directly to Nigam Care online to complete your service
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 shrink-0">
+                Pending
+              </span>
+            </div>
+
+            <div className="rounded-2xl bg-slate-50 border border-slate-100 p-3.5 space-y-1.5 text-xs">
+              <div className="flex justify-between text-slate-600">
+                <span>Total Bill</span>
+                <span className="font-semibold text-slate-900">
+                  {formatRupees(booking.balancePayment.totalBill)}
+                </span>
+              </div>
+              {booking.balancePayment.alreadyPaid > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>Already Paid Online</span>
+                  <span className="font-semibold">
+                    −{formatRupees(booking.balancePayment.alreadyPaid)}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between pt-1.5 border-t border-slate-200 text-sm font-black text-[#052355]">
+                <span>Balance Payable</span>
+                <span>{formatRupees(booking.balancePayment.amount)}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={balancePaying}
+              onClick={handlePayBalanceOnline}
+              className="w-full bg-[#0D47A1] hover:bg-[#0A3F91] disabled:opacity-60 text-white font-extrabold py-3.5 rounded-2xl text-sm transition-all shadow-sm cursor-pointer">
+              {balancePaying
+                ? "Opening Razorpay…"
+                : `Pay ${formatRupees(booking.balancePayment.amount)} Online (UPI / Card)`}
             </button>
           </div>
         )}

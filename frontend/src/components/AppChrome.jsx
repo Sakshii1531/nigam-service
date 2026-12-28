@@ -65,7 +65,7 @@ const CUSTOMER_TABS = [
 ];
 
 const TECH_TABS = [
-  ["/service-provider/raise-part-request", "requests"],
+  ["/service-provider/raise-part-request", "inventory"],
   ["/service-provider/inventory", "inventory"],
   ["/service-provider/schedule", "schedule"],
   ["/service-provider/profile", "profile"],
@@ -130,9 +130,6 @@ function pickNav(pathname, search = "") {
   if (pathname.startsWith("/service-provider")) {
     if (TECH_CHROMELESS.has(pathname)) return null;
     let activePage = matchTab(pathname, TECH_TABS, "jobs");
-    if (pathname === "/service-provider/raise-part-request" && search.includes("tab=inventory")) {
-      activePage = "inventory";
-    }
     return <ServiceProviderTopNav activePage={activePage} />;
   }
   if (pathname.startsWith("/super-admin") || pathname.startsWith("/brand-admin")) return null;

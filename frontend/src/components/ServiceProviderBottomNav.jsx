@@ -1,5 +1,5 @@
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Briefcase, ClipboardList, History, Calendar, User } from 'lucide-react';
+import { Briefcase, Package, History, Calendar, User } from 'lucide-react';
 
 const ServiceProviderBottomNav = ({ activeTab }) => {
   const navigate = useNavigate();
@@ -19,13 +19,13 @@ const ServiceProviderBottomNav = ({ activeTab }) => {
         : (currentPath === '/service-provider/dashboard' || currentPath === '/service-provider/active-job'),
     },
     {
-      id: 'requests',
+      id: 'inventory',
       label: 'Requests',
-      icon: ClipboardList,
-      path: '/service-provider/raise-part-request?tab=claims',
+      icon: Package,
+      path: '/service-provider/inventory',
       isActive: activeTab 
-        ? activeTab === 'requests' 
-        : (currentPath.includes('/service-provider/raise-part-request') && currentSearch.includes('tab=claims')),
+        ? (activeTab === 'inventory' || activeTab === 'requests')
+        : (currentPath.includes('/service-provider/inventory') || currentPath.includes('/service-provider/raise-part-request')),
     },
     {
       id: 'history',

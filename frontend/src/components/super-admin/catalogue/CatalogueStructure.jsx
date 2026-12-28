@@ -161,7 +161,14 @@ function NodeRow({ node, kind, focus, onFocus, onEdit, onToggle, children }) {
       <div className="flex items-start justify-between gap-2">
         <div className={`min-w-0 ${node.isActive ? '' : 'opacity-50'}`}>
           <p className="text-sm font-bold text-slate-800 truncate">
-            {isImageIcon(node.icon) && <img src={resolveMediaUrl(node.icon)} alt="" className="inline-block w-6 h-6 object-contain mr-1.5 align-middle" />}
+            {isImageIcon(node.icon) && (
+              <img
+                src={resolveMediaUrl(node.icon)}
+                alt=""
+                onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                className="inline-block w-6 h-6 object-contain mr-1.5 align-middle"
+              />
+            )}
             {node.name}
           </p>
           {node.desc && <p className="text-[11px] text-slate-400 truncate">{node.desc}</p>}

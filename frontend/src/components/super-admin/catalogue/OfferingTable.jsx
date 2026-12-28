@@ -42,32 +42,34 @@ export default function OfferingTable({ rows, loading, filters, onFilters, focus
   return (
     <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-sm overflow-hidden">
       <div className="p-4 border-b border-slate-100 flex flex-wrap items-center gap-2">
-        <h2 className="text-sm font-bold text-slate-800 mr-auto">
+        <h2 className="text-sm font-bold text-slate-800 mr-auto whitespace-nowrap">
           Service offerings <span className="text-slate-400 font-semibold">({rows.length})</span>
         </h2>
-        <label className="relative">
-          <span className="sr-only">Search offerings</span>
-          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={filters.q} onChange={setFilter('q')} placeholder="Search code or name" className={`${toolbarControlClass} pl-8 w-48`} />
-        </label>
-        <select aria-label="Booking type" value={filters.bookingType} onChange={setFilter('bookingType')} className={toolbarControlClass}>
-          <option value="">All types</option>
-          <option value="PRODUCT_LINKED">Product-linked</option>
-          <option value="STANDALONE">Standalone</option>
-        </select>
-        <select aria-label="Status" value={filters.active} onChange={setFilter('active')} className={toolbarControlClass}>
-          <option value="">Any status</option>
-          <option value="true">Live</option>
-          <option value="false">Off</option>
-        </select>
-        <select aria-label="Rate review" value={filters.needsRateReview} onChange={setFilter('needsRateReview')} className={toolbarControlClass}>
-          <option value="">All rates</option>
-          <option value="true">Demo rates only</option>
-          <option value="false">Real rates only</option>
-        </select>
-        <PrimaryButton type="button" onClick={onNew}>
-          <Plus size={14} /> New offering
-        </PrimaryButton>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative">
+            <span className="sr-only">Search offerings</span>
+            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input value={filters.q} onChange={setFilter('q')} placeholder="Search code or name" className={`${toolbarControlClass} pl-8 w-44`} />
+          </label>
+          <select aria-label="Booking type" value={filters.bookingType} onChange={setFilter('bookingType')} className={toolbarControlClass}>
+            <option value="">All types</option>
+            <option value="PRODUCT_LINKED">Product-linked</option>
+            <option value="STANDALONE">Standalone</option>
+          </select>
+          <select aria-label="Status" value={filters.active} onChange={setFilter('active')} className={toolbarControlClass}>
+            <option value="">Any status</option>
+            <option value="true">Live</option>
+            <option value="false">Off</option>
+          </select>
+          <select aria-label="Rate review" value={filters.needsRateReview} onChange={setFilter('needsRateReview')} className={toolbarControlClass}>
+            <option value="">All rates</option>
+            <option value="true">Demo rates only</option>
+            <option value="false">Real rates only</option>
+          </select>
+          <PrimaryButton type="button" onClick={onNew} className="whitespace-nowrap">
+            <Plus size={14} /> New offering
+          </PrimaryButton>
+        </div>
       </div>
 
       {focus && (
@@ -85,55 +87,55 @@ export default function OfferingTable({ rows, loading, filters, onFilters, focus
         <>
           {/* Desktop table */}
           <div className="hidden lg:block overflow-x-auto">
-            <table className="w-full text-left text-sm border-collapse">
+            <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50 text-slate-400 text-[10px] font-black uppercase tracking-wider">
-                  <th className="p-3 pl-4">Offering</th>
-                  <th className="p-3">Unit · Qty</th>
-                  <th className="p-3 text-right">Customer</th>
-                  <th className="p-3 text-right">GST</th>
-                  <th className="p-3 text-right">Customer pays</th>
-                  <th className="p-3 text-right">SP payout</th>
-                  <th className="p-3 text-right">Margin</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3 pr-4 text-right">Actions</th>
+                  <th className="px-3 py-2.5 pl-4 min-w-[185px]">Offering</th>
+                  <th className="px-2 py-2.5 whitespace-nowrap">Unit · Qty</th>
+                  <th className="px-2 py-2.5 text-right whitespace-nowrap">Customer</th>
+                  <th className="px-2 py-2.5 text-right whitespace-nowrap">GST</th>
+                  <th className="px-2 py-2.5 text-right whitespace-nowrap">Cust. pays</th>
+                  <th className="px-2 py-2.5 text-right whitespace-nowrap">SP payout</th>
+                  <th className="px-2 py-2.5 text-right whitespace-nowrap">Margin</th>
+                  <th className="px-2 py-2.5 whitespace-nowrap">Status</th>
+                  <th className="px-2 py-2.5 pr-4 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((row) => (
                   <tr key={row.id} className={`hover:bg-slate-50/60 ${row.isActive ? '' : 'bg-slate-50/40'}`}>
-                    <td className="p-3 pl-4 max-w-[18rem]">
-                      <button type="button" onClick={() => onOpen(row)} className="text-left cursor-pointer group">
+                    <td className="px-3 py-2.5 pl-4 max-w-[220px]">
+                      <button type="button" onClick={() => onOpen(row)} className="text-left cursor-pointer group max-w-full">
                         <span className="block font-bold text-slate-800 group-hover:text-[#0D47A1] truncate">{row.name}</span>
                         <span className="block text-[11px] text-slate-500 truncate">{combination(row)}</span>
-                        <span className="flex items-center gap-1.5 mt-0.5">
-                          <code className="text-[10px] font-bold text-[#0D47A1]">{row.code}</code>
+                        <span className="flex flex-wrap items-center gap-1 mt-0.5">
+                          <code className="text-[10px] font-bold text-[#0D47A1] whitespace-nowrap">{row.code}</code>
                           {row.needsRateReview && <DemoBadge />}
                           {row.localRateCount > 0 && (
-                            <span title={`${row.localRateCount} city / pincode price(s)`} className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[9px] font-black bg-purple-50 text-purple-700">
+                            <span title={`${row.localRateCount} city / pincode price(s)`} className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[9px] font-black bg-purple-50 text-purple-700 whitespace-nowrap">
                               {row.localRateCount} local
                             </span>
                           )}
-                          {row.express.enabled && <span className="text-[9px] font-black uppercase text-purple-700 bg-purple-50 px-1 rounded">Express</span>}
+                          {row.express.enabled && <span className="text-[9px] font-black uppercase text-purple-700 bg-purple-50 px-1 rounded whitespace-nowrap">Express</span>}
                         </span>
                       </button>
                     </td>
-                    <td className="p-3 text-xs text-slate-500 whitespace-nowrap">
+                    <td className="px-2 py-2.5 text-xs text-slate-500 whitespace-nowrap">
                       {row.unitLabel}
                       <span className="block text-[10px] text-slate-400">{row.minQty === row.maxQty ? `qty ${row.minQty}` : `qty ${row.minQty}–${row.maxQty}`}</span>
                     </td>
-                    <td className="p-3 text-right font-bold text-slate-800 whitespace-nowrap">
+                    <td className="px-2 py-2.5 text-right font-bold text-slate-800 whitespace-nowrap">
                       {formatINR(row.rate?.customerPrice)}
                       {row.nextRate && <span className="block text-[10px] font-semibold text-amber-700">→ {formatINR(row.nextRate.customerPrice)} soon</span>}
                     </td>
-                    <td className="p-3 text-right text-xs text-slate-500">{row.gstPercent}%</td>
-                    <td className="p-3 text-right text-slate-700 whitespace-nowrap">{formatINR(row.finalPrice)}</td>
-                    <td className="p-3 text-right font-bold text-slate-800 whitespace-nowrap">{formatINR(row.rate?.spPayout)}</td>
-                    <td className="p-3 text-right"><MarginCell value={row.marginPercent} /></td>
-                    <td className="p-3">
+                    <td className="px-2 py-2.5 text-right text-xs text-slate-500 whitespace-nowrap">{row.gstPercent}%</td>
+                    <td className="px-2 py-2.5 text-right text-slate-700 whitespace-nowrap">{formatINR(row.finalPrice)}</td>
+                    <td className="px-2 py-2.5 text-right font-bold text-slate-800 whitespace-nowrap">{formatINR(row.rate?.spPayout)}</td>
+                    <td className="px-2 py-2.5 text-right whitespace-nowrap"><MarginCell value={row.marginPercent} /></td>
+                    <td className="px-2 py-2.5 whitespace-nowrap">
                       <Toggle checked={row.isActive} onChange={() => onToggle(row)} label={<StatusPill active={row.isActive} />} />
                     </td>
-                    <td className="p-3 pr-4"><RowActions row={row} onOpen={onOpen} onChangeRate={onChangeRate} onDuplicate={onDuplicate} /></td>
+                    <td className="px-2 py-2.5 pr-4 whitespace-nowrap"><RowActions row={row} onOpen={onOpen} onChangeRate={onChangeRate} onDuplicate={onDuplicate} /></td>
                   </tr>
                 ))}
               </tbody>

@@ -19,7 +19,7 @@ const ServiceProviderTopNav = ({ activePage = "jobs" }) => {
     { id: 'profile', label: 'Profile', Icon: User, path: '/service-provider/profile' },
   ] : [
     { id: "jobs",      label: "Jobs",      Icon: Briefcase,    path: "/service-provider/dashboard" },
-    { id: "requests",  label: "Requests",  Icon: ClipboardList,path: "/service-provider/raise-part-request?tab=claims" },
+    { id: "inventory", label: "Requests",  Icon: Package,      path: "/service-provider/inventory" },
     { id: "history",   label: "History",   Icon: History,      path: "/service-provider/history" },
     { id: "schedule",  label: "Schedule",  Icon: Calendar,     path: "/service-provider/schedule" },
     { id: "profile",   label: "Profile",   Icon: User,         path: "/service-provider/profile" },

@@ -173,7 +173,7 @@ export default function SparePartEditor() {
             <Loader2 className="animate-spin mx-auto" />
           </div>
         ) : (
-          <form onSubmit={save} className="p-6 space-y-5 max-w-5xl w-full">
+          <form onSubmit={save} className="p-4 sm:p-6 space-y-5 w-full">
             <Link to={id ? `/super-admin/inventory/${id}` : '/super-admin/inventory'} className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-[#0D47A1]">
               <ArrowLeft size={14} /> Back
             </Link>
@@ -192,7 +192,7 @@ export default function SparePartEditor() {
                   </datalist>
                 </Field>
                 <Field label="Unique SKU *" hint="Strictly separate from HSN code & part number">
-                  <input className={`${inputClass} font-mono uppercase`} value={form.sku} onChange={set('sku')} placeholder="e.g. NCC-AC-PCB-001" />
+                  <input className={`${inputClass} font-mono uppercase placeholder:normal-case`} value={form.sku} onChange={set('sku')} placeholder="e.g. NCC-AC-PCB-001" />
                 </Field>
                 <Field label="Part number" hint="Manufacturer part code (optional)">
                   <input className={`${inputClass} font-mono`} value={form.code} onChange={set('code')} placeholder="e.g. KNT-MEM-80" />
@@ -264,7 +264,7 @@ export default function SparePartEditor() {
             </Section>
 
             <Section title="Pricing, GST & Partner Incentive" hint="Partner Supply Price drives Stock Limit. Customer Price / MRP are the same. Incentive is strictly calculated on Ex-GST price.">
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <Field label="Purchase Cost (₹) *" hint="Internal NCC cost only">
                   <input required type="number" min={0} step="0.01" className={inputClass} value={form.costPrice} onChange={set('costPrice')} />
                 </Field>
@@ -299,7 +299,7 @@ export default function SparePartEditor() {
                     ))}
                   </div>
                 </Field>
-                <Field label="Partner Incentive (%)" group className="sm:col-span-2">
+                <Field label="Partner Incentive (%)" group className="sm:col-span-2 lg:col-span-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {INCENTIVE_SLABS.map((slab) => {
                       const active = form.incentivePercent !== '' && Number(form.incentivePercent) === slab;
@@ -336,7 +336,7 @@ export default function SparePartEditor() {
                   )}
                 </Field>
               </div>
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-center">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-center">
                 {[
                   ['Customer Ex-GST', rupees(pricing.exGst)],
                   [`GST (${form.gstPercent ?? 18}%)`, rupees(pricing.gstAmt)],
@@ -353,7 +353,7 @@ export default function SparePartEditor() {
             </Section>
 
             <Section title="Stock, supplier & warranty">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {!id && (
                   <Field label="Opening stock">
                     <input type="number" min={0} className={inputClass} value={form.stock} onChange={set('stock')} />
@@ -368,7 +368,7 @@ export default function SparePartEditor() {
                 <Field label="Warranty (months)">
                   <input type="number" min={0} className={inputClass} value={form.warrantyMonths} onChange={set('warrantyMonths')} />
                 </Field>
-                <Field label="Supplier" className="col-span-2">
+                <Field label="Supplier" className="sm:col-span-2">
                   <input className={inputClass} value={form.supplier} onChange={set('supplier')} placeholder="e.g. Nigam Spares Ltd" />
                 </Field>
                 <Field label="Lead time (days)">
@@ -378,9 +378,9 @@ export default function SparePartEditor() {
               {id && <p className="text-[11px] text-slate-400">To change the stock, use Restock / Issue / Adjust on the part&apos;s page — it keeps a history.</p>}
             </Section>
 
-            <div className="sticky bottom-0 bg-[#F8FAFC]/95 backdrop-blur py-3 flex items-center justify-between gap-3 border-t border-slate-200">
+            <div className="sticky bottom-0 bg-[#F8FAFC]/95 backdrop-blur py-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200">
               <Toggle checked={form.isActive} onChange={set('isActive')} label={form.isActive ? 'Available to partners' : 'Hidden from partners'} />
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <ErrorNote message={error} />
                 <SecondaryButton type="button" onClick={() => navigate(-1)}>
                   Cancel

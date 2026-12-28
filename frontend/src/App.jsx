@@ -217,7 +217,13 @@ const PersonalInfo = lazy(() => import("./pages/service-provider/PersonalInfo"))
 const PayoutSettings = lazy(() => import("./pages/service-provider/PayoutSettings"));
 const Verification = lazy(() => import("./pages/service-provider/Verification"));
 const HelpSupportTech = lazy(() => import("./pages/service-provider/HelpSupport"));
-const RaisePartRequest = lazy(() => import("./pages/service-provider/RaisePartRequest"));
+const RaisePartRequestRedirect = () => {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const tab = params.get("tab");
+  const mapped = tab === "claims" ? "?tab=claims" : tab === "order" ? "?tab=order" : "";
+  return <Navigate to={`/service-provider/inventory${mapped}`} replace />;
+};
 const ServiceProviderNotifications = lazy(() => import("./pages/service-provider/Notifications"));
 const AIAssistant = lazy(() => import("./pages/service-provider/AIAssistant"));
 const Analytics = lazy(() => import("./pages/service-provider/Analytics"));
@@ -1205,7 +1211,7 @@ function App() {
                           />
                           <Route
                             path="/service-provider/raise-part-request"
-                            element={<RaisePartRequest />}
+                            element={<RaisePartRequestRedirect />}
                           />
                           <Route
                             path="/service-provider/notifications"

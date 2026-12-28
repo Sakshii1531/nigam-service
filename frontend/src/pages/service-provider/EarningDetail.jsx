@@ -104,7 +104,13 @@ const EarningDetailPage = () => {
           payoutBase: job.payout?.base ?? bill.serviceProviderEarnings ?? 0,
           payoutExpress: job.payout?.expressIncentive || 0,
           payoutAddOns: job.payout?.addOns || 0,
-          netAmount: bill.serviceProviderEarnings ?? job.payout?.total ?? 0,
+          sparePartsIncentive: Number(job.sparePartsIncentive || 0),
+          netAmount:
+            Math.round(
+              ((bill.serviceProviderEarnings ?? job.payout?.total ?? 0) +
+                Number(job.sparePartsIncentive || 0)) *
+                100,
+            ) / 100,
           creditedTo: "Earnings balance",
           payoutNote: quick
             ? "Credited to your balance on job completion"
@@ -331,6 +337,12 @@ const EarningDetailPage = () => {
               <div className="flex justify-between items-center">
                 <span className="text-[11px] text-slate-500">Extra work on site</span>
                 <span className="text-[11px] font-semibold text-[#052355]">₹{earning.payoutAddOns}</span>
+              </div>
+            )}
+            {earning.sparePartsIncentive > 0 && (
+              <div className="flex justify-between items-center">
+                <span className="text-[11px] text-emerald-700 font-medium">Spare parts incentive</span>
+                <span className="text-[11px] font-semibold text-emerald-700">+₹{earning.sparePartsIncentive}</span>
               </div>
             )}
             <div className="h-px bg-slate-100 my-0.5" />

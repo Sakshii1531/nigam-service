@@ -282,7 +282,7 @@ export async function createBooking(userId, data) {
   await emitWarrantyClaimNotification(serviceRequest);
 
   if (!holdForPayment) await emitNotification('booking.created', { user: userId, category: categoryKey, bookingId: booking.id });
-  if (serviceProvider) {
+  if (!holdForPayment && serviceProvider) {
     await emitNotification('serviceProvider.assigned', {
       user: userId,
       serviceProviderName: serviceProvider.name,
@@ -639,8 +639,78 @@ export async function getBooking(userId, id) {
         approvedParts.reduce((s, p) => s + Number(p.customerTotal || p.price || 0), 0) * 100,
       ) / 100;
     }
+    if (job.activeStep === 'awaitingpayment') {
+      const due = Math.round(Number(bill?.amountToCollect ?? bill?.total ?? 0) * 100) / 100;
+      if (due > 0) {
+        json.balancePayment = {
+          jobId: String(job._id),
+          amount: due,
+          totalBill: Number(bill?.total ?? due),
+          alreadyPaid: Number(bill?.alreadyPaid ?? 0),
+          status: 'Pending',
+        };
+      }
+    }
   }
   return json;
+}
+
+export async function createBalancePaymentOrder(userId, bookingId) {
+  const booking = await findOwnedOr404(userId, bookingId);
+  const job = booking.serviceRequest
+    ? await Job.findOne({ serviceRequest: booking.serviceRequest._id || booking.serviceRequest })
+    : null;
+  if (!job || job.activeStep !== 'awaitingpayment') {
+    throw new ApiError(400, 'No balance payment is currently pending for this booking.');
+  }
+  const amount = Math.round(Number(job.billingEstimate?.amountToCollect ?? job.billingEstimate?.total ?? 0) * 100) / 100;
+  if (amount <= 0) {
+    throw new ApiError(400, 'No balance amount is due for this booking.');
+  }
+  const razorpayOrder = await createRazorpayOrder({
+    amount,
+    receipt: `job_bal_${job.id}`,
+    notes: { jobId: job.id, bookingId: String(booking._id), purpose: 'job_balance' },
+  });
+  await Payment.create({
+    user: userId,
+    targetType: 'job',
+    targetId: job._id,
+    amount,
+    method: 'UPI',
+    status: 'Pending',
+    gatewayRef: razorpayOrder.id,
+  });
+  return {
+    amount,
+    razorpay: {
+      orderId: razorpayOrder.id,
+      amount: razorpayOrder.amount,
+      currency: razorpayOrder.currency,
+      keyId: env.razorpay.keyId,
+    },
+  };
+}
+
+export async function verifyBalancePayment(userId, bookingId, { razorpayPaymentId, razorpaySignature }) {
+  const booking = await findOwnedOr404(userId, bookingId);
+  const job = booking.serviceRequest
+    ? await Job.findOne({ serviceRequest: booking.serviceRequest._id || booking.serviceRequest })
+    : null;
+  if (!job) throw new ApiError(404, 'Job not found for this booking.');
+  if (job.activeStep === 'completed') {
+    return { settled: true, alreadyCompleted: true };
+  }
+  const pendingPayments = await Payment.find({ targetType: 'job', targetId: job._id, status: 'Pending' }).sort({ createdAt: -1 });
+  if (!pendingPayments.length) throw new ApiError(400, 'No pending payment found for this booking.');
+
+  const pendingPayment = pendingPayments.find((p) =>
+    verifyRazorpaySignature({ orderId: p.gatewayRef, paymentId: razorpayPaymentId, signature: razorpaySignature }),
+  );
+  if (!pendingPayment) throw new ApiError(400, 'Payment signature verification failed.');
+
+  const { settleJobPayment } = await import('../service-provider/job.service.js');
+  return settleJobPayment(pendingPayment, razorpayPaymentId, { method: 'UPI' });
 }
 
 /**

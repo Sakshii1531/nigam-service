@@ -63,7 +63,9 @@ function describeJob(job) {
   }
 
   const isCompleted = step === 'completed';
-  const earned = job.billingEstimate?.serviceProviderEarnings;
+  const earned = Number(job.billingEstimate?.serviceProviderEarnings || 0);
+  const spareIncentive = Number(job.sparePartsIncentive || 0);
+  const totalEarned = Math.round((earned + spareIncentive) * 100) / 100;
   const isB2b2c = Boolean(job.warrantyClaim);
 
   return {
@@ -83,8 +85,10 @@ function describeJob(job) {
     isCompleted,
     status,
     date: isCompleted ? job.updatedAt : booking.scheduledDate || job.createdAt,
-    amount: isCompleted && earned > 0 ? earned : job.estEarnings || 0,
-    amountLabel: isCompleted && earned > 0 ? 'Earned' : 'Est. earning',
+    serviceEarned: earned,
+    spareIncentive,
+    amount: isCompleted && totalEarned > 0 ? totalEarned : job.estEarnings || 0,
+    amountLabel: isCompleted && totalEarned > 0 ? 'Earned' : 'Est. earning',
   };
 }
 
@@ -384,7 +388,13 @@ const ServiceHistory = () => {
                       </div>
                       <div className="text-right shrink-0">
                         <p className="text-sm font-bold text-[#052355] tabular-nums">{inr(info.amount)}</p>
-                        <p className="text-[11px] text-slate-400">{info.amountLabel}</p>
+                        {info.isCompleted && info.spareIncentive > 0 ? (
+                          <p className="text-[10px] text-emerald-700 font-medium tabular-nums">
+                            {inr(info.serviceEarned)} + {inr(info.spareIncentive)} part
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-slate-400">{info.amountLabel}</p>
+                        )}
                       </div>
                       <ChevronRight className="h-4 w-4 text-slate-300 shrink-0" />
                     </button>

@@ -700,6 +700,53 @@ const ActiveJob = () => {
   // approval step is on screen, so the service provider sees the real outcome rather
   // than being able to wave the job through themselves.
   const [approvalClaimStatus, setApprovalClaimStatus] = useState(null);
+  const [customerPartApprovalStatus, setCustomerPartApprovalStatus] = useState(null);
+
+  const pollCustomerPartApproval = useCallback(async () => {
+    if (!activeJob?.id) return;
+    try {
+      const ctx = await apiRequest(`/service-provider/jobs/${activeJob.id}/context`, {
+        auth: true,
+        silentError: true,
+      });
+      setCustomerPartApprovalStatus(ctx?.jobSummary?.partApproval?.status || null);
+    } catch {
+      // Keep the last known status on screen rather than implying a decision.
+    }
+  }, [activeJob?.id]);
+
+  useEffect(() => {
+    if (activeStep !== "awaitingpayment" || !activeJob?.id) return;
+    let cancelled = false;
+    const pollPayment = async () => {
+      try {
+        const res = await apiRequest(`/service-provider/jobs/${activeJob.id}`, {
+          auth: true,
+          silentError: true,
+        });
+        if (cancelled) return;
+        if (res?.activeStep === "completed") {
+          setActiveStep("completed");
+          refreshJobs?.();
+        }
+      } catch {
+        // Keep waiting quietly until the customer completes payment.
+      }
+    };
+    const timer = setInterval(pollPayment, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [activeStep, activeJob?.id, refreshJobs]);
+
+  useEffect(() => {
+    if (activeStep !== "spareapproval" || !activeJob?.isD2C || !activeJob?.id) return;
+    setCustomerPartApprovalStatus(jobContext?.jobSummary?.partApproval?.status || null);
+    pollCustomerPartApproval();
+    const timer = setInterval(pollCustomerPartApproval, 10000);
+    return () => clearInterval(timer);
+  }, [activeStep, activeJob?.isD2C, activeJob?.id, jobContext?.jobSummary?.partApproval?.status, pollCustomerPartApproval]);
 
   useEffect(() => {
     if (activeStep !== "spareapproval" || !activeJob?.serviceRequestId) return;
@@ -937,6 +984,16 @@ const ActiveJob = () => {
     parts: Math.round((revisitSparePartPrice + revisitTax) * 100) / 100,
     total: revisitTotal,
   };
+  const alreadyPaidOnline = Math.max(
+    0,
+    Number(
+      activeJob?.billingEstimate?.alreadyPaid ??
+        jobContext?.jobSummary?.customerAmount?.alreadyPaid ??
+        0,
+    ) || 0,
+  );
+  const balancePayable =
+    Math.round(Math.max(0, revisitTotal - alreadyPaidOnline) * 100) / 100;
 
   const finalAmountCollected =
     activeJob?.billingEstimate?.amountToCollect ??
@@ -3098,11 +3155,30 @@ const ActiveJob = () => {
                                     <div className="h-0.25 bg-slate-100 my-1"></div>
 
                                     <div className="flex justify-between items-center text-[#052355] font-semibold text-sm">
-                                      <span>Total Amount</span>
-                                      <span className="text-[#00C853] font-bold">
+                                      <span>{alreadyPaidOnline > 0 ? "Total Bill" : "Total Amount"}</span>
+                                      <span className={alreadyPaidOnline > 0 ? "text-[#052355] font-bold" : "text-[#00C853] font-bold"}>
                                         ₹{totalAmount.toLocaleString("en-IN")}
                                       </span>
                                     </div>
+
+                                    {alreadyPaidOnline > 0 && (
+                                      <>
+                                        <div className="flex justify-between items-center text-emerald-700 text-xs">
+                                          <span>Already Paid Online</span>
+                                          <span className="font-semibold">
+                                            −₹{alreadyPaidOnline.toLocaleString("en-IN")}
+                                          </span>
+                                        </div>
+                                        <div className="flex justify-between items-center text-[#052355] font-semibold text-sm pt-1 border-t border-slate-100">
+                                          <span>Balance Payable</span>
+                                          <span className="text-[#00C853] font-bold">
+                                            ₹{Math.round(Math.max(0, totalAmount - alreadyPaidOnline) * 100) / 100 === 0
+                                              ? "0"
+                                              : (Math.round(Math.max(0, totalAmount - alreadyPaidOnline) * 100) / 100).toLocaleString("en-IN")}
+                                          </span>
+                                        </div>
+                                      </>
+                                    )}
                                   </div>
                                 </div>
 
@@ -3773,11 +3849,28 @@ const ActiveJob = () => {
                       : isAMC
                         ? "text-amber-500 bg-amber-50"
                         : "text-amber-500 bg-amber-50";
+                    const d2cApprovalStatus = activeJob?.isD2C
+                      ? (customerPartApprovalStatus ??
+                        jobContext?.jobSummary?.partApproval?.status ??
+                        null)
+                      : null;
                     return (
                       <div className="bg-white rounded-3xl p-3.5 border border-slate-200 shadow-sm flex flex-col gap-4 text-center">
                         <div
-                          className={`w-14 h-14 rounded-full flex items-center justify-center mx-auto ${approvalIconColor}`}>
-                          <Clock className="h-7 w-7 animate-spin" />
+                          className={`w-14 h-14 rounded-full flex items-center justify-center mx-auto ${
+                            d2cApprovalStatus === "Approved"
+                              ? "text-emerald-600 bg-emerald-50"
+                              : d2cApprovalStatus === "Rejected"
+                                ? "text-red-600 bg-red-50"
+                                : approvalIconColor
+                          }`}>
+                          {d2cApprovalStatus === "Approved" ? (
+                            <Check className="h-7 w-7 stroke-[2.5]" />
+                          ) : d2cApprovalStatus === "Rejected" ? (
+                            <X className="h-7 w-7 stroke-[2.5]" />
+                          ) : (
+                            <Clock className="h-7 w-7 animate-spin" />
+                          )}
                         </div>
                         <div>
                           <h3 className="text-base font-normal text-[#052355]">
@@ -3785,7 +3878,11 @@ const ActiveJob = () => {
                               ? "Claim Parts Authorization"
                               : isAMC
                                 ? "AMC Parts Approval"
-                                : "Spare Approval Pending"}
+                                : d2cApprovalStatus === "Approved"
+                                  ? "Spare Estimate Approved"
+                                  : d2cApprovalStatus === "Rejected"
+                                    ? "Spare Estimate Declined"
+                                    : "Spare Approval Pending"}
                           </h3>
                           <p className="text-xs text-slate-600 mt-1 font-normal">
                             {isWarrantyType
@@ -3793,7 +3890,11 @@ const ActiveJob = () => {
                               : isAMC
                                 ? "Verifying if selected parts fall under your AMC plan scope. Usually approved within 5 minutes."
                                 : activeJob?.isD2C
-                                  ? "Waiting for the customer to approve the spare part estimate in their app before proceeding."
+                                  ? d2cApprovalStatus === "Approved"
+                                    ? "Customer has approved the spare part estimate. You can now proceed to install the part and complete the repair."
+                                    : d2cApprovalStatus === "Rejected"
+                                      ? "Customer declined the spare part estimate. Please remove the part or update the job before continuing."
+                                      : "Waiting for the customer to approve the spare part estimate in their app before proceeding."
                                   : "We are verifying extended warranty coverage for your selected parts. Usually approved within 5 minutes."}
                           </p>
                         </div>
@@ -3802,9 +3903,12 @@ const ActiveJob = () => {
                           <span className="text-[10px] font-medium tracking-wider text-slate-600 uppercase">
                             Items for Approval
                           </span>
-                          {selectedParts.map((part) => (
+                          {(selectedParts.length > 0
+                            ? selectedParts
+                            : (activeJob?.spareParts || []).filter((p) => p.checked)
+                          ).map((part) => (
                             <div
-                              key={part.id}
+                              key={part.id || part.sku || part.name}
                               className="flex justify-between text-xs font-normal text-slate-600">
                               <span>{part.name}</span>
                               <span className="text-green-600 font-normal">
@@ -3821,33 +3925,90 @@ const ActiveJob = () => {
                       for the parts — and job.service.js only raises claims when
                       !isD2C, so gating those too left every paid job stuck here
                       forever on "No claim has been raised for these parts yet." */}
-                        {activeJob?.isD2C ||
-                        (selectedParts.length === 0 && !activeJob?.spareParts?.some((p) => p.checked)) ||
-                        approvalClaimStatus === "Approved" ? (
-                          <button
-                            onClick={() => advanceStep()}
-                            disabled={stepBusy}
-                            className={`w-full ${approvalColor} disabled:opacity-60 text-white font-normal py-4 rounded-2xl text-sm transition-all shadow-md mt-2`}>
-                            {stepBusy
-                              ? "Saving…"
-                              : selectedParts.length === 0 && !activeJob?.spareParts?.some((p) => p.checked)
-                                ? "No Parts Required — Continue"
-                                : activeJob?.isD2C
-                                  ? "Parts Billed to Customer — Continue"
-                                  : "Approved — Continue"}
-                          </button>
-                        ) : approvalClaimStatus === "Rejected" ? (
-                          <div className="w-full bg-red-50 border border-red-200 text-red-700 font-semibold py-3 rounded-2xl text-xs mt-2 px-3">
-                            The claim was rejected. Bill these parts to the
-                            customer or contact Technical Support.
-                          </div>
-                        ) : (
-                          <div className="w-full bg-slate-50 border border-slate-200 text-slate-500 font-semibold py-3 rounded-2xl text-xs mt-2 px-3">
-                            {approvalClaimStatus === null
-                              ? "No claim has been raised for these parts yet."
-                              : "Waiting for the brand to approve. This screen updates automatically."}
-                          </div>
-                        )}
+                        {(() => {
+                          const hasCheckedParts =
+                            selectedParts.length > 0 ||
+                            Boolean(activeJob?.spareParts?.some((p) => p.checked));
+                          if (!hasCheckedParts) {
+                            return (
+                              <button
+                                onClick={() => advanceStep()}
+                                disabled={stepBusy}
+                                className={`w-full ${approvalColor} disabled:opacity-60 text-white font-normal py-4 rounded-2xl text-sm transition-all shadow-md mt-2`}>
+                                {stepBusy ? "Saving…" : "No Parts Required — Continue"}
+                              </button>
+                            );
+                          }
+                          if (activeJob?.isD2C) {
+                            const status =
+                              customerPartApprovalStatus ??
+                              jobContext?.jobSummary?.partApproval?.status ??
+                              null;
+                            if (status === "Approved") {
+                              return (
+                                <button
+                                  onClick={() => advanceStep()}
+                                  disabled={stepBusy}
+                                  className="w-full bg-[#00C853] hover:bg-[#00A844] disabled:opacity-60 text-white font-semibold py-4 rounded-2xl text-sm transition-all shadow-md mt-2 cursor-pointer">
+                                  {stepBusy ? "Saving…" : "Customer Approved — Continue"}
+                                </button>
+                              );
+                            }
+                            if (status === "Rejected") {
+                              return (
+                                <div className="space-y-2 mt-2">
+                                  <div className="w-full bg-red-50 border border-red-200 text-red-700 font-semibold py-3 rounded-2xl text-xs px-3">
+                                    Customer declined the spare part estimate. Remove the part or go back to update the job.
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveStep("inspection")}
+                                    className="w-full bg-[#052355] hover:bg-[#0D47A1] text-white font-semibold py-3 rounded-2xl text-xs cursor-pointer">
+                                    Edit Parts / Go Back
+                                  </button>
+                                </div>
+                              );
+                            }
+                            return (
+                              <div className="space-y-2 mt-2">
+                                <div className="w-full bg-amber-50 border border-amber-200 text-amber-800 font-semibold py-3 rounded-2xl text-xs px-3">
+                                  Waiting for customer approval in their app. This screen updates automatically.
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={pollCustomerPartApproval}
+                                  className="w-full bg-white border border-slate-200 hover:bg-slate-50 text-[#052355] font-semibold py-2.5 rounded-2xl text-xs cursor-pointer">
+                                  Check Approval Status
+                                </button>
+                              </div>
+                            );
+                          }
+                          if (approvalClaimStatus === "Approved") {
+                            return (
+                              <button
+                                onClick={() => advanceStep()}
+                                disabled={stepBusy}
+                                className={`w-full ${approvalColor} disabled:opacity-60 text-white font-normal py-4 rounded-2xl text-sm transition-all shadow-md mt-2`}>
+                                {stepBusy ? "Saving…" : "Approved — Continue"}
+                              </button>
+                            );
+                          }
+                          if (approvalClaimStatus === "Rejected") {
+                            return (
+                              <div className="w-full bg-red-50 border border-red-200 text-red-700 font-semibold py-3 rounded-2xl text-xs mt-2 px-3">
+                                The claim was rejected. Bill these parts to the
+                                customer or contact Technical Support.
+                              </div>
+                            );
+                          }
+                          return (
+                            <div className="w-full bg-slate-50 border border-slate-200 text-slate-500 font-semibold py-3 rounded-2xl text-xs mt-2 px-3">
+                              {approvalClaimStatus === null
+                                ? "No claim has been raised for these parts yet."
+                                : "Waiting for the brand to approve. This screen updates automatically."}
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
                   })()}
@@ -3959,14 +4120,21 @@ const ActiveJob = () => {
 
                     {/* Estimated Cost Section */}
                     <div className="bg-white rounded-3xl p-4 border border-slate-200/60 shadow-sm flex justify-between items-center">
-                      <span className="text-xs font-semibold text-[#052355] uppercase tracking-wider">
-                        Estimated Cost
-                      </span>
+                      <div className="flex flex-col">
+                        <span className="text-xs font-semibold text-[#052355] uppercase tracking-wider">
+                          Estimated Cost
+                        </span>
+                        {billPreview.parts > 0 && (
+                          <span className="text-[10px] text-slate-500 font-medium">
+                            Incl. {gstPercent}% GST (₹{dynamicPartPrice.toLocaleString("en-IN")} + ₹{revisitTax.toLocaleString("en-IN")})
+                          </span>
+                        )}
+                      </div>
                       <span className="text-lg font-bold text-[#052355]">
                         ₹
-                        {dynamicPartPrice === 0
+                        {billPreview.parts === 0
                           ? "0 (Covered)"
-                          : dynamicPartPrice.toLocaleString("en-IN")}
+                          : billPreview.parts.toLocaleString("en-IN")}
                       </span>
                     </div>
 
@@ -4093,6 +4261,16 @@ const ActiveJob = () => {
                           </p>
                         </div>
                       </div>
+                    ) : activeJob?.isD2C && (selectedParts.length > 0 || (activeJob?.spareParts || []).some((p) => p.checked)) ? (
+                      <div className="bg-blue-50 border border-blue-200/50 rounded-3xl p-4 flex gap-3 text-left">
+                        <div className="flex flex-col">
+                          <p className="text-[11px] text-blue-800 font-normal leading-relaxed">
+                            Part is in your stock. Send this estimate to the
+                            customer for approval first — you can install it
+                            once the customer approves.
+                          </p>
+                        </div>
+                      </div>
                     ) : (
                       <div className="bg-emerald-50 border border-emerald-200/50 rounded-3xl p-4 flex gap-3 text-left">
                         <div className="flex flex-col">
@@ -4118,19 +4296,32 @@ const ActiveJob = () => {
                           : "Mark as Spare Part Pending"}
                       </button>
                     ) : (
-                      <button
-                        onClick={() => {
-                          const hasCheckedParts =
-                            selectedParts.length > 0 ||
-                            (activeJob?.spareParts || []).some((p) => p.checked);
-                          advanceStepsTo(
-                            activeJob?.isD2C && hasCheckedParts ? "spareapproval" : "repaircomplete",
-                          );
-                        }}
-                        disabled={stepBusy}
-                        className="w-full bg-[#00C853] hover:bg-[#00A844] disabled:opacity-60 text-white font-semibold py-4 rounded-2xl text-xs transition-all shadow-md mt-auto mb-1 text-center cursor-pointer">
-                        {stepBusy ? "Saving…" : "Install Part & Complete Repair"}
-                      </button>
+                      (() => {
+                        const needsCustomerApproval =
+                          activeJob?.isD2C &&
+                          (selectedParts.length > 0 ||
+                            (activeJob?.spareParts || []).some((p) => p.checked));
+                        return (
+                          <button
+                            onClick={() => {
+                              advanceStepsTo(
+                                needsCustomerApproval ? "spareapproval" : "repaircomplete",
+                              );
+                            }}
+                            disabled={stepBusy}
+                            className={`w-full ${
+                              needsCustomerApproval
+                                ? "bg-[#0D47A1] hover:bg-[#0A3F91]"
+                                : "bg-[#00C853] hover:bg-[#00A844]"
+                            } disabled:opacity-60 text-white font-semibold py-4 rounded-2xl text-xs transition-all shadow-md mt-auto mb-1 text-center cursor-pointer`}>
+                            {stepBusy
+                              ? "Saving…"
+                              : needsCustomerApproval
+                                ? "Send Estimate for Customer Approval"
+                                : "Install Part & Complete Repair"}
+                          </button>
+                        );
+                      })()
                     )}
                   </div>
                 )}
@@ -6393,10 +6584,40 @@ const ActiveJob = () => {
                       </p>
                     )}
 
-                    {/* Online: the customer pays the same bill by UPI / card / net
-                        banking through Razorpay on this phone; the job closes
-                        only after the server verifies the payment. */}
-                    {finalAmountCollected > 0 && (
+                    {/* Customer pays online on THEIR OWN phone directly to NCC.
+                        Partner sends the payment request; the job stays in
+                        'awaitingpayment' and ONLY completes once the server
+                        verifies the customer's Razorpay payment. */}
+                    {finalAmountCollected > 0 && activeStep === "awaitingpayment" ? (
+                      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2.5 text-center">
+                        <div className="flex items-center justify-center gap-2 text-amber-800 text-xs font-extrabold">
+                          <Clock className="w-4 h-4 animate-spin" />
+                          <span>Waiting for Customer Payment — ₹{finalAmountCollected.toLocaleString("en-IN")}</span>
+                        </div>
+                        <p className="text-[11px] text-amber-700 leading-relaxed">
+                          Payment request sent to the customer&apos;s app. The job will complete automatically once they pay online.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await apiRequest(`/service-provider/jobs/${activeJob.id}`, {
+                                auth: true,
+                                silentError: true,
+                              });
+                              if (res?.activeStep === "completed") {
+                                setActiveStep("completed");
+                                refreshJobs?.();
+                              }
+                            } catch {
+                              // Keep waiting
+                            }
+                          }}
+                          className="w-full bg-white border border-amber-300 hover:bg-amber-100/60 text-amber-900 font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+                          Check Payment Status
+                        </button>
+                      </div>
+                    ) : finalAmountCollected > 0 && (
                       <button
                         type="button"
                         disabled={stepBusy || onlinePaying || billingOtp.join("").length < 4}
@@ -6405,29 +6626,23 @@ const ActiveJob = () => {
                           if (enteredOtp.length < 4) return;
                           setOnlinePaying(true);
                           try {
-                            const res = await collectPayment("Online", { otp: enteredOtp });
-                            if (!res?.ok) return;
-                            if (res.razorpay) {
-                              await payWithRazorpay({
-                                razorpay: res.razorpay,
-                                verifyPath: `/service-provider/jobs/${activeJob.id}/verify-payment`,
-                                name: "Nigam Care",
-                                description: `Service bill${activeJob?.customerName ? ` - ${activeJob.customerName}` : ""}`,
-                                prefill: { name: activeJob?.customerName, contact: activeJob?.phone },
-                              });
-                            }
-                            setActiveStep("completed");
+                            await apiRequest(`/service-provider/jobs/${activeJob.id}/request-online-payment`, {
+                              method: "POST",
+                              auth: true,
+                              body: { otp: enteredOtp },
+                            });
+                            setActiveStep("awaitingpayment");
                             refreshJobs?.();
                           } catch (err) {
-                            alert(`${err.message || "The online payment did not complete."} You can try again, or take cash.`);
-                            setActiveStep("billing");
-                            refreshJobs?.();
+                            alert(err.message || "Could not send payment request to customer.");
                           } finally {
                             setOnlinePaying(false);
                           }
                         }}
-                        className="w-full bg-[#0D47A1] hover:bg-[#0A3F91] disabled:opacity-60 text-white font-medium py-4 rounded-2xl text-sm transition-all shadow-md">
-                        {onlinePaying ? "Waiting for payment…" : `Customer pays online (UPI / Card) - ₹${finalAmountCollected.toLocaleString("en-IN")}`}
+                        className="w-full bg-[#0D47A1] hover:bg-[#0A3F91] disabled:opacity-60 text-white font-medium py-4 rounded-2xl text-sm transition-all shadow-md cursor-pointer">
+                        {onlinePaying
+                          ? "Sending payment request…"
+                          : `Request Customer Online Payment — ₹${finalAmountCollected.toLocaleString("en-IN")}`}
                       </button>
                     )}
                   </div>

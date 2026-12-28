@@ -276,6 +276,18 @@ jobRouter.post(
   },
 );
 
+jobRouter.post(
+  '/:id/request-online-payment',
+  validate(jobIdParamSchema, 'params'),
+  async (req, res, next) => {
+    try {
+      ok(res, await jobService.requestCustomerOnlinePayment(req.serviceProvider.id, req.params.id, req.body || {}));
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 // Called after Razorpay's Checkout.js reports success (see job.service.js's
 // collectPayment doc comment for when this step is actually needed vs Cash
 // completing synchronously).

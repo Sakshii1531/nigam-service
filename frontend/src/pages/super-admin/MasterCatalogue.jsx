@@ -333,7 +333,7 @@ const MasterCatalogue = () => {
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex text-slate-800 animate-in fade-in duration-150">
       <Sidebar />
-      <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
+      <div className="flex-1 lg:ml-64 min-h-screen flex flex-col min-w-0">
         <Topbar title="Master Catalogue" subtitle="Every bookable service offering — customer price, partner payout, GST and availability in one place" />
 
         <div className="px-6 pt-5 grid grid-cols-2 xl:grid-cols-4 gap-3">
@@ -366,9 +366,9 @@ const MasterCatalogue = () => {
           </div>
         )}
 
-        <div className="p-6 flex-1 flex flex-col xl:flex-row gap-6 min-w-0">
+        <div className="p-4 lg:p-6 flex-1 flex flex-col xl:flex-row gap-4 lg:gap-5 min-w-0">
           {/* Category rail */}
-          <div className="xl:w-60 shrink-0 space-y-3">
+          <div className="xl:w-52 shrink-0 space-y-3 xl:sticky xl:top-20 xl:self-start">
             <PrimaryButton type="button" onClick={() => setCategoryModal({ category: null })} className="w-full justify-center">
               <Plus size={14} /> New category
             </PrimaryButton>
@@ -405,7 +405,7 @@ const MasterCatalogue = () => {
               {categories.length ? 'Loading…' : 'No categories yet — create one to start.'}
             </div>
           ) : (
-            <div className="flex-1 min-w-0 flex flex-col 2xl:flex-row gap-6">
+            <div className="flex-1 min-w-0 flex flex-col 2xl:flex-row gap-4 lg:gap-5">
               {/* Structure */}
               <section className="2xl:w-80 shrink-0 bg-white rounded-2xl border border-[#E2E8F0] shadow-sm p-4 space-y-4 self-start w-full">
                 <div className="flex items-start justify-between gap-2">
