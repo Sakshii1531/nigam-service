@@ -25,21 +25,26 @@ const ProfilePage = () => {
   const { unreadCount: unreadNotificationsCount } = useNotifications();
 
   const [profile, setProfile] = useState(null);
+  const [profileLoading, setProfileLoading] = useState(true);
   const [qualifyingOrder, setQualifyingOrder] = useState(null);
   const [showIdCard, setShowIdCard] = useState(false);
   const { summary } = useServiceProviderSummary();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   useEffect(() => {
+    let active = true;
     apiRequest('/service-provider/profile/profile', { auth: true })
-      .then((res) => setProfile(res))
-      .catch((err) => console.warn('Could not load profile:', err.message));
+      .then((res) => { if (active) setProfile(res); })
+      .catch((err) => { if (active && err?.name !== 'AbortError') console.warn('Could not load profile:', err.message); })
+      .finally(() => { if (active) setProfileLoading(false); });
     apiRequest('/service-provider/kits/orders', { auth: true })
       .then((orders) => {
+        if (!active) return;
         const list = Array.isArray(orders) ? orders : [];
         setQualifyingOrder(list.find((o) => o.paymentStatus === 'Paid' && o.items?.some((i) => i.qualifiesForOnboarding)) || null);
       })
       .catch(() => {});
+    return () => { active = false; };
   }, []);
 
   const primaryPayout = profile?.payoutMethods?.find(m => m.isPrimary) || profile?.payoutMethods?.[0] || null;
@@ -50,8 +55,10 @@ const ProfilePage = () => {
   const serviceProviderSpecs = profile?.specs?.length ? profile.specs.join(', ') : 'Service categories awaiting approval';
   const serviceProviderRating = summary?.rating ?? null;
   const serviceProviderReviewCount = summary?.reviewCount ?? 0;
-  const serviceProviderPartnerId = profile?.humanId || 'PROV-NCC';
-  const isVerifiedPartner = profile?.status === 'Active' && (profile?.providerAccess || user?.providerAccess)?.eligible !== false;
+  const serviceProviderPartnerId = profile?.humanId || (profileLoading ? '…' : 'PROV-NCC');
+  const isVerifiedPartner = profileLoading
+    ? (user?.providerAccess?.eligible !== false)
+    : (profile?.status === 'Active' && (profile?.providerAccess || user?.providerAccess)?.eligible !== false);
 
   // Grouped Menu Sections for clarity & modern UX
   const operationsItems = [
@@ -337,14 +344,14 @@ const ProfilePage = () => {
                 <div className="w-8 h-8 rounded-xl bg-white/10 backdrop-blur-md border border-white/15 flex items-center justify-center shrink-0">
                   <Wallet className="w-4 h-4 text-emerald-300" />
                 </div>
-                <span className="text-[11px] sm:text-xs font-black text-blue-100 uppercase tracking-wider truncate">
+                <span className="text-[11px] sm:text-xs font-black text-blue-100 uppercase tracking-wider whitespace-nowrap">
                   Wallet Balance
                 </span>
               </div>
 
               <div className="inline-flex items-center gap-1.5 bg-emerald-500/20 border border-emerald-400/30 px-2.5 py-1 rounded-full backdrop-blur-sm shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-[9px] sm:text-[10px] font-black text-emerald-200 tracking-wide uppercase">Ready to Withdraw</span>
+                <span className="text-[9px] sm:text-[10px] font-black text-emerald-200 tracking-wide uppercase whitespace-nowrap">Ready to Withdraw</span>
               </div>
             </div>
 
@@ -352,9 +359,13 @@ const ProfilePage = () => {
               <div>
                 <p className="text-[11px] sm:text-xs text-blue-200/80 font-medium mb-0.5">Available for payout</p>
                 <div className="flex items-baseline gap-1">
-                  <span className="text-2xl sm:text-4xl font-black text-white tracking-tight leading-none">
-                    ₹{earningsTally.available.toLocaleString('en-IN')}
-                  </span>
+                  {profileLoading ? (
+                    <Skeleton className="h-9 w-28 bg-white/20 rounded-xl" />
+                  ) : (
+                    <span className="text-2xl sm:text-4xl font-black text-white tracking-tight leading-none">
+                      ₹{earningsTally.available.toLocaleString('en-IN')}
+                    </span>
+                  )}
                 </div>
               </div>
 

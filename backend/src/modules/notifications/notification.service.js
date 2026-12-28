@@ -104,20 +104,20 @@ const EVENT_TEMPLATES = {
   'serviceProvider.assigned': (p) => ({
     recipient: p.user,
     type: 'assigned',
-    title: 'ServiceProvider Assigned',
-    message: `${p.serviceProviderName || 'A serviceProvider'} has been assigned to your service request.`,
+    title: 'Service Provider Assigned',
+    message: `${p.serviceProviderName || 'A service provider'} has been assigned to your service request.`,
     cta: p.serviceRequestId ? { label: 'View Details', route: `/service-requests/${p.serviceRequestId}` } : undefined,
-    smsBody: `${p.serviceProviderName || 'A serviceProvider'} has been assigned to your service request. Track live on the Nigam Care app.`,
-    whatsappBody: `*Service Provider Assigned!*\n\n*${p.serviceProviderName || 'A serviceProvider'}* is assigned to your request.\n\nOpen the Nigam Care app to track details.`,
+    smsBody: `${p.serviceProviderName || 'A service provider'} has been assigned to your service request. Track live on the Nigam Care app.`,
+    whatsappBody: `*Service Provider Assigned!*\n\n*${p.serviceProviderName || 'A service provider'}* is assigned to your request.\n\nOpen the Nigam Care app to track details.`,
   }),
   'serviceProvider.ontheway': (p) => ({
     recipient: p.user,
     type: 'assigned',
-    title: 'ServiceProvider is On The Way! ',
-    message: `${p.serviceProviderName || 'Your serviceProvider'} has started the trip and is heading to your address.`,
+    title: 'Service Provider is On The Way!',
+    message: `${p.serviceProviderName || 'Your service provider'} has started the trip and is heading to your address.`,
     cta: p.bookingId ? { label: 'Track Live', route: `/bookings/${p.bookingId}` } : undefined,
-    smsBody: `${p.serviceProviderName || 'Your serviceProvider'} is on the way to your location for service. Track live on the Nigam Care app.`,
-    whatsappBody: `*Service Provider is On The Way!*\n\n*${p.serviceProviderName || 'Your serviceProvider'}* has started the trip and is heading to your address.\n\nOpen the Nigam Care app to track live.`,
+    smsBody: `${p.serviceProviderName || 'Your service provider'} is on the way to your location for service. Track live on the Nigam Care app.`,
+    whatsappBody: `*Service Provider is On The Way!*\n\n*${p.serviceProviderName || 'Your service provider'}* has started the trip and is heading to your address.\n\nOpen the Nigam Care app to track live.`,
   }),
   'serviceProvider.parts_pending': (p) => ({
     recipient: p.user,
@@ -243,14 +243,22 @@ const EVENT_TEMPLATES = {
     smsBody: `Your ${p.category || 'service'} revisit is scheduled for ${p.scheduledDate || 'upcoming date'} (${p.timeSlot || '10:00 AM - 01:00 PM'}). Track live on Nigam Care app.`,
     whatsappBody: `*Service Rescheduled!*\n\nYour *${p.category || 'service'}* revisit is confirmed for *${p.scheduledDate || 'the scheduled date'}* (*${p.timeSlot || '10:00 AM - 01:00 PM'}*).\n\nThe spare part is delivered and ${p.serviceProviderName || 'your serviceProvider'} will visit to complete the repair.`,
   }),
-  'payment.success': (p) => ({
-    recipient: p.user,
-    type: 'payment',
-    title: 'Payment Successful',
-    message: `Payment of ₹${p.amount} was successful.`,
-    smsBody: `Payment of Rs.${p.amount} received for your Nigam Care service. Thank you!`,
-    whatsappBody: `*Payment Received!*\n\nWe've received your payment of *₹${p.amount}*.\n\nThank you for choosing Nigam Care!`,
-  }),
+  'payment.success': (p) => {
+    const formatted = Number(p.amount || 0).toLocaleString('en-IN');
+    return {
+      recipient: p.user,
+      type: 'payment',
+      title: 'Payment Successful',
+      message: `Payment of ₹${formatted} was successful.`,
+      cta: p.bookingId
+        ? { label: 'View Details', route: `/bookings/${p.bookingId}` }
+        : p.serviceRequestId
+          ? { label: 'View Details', route: `/service-requests/${p.serviceRequestId}` }
+          : undefined,
+      smsBody: `Payment of Rs.${formatted} received for your Nigam Care service. Thank you!`,
+      whatsappBody: `*Payment Received!*\n\nWe've received your payment of *₹${formatted}*.\n\nThank you for choosing Nigam Care!`,
+    };
+  },
   'service.completed': (p) => ({
     recipient: p.user,
     type: 'completed',

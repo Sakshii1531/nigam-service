@@ -129,11 +129,6 @@ const Notifications = () => {
       <div className="max-w-screen-2xl mx-auto w-full flex-1 flex flex-col px-3.5 lg:px-6 xl:px-8">
       <div className="px-4 pt-4 flex items-center justify-between">
         <span className="text-xs font-bold text-slate-400 uppercase tracking-wide">Recent</span>
-        {unread > 0 && (
-          <button onClick={markAllRead} className="text-xs font-semibold text-brand-blue hover:underline">
-            Mark all read
-          </button>
-        )}
       </div>
 
       {loadError && (

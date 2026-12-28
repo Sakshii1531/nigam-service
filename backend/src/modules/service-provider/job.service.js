@@ -1868,7 +1868,12 @@ async function finalizeJobCompletion(job, payment) {
   // Warranty jobs cost the customer nothing and their claim announces the
   // completion itself — no "Payment of Rs.0 received" (Phase 10).
   if (!serviceRequest.warrantyClaim) {
-    await emitNotification('payment.success', { user: serviceRequest.user, amount: payment.amount });
+    await emitNotification('payment.success', {
+      user: serviceRequest.user,
+      amount: payment.amount,
+      bookingId: serviceRequest.booking?._id || serviceRequest.booking || undefined,
+      serviceRequestId: serviceRequest.id,
+    });
     await emitNotification('service.completed', { user: serviceRequest.user, serviceRequestId: serviceRequest.id });
   }
 

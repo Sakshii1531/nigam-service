@@ -331,7 +331,7 @@ const MasterCatalogue = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex text-slate-800 animate-in fade-in duration-150">
+    <div className="min-h-screen bg-[#F8FAFC] flex text-slate-800">
       <Sidebar />
       <div className="flex-1 lg:ml-64 min-h-screen flex flex-col min-w-0">
         <Topbar title="Master Catalogue" subtitle="Every bookable service offering — customer price, partner payout, GST and availability in one place" />

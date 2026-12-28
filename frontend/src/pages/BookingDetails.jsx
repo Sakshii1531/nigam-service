@@ -132,10 +132,30 @@ function billingRows(booking) {
       label: l.kind === "part" ? `Spare part: ${l.label}` : l.label,
       amount: l.covered ? 0 : Number(l.amount || 0),
     }));
-    if (booking.finalBill.alreadyPaid > 0) {
-      rows.push({ label: "Already paid", amount: -Number(booking.finalBill.alreadyPaid) });
+    const totalBill = Number(booking.finalBill.total || 0);
+    const alreadyPaid = Number(booking.finalBill.alreadyPaid || 0);
+    const isPaid = booking.status === "Completed" || booking.paymentStatus === "Paid";
+    const balance = isPaid
+      ? 0
+      : Math.max(
+          0,
+          Number(booking.finalBill.amountToCollect ?? totalBill - alreadyPaid) || 0,
+        );
+    if (alreadyPaid > 0) {
+      rows.push({ label: "Total Bill", amount: totalBill });
+      rows.push({ label: "Already paid", amount: -alreadyPaid });
+      rows.push({
+        label: isPaid ? "Balance Payable (Paid)" : "Balance Payable",
+        amount: balance,
+        total: true,
+      });
+    } else {
+      rows.push({
+        label: isPaid ? "Total Bill (Paid)" : "Total Payable",
+        amount: totalBill,
+        total: true,
+      });
     }
-    rows.push({ label: "Total Payable", amount: Number(booking.finalBill.total || 0), total: true });
     return rows;
   }
   if (!c) {

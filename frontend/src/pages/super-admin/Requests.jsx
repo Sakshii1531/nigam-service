@@ -978,18 +978,18 @@ const Requests = () => {
           {/* Table */}
           <div className="bg-white rounded-2xl border border-[#E2E8F0] overflow-hidden shadow-sm">
             <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-[#F8FAFC] text-[#64748B] text-[11px] uppercase">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-[#F8FAFC] text-[#64748B] text-[10.5px] uppercase">
                   <tr>
-                    <th className="px-3 py-3 whitespace-nowrap">Ticket ID</th>
-                    <th className="px-3 py-3 whitespace-nowrap">Customer</th>
-                    <th className="px-3 py-3 whitespace-nowrap">Product</th>
-                    <th className="px-3 py-3 whitespace-nowrap">Brand</th>
-                    <th className="px-3 py-3 whitespace-nowrap">Priority</th>
-                    <th className="px-3 py-3 whitespace-nowrap">Status</th>
-                    <th className="px-3 py-3 whitespace-nowrap">Partner</th>
-                    <th className="px-3 py-3 whitespace-nowrap">Date</th>
-                    <th className="px-3 py-3 text-center whitespace-nowrap">Actions</th>
+                    <th className="px-2.5 py-2.5 whitespace-nowrap">Ticket ID</th>
+                    <th className="px-2.5 py-2.5 whitespace-nowrap">Customer</th>
+                    <th className="px-2.5 py-2.5 whitespace-nowrap">Product</th>
+                    <th className="px-2.5 py-2.5 whitespace-nowrap">Brand</th>
+                    <th className="px-2.5 py-2.5 whitespace-nowrap">Priority</th>
+                    <th className="px-2.5 py-2.5 whitespace-nowrap">Status</th>
+                    <th className="px-2.5 py-2.5 whitespace-nowrap">Partner</th>
+                    <th className="px-2.5 py-2.5 whitespace-nowrap">Date</th>
+                    <th className="px-2.5 py-2.5 text-center whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
