@@ -7,6 +7,7 @@ import {
   LayoutDashboard, Users, UserCheck, UserX, XCircle, Building, ClipboardList, UserPlus, MapPin, Package, Truck,
   AlertTriangle, Headphones, UserCog, Bell, Lock, Settings, Clock, Shield, CheckCircle, Video, Megaphone, TrendingUp,
   FileText, LayoutGrid, ListOrdered, Wrench, DollarSign, Image, Coins, Ticket, Award, RefreshCw, Star, Layers, ClipboardCheck,
+  Percent, Wallet, BarChart3,
 } from 'lucide-react';
 
 const link = (label, path, Icon, badgeKey) => ({ label, path, Icon, ...(badgeKey ? { badgeKey } : {}) });
@@ -40,7 +41,14 @@ export const DEFAULT_SIDEBAR = [
     link('Categories & Brands', '/super-admin/product-categories', Layers),
     link('NCC Products', '/super-admin/products', Package),
     link('Orders & Returns', '/super-admin/orders', Truck),
-    link('Inventory Management', '/super-admin/inventory', Package),
+  ] },
+  { id: 'spareparts', label: 'SPARE PARTS & INVENTORY', items: [
+    link('Catalogue & Stock', '/super-admin/inventory', Package),
+    link('Categories & Subcategories', '/super-admin/inventory?tab=subcategories', Layers),
+    link('Incentive Slabs', '/super-admin/inventory?tab=incentives', Percent),
+    link('Deposits & Limits', '/super-admin/inventory?tab=deposits', Wallet),
+    link('Stock Orders & Dispatch', '/super-admin/inventory?tab=orders', Truck),
+    link('Reports & Wallet', '/super-admin/inventory?tab=reports', BarChart3),
     link('Part Requests', '/super-admin/part-requests', Wrench),
   ] },
   // AMC is its own section, separate from NCC Shield (client Buy Section brief).

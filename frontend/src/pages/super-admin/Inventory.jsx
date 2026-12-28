@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, BarChart3, Boxes, ChevronLeft, ChevronRight, IndianRupee, Layers, Loader2, Package, PackageX, Percent, Plus, Search, Trash2, Truck, Wallet } from 'lucide-react';
 import Sidebar from '../../components/super-admin/Sidebar';
 import Topbar from '../../components/super-admin/Topbar';
@@ -18,10 +18,22 @@ import { rupees } from '../../components/super-admin/store/storeFormat';
 
 const PAGE_SIZE = 25;
 const INCENTIVE_SLABS = [10, 15, 20, 25, 30];
+const TAB_META = {
+  catalogue: { title: 'Catalogue & Stock', subtitle: 'Central spare-parts master, pricing, GST and warehouse stock' },
+  subcategories: { title: 'Categories & Subcategories', subtitle: 'Organize spare parts by appliance category and subcategory' },
+  incentives: { title: 'Incentive Slabs', subtitle: 'Configure partner incentive percentages calculated on Ex-GST price' },
+  deposits: { title: 'Deposits & Limits', subtitle: 'Manage partner security deposits, stock limits and approvals' },
+  orders: { title: 'Stock Orders & Dispatch', subtitle: 'Approve, pack, dispatch and deliver partner spare-part stock orders' },
+  reports: { title: 'Reports & Wallet', subtitle: 'Stock valuation, partner incentives and movement ledger reports' },
+};
+const VALID_TABS = new Set(Object.keys(TAB_META));
 
 export default function Inventory() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState('catalogue'); // 'catalogue' | 'subcategories' | 'incentives'
+  const [searchParams] = useSearchParams();
+  const rawTab = searchParams.get('tab');
+  const tab = VALID_TABS.has(rawTab) ? rawTab : 'catalogue';
+  const activeMeta = TAB_META[tab];
   const [rows, setRows] = useState([]);
   const [meta, setMeta] = useState({ total: 0, totalPages: 1, summary: null });
   const [loading, setLoading] = useState(true);
@@ -117,29 +129,8 @@ export default function Inventory() {
     <div className="min-h-screen bg-[#F8FAFC] flex text-slate-800">
       <Sidebar />
       <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
-        <Topbar title="Spare Parts Catalogue & Inventory" subtitle="Central spare-parts master, subcategories, pricing, GST and partner incentive slabs" />
+        <Topbar title={activeMeta.title} subtitle={activeMeta.subtitle} />
         <main className="p-6 space-y-5">
-          <div className="flex max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xs w-fit">
-            {[
-              { id: 'catalogue', label: 'Catalogue & Stock', Icon: Package },
-              { id: 'subcategories', label: 'Categories & Subcategories', Icon: Layers },
-              { id: 'incentives', label: 'Incentive Slabs', Icon: Percent },
-              { id: 'deposits', label: 'Deposits & Limits', Icon: Wallet },
-              { id: 'orders', label: 'Stock Orders & Dispatch', Icon: Truck },
-              { id: 'reports', label: 'Reports & Wallet', Icon: BarChart3 },
-            ].map(({ id: tabId, label, Icon }) => (
-              <button
-                key={tabId}
-                type="button"
-                onClick={() => setTab(tabId)}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${
-                  tab === tabId ? 'bg-[#0D47A1] text-white' : 'text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <Icon size={14} /> {label}
-              </button>
-            ))}
-          </div>
 
           {tab === 'reports' ? (
             <SparePartsReportsPanel />
