@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as exchangeService from '../warranty-amc-exchange/exchange.service.js';
@@ -13,7 +13,7 @@ import {
 // Physical-inspection workflow for trade-ins — see exchange.service.js's
 // admin-surface comment for why this exists (Phase 11 security fix).
 export const superAdminExchangeRequestRouter = Router();
-superAdminExchangeRequestRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+superAdminExchangeRequestRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('store_orders'));
 
 superAdminExchangeRequestRouter.get('/', validate(listExchangeRequestsQuerySchema, 'query'), async (req, res, next) => {
   try {

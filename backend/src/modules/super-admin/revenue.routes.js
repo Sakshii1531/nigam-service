@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as revenueService from './revenue.service.js';
@@ -12,7 +12,7 @@ import {
 } from './revenue.validation.js';
 
 export const revenueRouter = Router();
-revenueRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+revenueRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('revenue'));
 
 revenueRouter.get('/', validate(listRevenueQuerySchema, 'query'), async (req, res, next) => {
   try {

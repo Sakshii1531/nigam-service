@@ -1,14 +1,14 @@
 import { mutationAudit } from '../brand-crm/auditMutations.js';
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as service from './brandAdmin.service.js';
 import { createBrandAdminSchema, updateBrandAdminSchema, resetTemporaryPasswordSchema, listBrandAdminsQuerySchema, idParamSchema } from './brandAdmin.validation.js';
 
 export const brandAdminRouter = Router();
-brandAdminRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+brandAdminRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('brand_admins'));
 brandAdminRouter.use(mutationAudit({admin:true,prefix:'/brand-admins'}));
 
 brandAdminRouter.get('/', validate(listBrandAdminsQuerySchema, 'query'), async (req, res, next) => {

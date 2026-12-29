@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as cmsService from './cms.service.js';
@@ -29,7 +29,7 @@ import {
 } from './cms.validation.js';
 
 export const cmsRouter = Router();
-const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN)];
+const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('cms')];
 
 // Banners
 cmsRouter.get('/banners', validate(listBannersQuerySchema, 'query'), async (req, res, next) => {

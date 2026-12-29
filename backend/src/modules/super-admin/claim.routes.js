@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as claimService from './claim.service.js';
 import { listQuerySchema, updateStatusSchema, idParamSchema } from './claim.validation.js';
 
 export const superAdminClaimRouter = Router();
-superAdminClaimRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+superAdminClaimRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('parts_claims'));
 
 superAdminClaimRouter.get('/', validate(listQuerySchema, 'query'), async (req, res, next) => {
   try {

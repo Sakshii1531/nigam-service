@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as gatewayTransactionService from './gatewayTransaction.service.js';
@@ -11,7 +11,7 @@ import {
 } from './gatewayTransaction.validation.js';
 
 export const gatewayTransactionRouter = Router();
-gatewayTransactionRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+gatewayTransactionRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('transactions'));
 
 gatewayTransactionRouter.get('/', validate(listTransactionsQuerySchema, 'query'), async (req, res, next) => {
   try {

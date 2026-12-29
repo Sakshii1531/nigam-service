@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as sectionService from './homeSection.service.js';
 import { createSectionSchema, updateSectionSchema, reorderSectionsSchema, sectionIdParamSchema } from './homeSection.validation.js';
 
 export const homeSectionRouter = Router();
-const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN)];
+const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('cms')];
 const wrap = (fn) => async (req, res, next) => {
   try {
     await fn(req, res);

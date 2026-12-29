@@ -26,9 +26,11 @@ import {
   Search,
   User,
   ClipboardCheck,
+  X,
 } from "lucide-react";
 import logo from "../../assets/nigam-care.png";
 import { asmCanOpen } from "./asmAccess";
+import { staffCanOpen } from "./staffAccess";
 import { applySidebarLayout, flattenSidebar, cachedSidebarLayout, rememberSidebarLayout, LAYOUT_EVENT } from "./sidebarMenu";
 
 const Sidebar = () => {
@@ -36,7 +38,15 @@ const Sidebar = () => {
   const location = useLocation();
   const { logout, user } = useAuth();
   const isAsm = user?.role === "asm";
-  const { isSidebarOpen } = useAdminSidebar();
+  const { isSidebarOpen, closeSidebar } = useAdminSidebar();
+
+  // Auto-close the mobile drawer whenever the route changes.
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      closeSidebar();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname]);
   const scrollContainerRef = useRef(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
@@ -190,9 +200,27 @@ const Sidebar = () => {
     { type: "header", label: "ACCOUNT" },
     { type: "link", label: "My Profile", path: "/super-admin/profile", icon: <User size={18} /> },
   ];
+  const isSubAdmin = user?.role === "sub_admin";
   // A manager sees only the modules they are allowed, and no empty headings.
   const allowedAsmSections = asmMenuSections.filter((s) => s.type !== "link" || asmCanOpen(user, s.path)).filter((s, i, list) => s.type !== "header" || list[i + 1]?.type === "link");
-  const menuSections = user?.role === "onboarding_executive" ? executiveMenuSections : isAsm ? allowedAsmSections : fullMenuSections;
+  const allowedStaffSections = fullMenuSections
+    .filter((s) => s.type !== "link" || staffCanOpen(user, s.path))
+    .filter((s, i, list) => {
+      if (s.type !== "header") return true;
+      for (let j = i + 1; j < list.length; j += 1) {
+        if (list[j].type === "header") return false;
+        if (list[j].type === "link") return true;
+      }
+      return false;
+    });
+  const menuSections =
+    user?.role === "onboarding_executive"
+      ? executiveMenuSections
+      : isAsm
+        ? allowedAsmSections
+        : isSubAdmin
+          ? allowedStaffSections
+          : fullMenuSections;
 
   // Filter sections by search query. Previously this dropped every header,
   // so a search for e.g. "banner" showed two identically-labeled "Banner
@@ -229,10 +257,18 @@ const Sidebar = () => {
         })();
 
   return (
-    <div
-      className={`w-64 bg-[#F4F7FE] h-screen border-r border-[#E2E8F0] flex flex-col fixed left-0 top-0 z-30 transition-transform duration-300 ease-in-out ${
-        isSidebarOpen ? "translate-x-0" : "-translate-x-full"
-      }`}>
+    <>
+      {isSidebarOpen && (
+        <div
+          className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] z-30 lg:hidden"
+          onClick={closeSidebar}
+          aria-hidden="true"
+        />
+      )}
+      <div
+        className={`w-64 bg-[#F4F7FE] h-screen border-r border-[#E2E8F0] flex flex-col fixed left-0 top-0 z-40 lg:z-30 transition-transform duration-300 ease-in-out ${
+          isSidebarOpen ? "translate-x-0" : "-translate-x-full"
+        }`}>
       {/* Premium Logo Header */}
       <div className="p-4 border-b border-[#E2E8F0] bg-white flex flex-col gap-3">
         <div className="flex items-center justify-between">
@@ -256,6 +292,14 @@ const Sidebar = () => {
               </p>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={closeSidebar}
+            className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-colors"
+            aria-label="Close sidebar"
+          >
+            <X size={18} />
+          </button>
         </div>
 
         {/* Sidebar Navigation Search Bar */}
@@ -512,7 +556,8 @@ const Sidebar = () => {
           </div>,
           document.body,
         )}
-    </div>
+      </div>
+    </>
   );
 };
 

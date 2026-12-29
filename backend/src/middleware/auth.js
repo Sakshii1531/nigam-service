@@ -90,6 +90,32 @@ export function requireAsmPermission(key) {
   };
 }
 
+/**
+ * Enforces sidebar-matched RBAC for internal staff (`sub_admin`) accounts.
+ * - super_admin always passes unconditionally (zero risk to existing admins).
+ * - sub_admin needs `<pageKey>:view` or `<pageKey>:manage` for read methods
+ *   (GET/HEAD), and `<pageKey>:manage` for mutating methods (POST/PUT/PATCH/DELETE).
+ * - Other roles (asm, onboarding_executive) keep their own existing guards.
+ */
+export function requireAdminAccess(pageKey, { action } = {}) {
+  return (req, res, next) => {
+    if (!req.user) return next(new ApiError(401, 'Not authenticated'));
+    if (req.user.role === 'super_admin') return next();
+    if (req.user.role !== 'sub_admin') return next();
+    const perms = req.user.permissions || [];
+    const viewKey = `${pageKey}:view`;
+    const manageKey = `${pageKey}:manage`;
+    const needsManage = action ? action === 'manage' : !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+    const allowed = needsManage
+      ? perms.includes(manageKey)
+      : perms.includes(viewKey) || perms.includes(manageKey);
+    if (!allowed) {
+      return next(new ApiError(403, `Missing permission: ${needsManage ? manageKey : viewKey}`));
+    }
+    next();
+  };
+}
+
 /** Guards brand-admin routes: must be a brand_admin with an actual brand attached.
  * Route handlers still scope their own queries by req.user.brand — this only
  * rejects requests that shouldn't reach a brand-scoped route at all. */

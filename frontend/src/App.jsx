@@ -11,6 +11,7 @@ import {
 } from "react-router-dom";
 import { usePageTitle } from "./hooks/usePageTitle";
 import { asmCanOpen } from './components/super-admin/asmAccess';
+import { staffCanOpen, firstAllowedStaffRoute } from './components/super-admin/staffAccess';
 const Home = lazy(() => import("./pages/Home"));
 const Login = lazy(() => import("./pages/Login"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
@@ -380,7 +381,22 @@ const ScrollToTop = () => {
     // 1. SUPER ADMIN PANEL — shared by super_admin (full access) and asm
     // (role-scoped to their own zone's service providers).
     if (pathname.startsWith("/super-admin")) {
-      if (user && user.role === "onboarding_executive") {
+      if (user && user.role === "sub_admin") {
+        const staffHome = firstAllowedStaffRoute(user);
+        if (user.mustChangePassword) {
+          if (pathname !== "/super-admin/change-password") {
+            navigate("/super-admin/change-password", { replace: true });
+            return;
+          }
+        } else if (
+          pathname === "/super-admin/change-password" ||
+          superAdminAuthPages.includes(pathname) ||
+          !staffCanOpen(user, pathname + location.search)
+        ) {
+          navigate(staffHome, { replace: true });
+          return;
+        }
+      } else if (user && user.role === "onboarding_executive") {
         // Onboarding executives work only in Service Partner Management (E-KYC follow-up).
         const executiveHome = "/super-admin/service-partners?tab=incomplete&assignee=me";
         if (user.mustChangePassword) {

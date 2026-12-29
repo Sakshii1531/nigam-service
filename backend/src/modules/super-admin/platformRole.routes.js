@@ -1,13 +1,21 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as platformRoleService from './platformRole.service.js';
 import { createRoleSchema, updateRoleSchema, idParamSchema } from './platformRole.validation.js';
 
 export const platformRoleRouter = Router();
-platformRoleRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+platformRoleRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('roles'));
+
+platformRoleRouter.get('/permission-catalog', async (req, res, next) => {
+  try {
+    ok(res, platformRoleService.getPermissionCatalog());
+  } catch (err) {
+    next(err);
+  }
+});
 
 platformRoleRouter.get('/permissions', async (req, res, next) => {
   try {

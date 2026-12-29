@@ -86,6 +86,7 @@ import { homeSectionRouter } from './modules/super-admin/homeSection.routes.js';
 import { loyaltyConfigRouter } from './modules/super-admin/loyaltyConfig.routes.js';
 import { partnerGrowthRouter, adminPartnerGrowthRouter } from './modules/partner-growth/partnerGrowth.routes.js';
 import { platformRoleRouter } from './modules/super-admin/platformRole.routes.js';
+import { staffRouter } from './modules/super-admin/staff.routes.js';
 import { platformUserRouter } from './modules/super-admin/platformUser.routes.js';
 import { adminServiceProviderRouter } from './modules/super-admin/adminServiceProvider.routes.js';
 import { cityChangeRequestRouter } from './modules/super-admin/cityChangeRequest.routes.js';
@@ -298,6 +299,7 @@ export function createApp() {
   app.use('/api/v1/super-admin/partner-growth', adminPartnerGrowthRouter);
   app.use('/api/v1/super-admin/certifications', adminSkillCertificationRouter);
   app.use('/api/v1/super-admin/roles', platformRoleRouter);
+  app.use('/api/v1/super-admin/staff', staffRouter);
   app.use('/api/v1/super-admin/users', platformUserRouter);
   app.use('/api/v1/super-admin/service-providers', adminServiceProviderRouter);
   app.use('/api/v1/super-admin/city-change-requests', cityChangeRequestRouter);

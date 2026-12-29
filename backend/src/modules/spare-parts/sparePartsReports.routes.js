@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import { parsePagination, paginationMeta } from '../../utils/pagination.js';
@@ -23,7 +23,7 @@ const wrap = (fn) => async (req, res, next) => {
 };
 
 export const adminSparePartsReportsRouter = Router();
-adminSparePartsReportsRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+adminSparePartsReportsRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('inv_reports'));
 
 adminSparePartsReportsRouter.get('/summary', wrap(async (_req, res) => {
   const [

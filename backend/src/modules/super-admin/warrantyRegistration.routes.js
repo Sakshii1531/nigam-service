@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as warrantyRegistrationService from './warrantyRegistration.service.js';
@@ -11,7 +11,7 @@ import {
 } from './warrantyRegistration.validation.js';
 
 export const warrantyRegistrationRouter = Router();
-warrantyRegistrationRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+warrantyRegistrationRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('shield_plans'));
 
 warrantyRegistrationRouter.get(
   '/',

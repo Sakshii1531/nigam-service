@@ -2,8 +2,12 @@ import { createContext, useContext, useState, useEffect } from 'react';
 
 const AdminSidebarContext = createContext();
 
+const isDesktopViewport = () =>
+  typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
+
 export const AdminSidebarProvider = ({ children }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => {
+    if (!isDesktopViewport()) return false;
     const saved = localStorage.getItem('admin_sidebar_open');
     return saved !== null ? saved === 'true' : true;
   });
@@ -16,22 +20,45 @@ export const AdminSidebarProvider = ({ children }) => {
     }
   }, [isSidebarOpen]);
 
+  // Keep desktop preference intact while auto-collapsing when shrinking to mobile width.
+  useEffect(() => {
+    let wasDesktop = isDesktopViewport();
+    const handleResize = () => {
+      const nowDesktop = isDesktopViewport();
+      if (wasDesktop && !nowDesktop) {
+        setIsSidebarOpen(false);
+      } else if (!wasDesktop && nowDesktop) {
+        const saved = localStorage.getItem('admin_sidebar_open');
+        setIsSidebarOpen(saved !== null ? saved === 'true' : true);
+      }
+      wasDesktop = nowDesktop;
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
   const toggleSidebar = () => {
     setIsSidebarOpen((prev) => {
       const next = !prev;
-      localStorage.setItem('admin_sidebar_open', String(next));
+      if (isDesktopViewport()) {
+        localStorage.setItem('admin_sidebar_open', String(next));
+      }
       return next;
     });
   };
 
   const closeSidebar = () => {
     setIsSidebarOpen(false);
-    localStorage.setItem('admin_sidebar_open', 'false');
+    if (isDesktopViewport()) {
+      localStorage.setItem('admin_sidebar_open', 'false');
+    }
   };
 
   const openSidebar = () => {
     setIsSidebarOpen(true);
-    localStorage.setItem('admin_sidebar_open', 'true');
+    if (isDesktopViewport()) {
+      localStorage.setItem('admin_sidebar_open', 'true');
+    }
   };
 
   return (

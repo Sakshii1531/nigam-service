@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as assignmentWeightingService from './assignmentWeighting.service.js';
 import { updateWeightingSchema } from './assignmentWeighting.validation.js';
 
 export const assignmentWeightingRouter = Router();
-assignmentWeightingRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+assignmentWeightingRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('assignment'));
 
 assignmentWeightingRouter.get('/', async (req, res, next) => {
   try {

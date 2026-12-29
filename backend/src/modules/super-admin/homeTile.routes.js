@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as tileService from './homeTile.service.js';
@@ -13,7 +13,7 @@ import {
 } from './homeTile.validation.js';
 
 export const homeTileRouter = Router();
-const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN)];
+const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('cms')];
 
 // Public — the customer app reads these on the home screen, no auth.
 homeTileRouter.get('/', validate(listTilesQuerySchema, 'query'), async (req, res, next) => {

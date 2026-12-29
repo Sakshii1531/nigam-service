@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as loyaltyConfigService from './loyaltyConfig.service.js';
@@ -16,7 +16,7 @@ import {
 import * as rewardsService from '../rewards-loyalty/rewards.service.js';
 
 export const loyaltyConfigRouter = Router();
-loyaltyConfigRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+loyaltyConfigRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('settings'));
 
 loyaltyConfigRouter.get('/milestones', async (req, res, next) => {
   try {

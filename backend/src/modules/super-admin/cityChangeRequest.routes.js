@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole, requireAsmPermission } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAsmPermission, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as cityChangeService from '../service-provider/cityChange.service.js';
@@ -12,7 +12,7 @@ import { listCityChangeRequestsQuerySchema, reviewCityChangeSchema } from './adm
 // every request; an ASM sees (and can decide) requests moving a provider into
 // or out of their own zone.
 export const cityChangeRequestRouter = Router();
-cityChangeRequestRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.ASM));
+cityChangeRequestRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.ASM, ROLES.SUB_ADMIN), requireAdminAccess('sp_city_req'));
 
 const requestIdParamSchema = z.object({ id: z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id') });
 

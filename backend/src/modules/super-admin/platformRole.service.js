@@ -1,12 +1,32 @@
 import { Role } from '../auth/role.model.js';
 import { Permission } from '../auth/permission.model.js';
+import { User } from '../auth/user.model.js';
 import { ApiError } from '../../middleware/errorHandler.js';
+import { ADMIN_PERMISSION_SECTIONS } from './adminPermissions.js';
 
 // Mirrors brand-admin/brandRole.service.js's shape, scope: 'platform' instead
-// of 'brand' (Roles.jsx's platform-wide boolean permission matrix).
+// of 'brand' (Roles.jsx's platform-wide permission matrix).
 
 export async function listRoles() {
-  return Role.find({ scope: 'platform' }).populate('permissions').sort({ name: 1 });
+  const [roles, counts] = await Promise.all([
+    Role.find({ scope: 'platform' }).populate('permissions').sort({ name: 1 }),
+    User.aggregate([
+      { $match: { assignedRoles: { $exists: true, $ne: [] } } },
+      { $unwind: '$assignedRoles' },
+      { $group: { _id: '$assignedRoles', count: { $sum: 1 } } },
+    ]),
+  ]);
+  const countMap = new Map(counts.map((c) => [String(c._id), c.count]));
+  return roles.map((r) => {
+    const obj = r.toJSON();
+    obj.assignedCount = countMap.get(String(r._id)) || 0;
+    obj.isAsmRole = String(r.name || '').startsWith('ASM — ');
+    return obj;
+  });
+}
+
+export function getPermissionCatalog() {
+  return ADMIN_PERMISSION_SECTIONS;
 }
 
 async function resolvePermissionIds(keys = []) {
@@ -45,6 +65,10 @@ export async function updateRole(id, { name, permissionKeys, icon, color }) {
 
 export async function deleteRole(id) {
   const role = await findPlatformRole(id);
+  const assignedUsers = await User.countDocuments({ assignedRoles: role._id });
+  if (assignedUsers > 0) {
+    throw new ApiError(409, `Cannot delete role "${role.name}" because ${assignedUsers} user(s) are still assigned to it.`);
+  }
   await role.deleteOne();
 }
 

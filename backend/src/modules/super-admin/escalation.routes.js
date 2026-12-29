@@ -1,7 +1,7 @@
 import { mutationAudit } from '../brand-crm/auditMutations.js';
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as escalationService from './escalation.service.js';
@@ -15,7 +15,7 @@ import {
 } from './escalation.validation.js';
 
 export const escalationRouter = Router();
-escalationRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+escalationRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('complaints'));
 escalationRouter.use(mutationAudit({admin:true,prefix:'/escalations'}));
 
 escalationRouter.get('/', validate(listQuerySchema, 'query'), async (req, res, next) => {

@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as adminAmcService from './adminAmc.service.js';
 
 export const adminAmcRouter = Router();
-adminAmcRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+adminAmcRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('amc_orders'));
 
 const listQuerySchema = z.object({
   status: z.enum(['Active', 'Expiring Soon', 'Expired']).optional(),

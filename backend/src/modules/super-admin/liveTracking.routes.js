@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole, requireAsmPermission } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAsmPermission, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import { areaOfUser } from './asmArea.js';
@@ -12,7 +12,7 @@ import { upsertTrackingSchema, jobIdParamSchema } from './liveTracking.validatio
 // scopeCityForCaller below. The manual-correction PUT stays super_admin
 // only — that's an ops override, not part of an ASM's own zone view.
 export const liveTrackingRouter = Router();
-liveTrackingRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.ASM), requireAsmPermission('tracking:view'));
+liveTrackingRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.ASM, ROLES.SUB_ADMIN), requireAsmPermission('tracking:view'), requireAdminAccess('tracking'));
 
 async function scopeCityForCaller(req) {
   if (req.user.role !== ROLES.ASM) return undefined;

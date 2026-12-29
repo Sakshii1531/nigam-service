@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as sparePartCatalogService from './sparePartCatalog.service.js';
 import { createSparePartSchema, updateSparePartSchema, stockChangeSchema, listQuerySchema, subcategorySchema, updateSubcategorySchema, idParamSchema } from './sparePartCatalog.validation.js';
 
 export const sparePartCatalogRouter = Router();
-sparePartCatalogRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+sparePartCatalogRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('inv_catalogue'));
 
 sparePartCatalogRouter.get('/', validate(listQuerySchema, 'query'), async (req, res, next) => {
   try {

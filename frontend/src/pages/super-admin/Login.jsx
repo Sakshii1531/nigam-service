@@ -57,9 +57,17 @@ const Login = () => {
           res = await authLogin({ role: 'onboarding_executive', identifier: formData.email, password: formData.password });
           matchedRole = 'onboarding_executive';
         } catch (err3) {
-          setError((err2.status !== 401 ? err2 : err3).message || 'Invalid credentials.');
-          setIsLoading(false);
-          return;
+          // Then as an internal staff / sub_admin user on the same "no such account" rule.
+          try {
+            if (err2.status !== 401 || err3.status !== 401) throw (err2.status !== 401 ? err2 : err3);
+            res = await authLogin({ role: 'sub_admin', identifier: formData.email, password: formData.password });
+            matchedRole = 'sub_admin';
+          } catch (err4) {
+            const relevant = err2.status !== 401 ? err2 : err3.status !== 401 ? err3 : err4;
+            setError(relevant.message || 'Invalid credentials.');
+            setIsLoading(false);
+            return;
+          }
         }
       }
     }

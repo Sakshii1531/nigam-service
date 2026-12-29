@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole, requireAsmPermission } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAsmPermission, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { ROLES } from '../../config/constants.js';
@@ -20,7 +20,7 @@ export const adminServiceProviderRouter = Router();
 // ASM as well as super-admin: an ASM manages the service providers in their
 // own zone (verify/approve/suspend, view documents) — the same actions
 // super-admin already had, just scoped. Delete stays super-admin-only below.
-adminServiceProviderRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.ASM));
+adminServiceProviderRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN, ROLES.ASM), requireAdminAccess('sp_all'));
 
 /**
  * An ASM's calls get pinned to their own zone; a super-admin's don't. Resolves
@@ -49,7 +49,7 @@ adminServiceProviderRouter.get('/', requireAsmPermission('techs:view'), validate
 
 adminServiceProviderRouter.post(
   '/',
-  requireRole(ROLES.SUPER_ADMIN),
+  requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN),
   validate(createServiceProviderSchema),
   async (req, res, next) => {
     try {
@@ -88,7 +88,7 @@ adminServiceProviderRouter.patch(
 // (city-change-requests), since a move can take a provider out of their zone.
 adminServiceProviderRouter.patch(
   '/:id/city',
-  requireRole(ROLES.SUPER_ADMIN),
+  requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN),
   validate(idParamSchema, 'params'),
   validate(changeServiceProviderCitySchema),
   async (req, res, next) => {
@@ -106,7 +106,7 @@ adminServiceProviderRouter.patch(
  */
 adminServiceProviderRouter.post(
   '/:id/cash-remittance',
-  requireRole(ROLES.SUPER_ADMIN),
+  requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN),
   validate(idParamSchema, 'params'),
   validate(cashRemittanceSchema),
   async (req, res, next) => {
@@ -120,7 +120,7 @@ adminServiceProviderRouter.post(
 
 adminServiceProviderRouter.delete(
   '/:id',
-  requireRole(ROLES.SUPER_ADMIN),
+  requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN),
   validate(idParamSchema, 'params'),
   async (req, res, next) => {
     try {

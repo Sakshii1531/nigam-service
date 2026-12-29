@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as cityService from './city.service.js';
@@ -50,7 +50,7 @@ cityRouter.post('/interest', requireAuth, requireRole(ROLES.CUSTOMER), validate(
 });
 
 // ── All routes below require Super Admin auth ────────────────────────────────
-cityRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+cityRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('cities'));
 
 cityRouter.get('/', async (req, res, next) => {
   try {

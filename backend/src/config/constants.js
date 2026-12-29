@@ -12,6 +12,9 @@ export const ROLES = Object.freeze({
   // Calls registered partners and helps them finish E-KYC. Works inside the
   // super-admin panel, limited to onboarding; cannot verify or approve.
   ONBOARDING_EXECUTIVE: 'onboarding_executive',
+  // Internal office staff / sub-admin assigned a custom platform role.
+  // Access is strictly limited to that role's <pageKey>:view / :manage keys.
+  SUB_ADMIN: 'sub_admin',
 });
 
 // The audiences the super-admin console's broadcast composer can target, and

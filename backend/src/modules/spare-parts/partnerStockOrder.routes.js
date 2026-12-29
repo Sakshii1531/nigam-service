@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
@@ -32,7 +32,7 @@ const wrap = (fn) => async (req, res, next) => {
 };
 
 export const adminStockOrderRouter = Router();
-adminStockOrderRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+adminStockOrderRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('inv_orders'));
 
 adminStockOrderRouter.get('/', wrap(async (req, res) => {
   const { items, meta } = await service.listAdminStockOrders(req.query);

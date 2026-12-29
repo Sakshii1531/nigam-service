@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as plans from './plansAdmin.service.js';
@@ -8,7 +8,7 @@ import { idParamSchema, createAmcPlanSchema, updateAmcPlanSchema, createEwPlanSc
 
 // Super Admin → Plans — /api/v1/super-admin/plans (docs/master-catalogue Phase 12).
 export const plansAdminRouter = Router();
-plansAdminRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+plansAdminRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('shield_plans'));
 
 const handle = (fn, send = ok) => async (req, res, next) => {
   try {

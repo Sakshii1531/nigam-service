@@ -3,7 +3,7 @@ import { actorFromUser } from '../brand-crm/actor.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as adminPartOrderService from './adminPartOrder.service.js';
@@ -30,7 +30,7 @@ const updateStatusSchema = z.object({
 });
 
 export const adminPartOrderRouter = Router();
-adminPartOrderRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN), mutationAudit({admin:true,prefix:'/part-orders'}));
+adminPartOrderRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('part_requests'), mutationAudit({admin:true,prefix:'/part-orders'}));
 
 adminPartOrderRouter.get('/', validate(listQuerySchema, 'query'), async (req, res, next) => {
   try {

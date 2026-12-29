@@ -1,14 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as adminOrderService from './adminOrder.service.js';
 const PAYMENT_STATUSES = ['Pending', 'Paid'];
 
 export const adminOrderRouter = Router();
-adminOrderRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+adminOrderRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('store_orders'));
 
 const STATUSES = ['Placed', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled'];
 

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
@@ -12,7 +12,7 @@ const target = validate(z.object({ kind, id: z.string().regex(/^[a-f0-9]{24}$/i,
 const handle = (fn) => async (req, res, next) => { try { const data = await fn(req, res); if (data !== undefined) ok(res, data); } catch (e) { next(e); } };
 
 export const protectionVerificationRouter = Router();
-protectionVerificationRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+protectionVerificationRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('shield_plans'));
 
 protectionVerificationRouter.get('/summary', handle(() => service.summary()));
 protectionVerificationRouter.get('/', validate(z.object({

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as platformSettingsService from './platformSettings.service.js';
@@ -16,7 +16,7 @@ platformSettingsRouter.get('/public', async (req, res, next) => {
   }
 });
 
-platformSettingsRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+platformSettingsRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('settings'));
 
 platformSettingsRouter.get('/', async (req, res, next) => {
   try {

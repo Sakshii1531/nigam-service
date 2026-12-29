@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
@@ -90,7 +90,7 @@ const wrap = (fn) => async (req, res, next) => {
 };
 
 export const adminPartnerDepositRouter = Router();
-adminPartnerDepositRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+adminPartnerDepositRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('inv_deposits'));
 
 adminPartnerDepositRouter.get('/payment-info', wrap(async (_req, res) => {
   ok(res, await service.getDepositPaymentInfo());

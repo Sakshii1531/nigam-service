@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as billingService from './billingTransaction.service.js';
@@ -12,7 +12,7 @@ import {
 } from './billingTransaction.validation.js';
 
 export const billingTransactionRouter = Router();
-billingTransactionRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+billingTransactionRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('billing'));
 
 billingTransactionRouter.get('/', validate(listBillingQuerySchema, 'query'), async (req, res, next) => {
   try {

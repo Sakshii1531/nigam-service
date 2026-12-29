@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
@@ -10,7 +10,7 @@ import { ExtendedWarrantyPlan } from '../warranty-amc-exchange/extendedWarrantyP
 // Super-admin CRUD for the extension packs the customer app sells. The customer
 // side reads them at GET /warranty-amc/extended-warranty/plans.
 export const extendedWarrantyPlanRouter = Router();
-extendedWarrantyPlanRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+extendedWarrantyPlanRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('shield_plans'));
 
 const planSchema = z.object({
   name: z.string().min(1),

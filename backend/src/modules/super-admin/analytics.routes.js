@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import { z } from 'zod';
@@ -18,7 +18,7 @@ const revenueTrendQuerySchema = z.object({
 });
 
 export const analyticsRouter = Router();
-analyticsRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+analyticsRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('revenue'));
 
 analyticsRouter.get('/dashboard', async (req, res, next) => {
   try {

@@ -1,6 +1,7 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import OtpVerification from '../../components/auth/OtpVerification';
 import { useAuth } from '../../context/AuthContext';
+import { firstAllowedStaffRoute } from '../../components/super-admin/staffAccess';
 
 const VerifyOtp = () => {
   const { state } = useLocation();
@@ -30,6 +31,8 @@ const VerifyOtp = () => {
       // An ASM's role-scoped home — the platform-wide analytics dashboard
       // isn't meaningful (or appropriate) for a single-zone account.
       navigate('/super-admin/zone-dashboard');
+    } else if (user?.role === 'sub_admin') {
+      navigate(firstAllowedStaffRoute(user));
     } else {
       navigate('/super-admin/dashboard');
     }

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import { marginReport } from './marginReport.service.js';
@@ -18,7 +18,7 @@ const marginQuerySchema = z.object({
 });
 
 export const reportsRouter = Router();
-reportsRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+reportsRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('revenue'));
 
 reportsRouter.get('/margin', validate(marginQuerySchema, 'query'), async (req, res, next) => {
   try {
