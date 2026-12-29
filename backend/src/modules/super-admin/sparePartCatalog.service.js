@@ -116,33 +116,53 @@ export async function getSparePart(id, query = {}) {
   };
 }
 
-function normalizeSkuPayload(data) {
-  const out = { ...data };
-  if (out.sku !== undefined) {
-    const cleaned = String(out.sku || '').trim().toUpperCase();
-    // Avoid storing "" because unique sparse index treats empty strings as duplicates.
-    out.sku = cleaned || undefined;
+function skuPrefixFromCategory(category) {
+  const cleaned = String(category || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .trim();
+  if (!cleaned) return 'PART';
+  const firstWord = cleaned.split(/\s+/)[0] || 'PART';
+  return firstWord.slice(0, 6);
+}
+
+async function generateUniqueSku(category, attemptOffset = 0) {
+  const prefix = `NCC-${skuPrefixFromCategory(category)}-`;
+  const regex = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+)$`);
+  const existing = await SparePartCatalog.find({ sku: regex }).select('sku').lean();
+  let maxSeq = 0;
+  for (const doc of existing) {
+    const match = String(doc.sku || '').match(regex);
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+    }
   }
-  return out;
+  const nextSeq = maxSeq + 1 + attemptOffset;
+  return `${prefix}${String(nextSeq).padStart(3, '0')}`;
 }
 
 export async function createSparePart(data, userId) {
-  const payload = normalizeSkuPayload(data);
+  const payload = { ...data };
   let part;
-  try {
-    part = await SparePartCatalog.create(payload);
-  } catch (err) {
-    if (err?.code === 11000 && err?.keyPattern?.sku) {
-      throw new ApiError(409, `A spare part with SKU "${payload.sku}" already exists.`);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    payload.sku = await generateUniqueSku(payload.category, attempt);
+    try {
+      part = await SparePartCatalog.create(payload);
+      break;
+    } catch (err) {
+      if (err?.code === 11000 && err?.keyPattern?.sku && attempt < 4) {
+        continue;
+      }
+      throw err;
     }
-    throw err;
   }
   if (part.stock > 0) await recordMovement(part, { type: 'OPENING', quantity: part.stock, reason: 'Opening stock', userId });
   return part;
 }
 
 const EDITABLE_FIELDS = [
-  'name', 'brand', 'sku', 'code', 'category', 'subcategory', 'compatibleCategories', 'compatibleBrands', 'compatibleModels',
+  'name', 'brand', 'code', 'category', 'subcategory', 'compatibleCategories', 'compatibleBrands', 'compatibleModels',
   'description', 'images', 'specifications', 'unit', 'warrantyMonths', 'costPrice', 'markupPercent',
   'partnerSupplyPrice', 'customerPrice', 'gstPercent', 'gstInclusive', 'incentivePercent',
   'hsnCode', 'stock', 'reorderThreshold', 'supplier', 'leadTimeDays', 'storageLocation', 'isActive',
@@ -151,19 +171,14 @@ const EDITABLE_FIELDS = [
 export async function updateSparePart(id, updates, userId) {
   const part = await findOr404(id);
   const before = part.stock;
-  const payload = normalizeSkuPayload(updates);
+  const payload = { ...updates };
   for (const field of EDITABLE_FIELDS) {
     if (payload[field] !== undefined) part[field] = payload[field];
   }
-  if (updates.sku === '') part.sku = undefined;
-  try {
-    await part.save();
-  } catch (err) {
-    if (err?.code === 11000 && err?.keyPattern?.sku) {
-      throw new ApiError(409, `A spare part with SKU "${payload.sku}" already exists.`);
-    }
-    throw err;
+  if (!part.sku) {
+    part.sku = await generateUniqueSku(part.category);
   }
+  await part.save();
   if (part.stock !== before) {
     await recordMovement(part, { type: 'ADJUSTMENT', quantity: part.stock - before, reason: updates.stockReason || 'Edited in the part form', userId });
   }

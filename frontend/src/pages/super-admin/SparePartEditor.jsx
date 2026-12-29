@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, Save } from 'lucide-react';
+import { ArrowLeft, Check, Loader2, Save, Search, X } from 'lucide-react';
 import Sidebar from '../../components/super-admin/Sidebar';
 import Topbar from '../../components/super-admin/Topbar';
 import { apiRequest } from '../../lib/apiClient';
@@ -56,12 +56,15 @@ const toForm = (p) => ({
 
 export default function SparePartEditor() {
   const { id } = useParams();
+  const isEdit = Boolean(id);
   const navigate = useNavigate();
   const [form, setForm] = useState(BLANK);
   const [loading, setLoading] = useState(Boolean(id));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [appliances, setAppliances] = useState([]);
+  const [fitQuery, setFitQuery] = useState('');
+  const [fitOpen, setFitOpen] = useState(false);
   const [subcategories, setSubcategories] = useState([]);
   const [brands, setBrands] = useState([]);
 
@@ -123,7 +126,6 @@ export default function SparePartEditor() {
     const body = {
       name: form.name.trim(),
       brand: form.brand.trim(),
-      sku: form.sku.trim().toUpperCase(),
       code: form.code.trim(),
       category: form.category,
       subcategory: form.subcategory.trim(),
@@ -191,8 +193,26 @@ export default function SparePartEditor() {
                     ))}
                   </datalist>
                 </Field>
-                <Field label="Unique SKU *" hint="Strictly separate from HSN code & part number">
-                  <input className={`${inputClass} font-mono uppercase placeholder:normal-case`} value={form.sku} onChange={set('sku')} placeholder="e.g. NCC-AC-PCB-001" />
+                <Field
+                  label="Unique SKU"
+                  hint={
+                    isEdit
+                      ? 'Auto-generated SKU (locked — separate from HSN code & part number)'
+                      : 'Automatically generated on save (no manual entry needed)'
+                  }
+                >
+                  <div className={`${inputClass} bg-slate-50 text-slate-600 font-mono flex items-center justify-between gap-2 select-all`}>
+                    <span>
+                      {isEdit
+                        ? form.sku || 'Auto-assigned on save'
+                        : form.category
+                          ? `Auto: NCC-${String(form.category).toUpperCase().replace(/[^A-Z0-9\s]/g, ' ').trim().split(/\s+/)[0].slice(0, 6) || 'PART'}-XXX`
+                          : 'Auto-generated on save'}
+                    </span>
+                    <span className="text-[10px] font-sans font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-50 text-[#0D47A1] shrink-0">
+                      Auto
+                    </span>
+                  </div>
                 </Field>
                 <Field label="Part number" hint="Manufacturer part code (optional)">
                   <input className={`${inputClass} font-mono`} value={form.code} onChange={set('code')} placeholder="e.g. KNT-MEM-80" />
@@ -232,21 +252,91 @@ export default function SparePartEditor() {
 
             <Section title="Fits" hint="Other appliances, brands and models this part works with — partners see it on those jobs too.">
               <Field label="Also fits these appliances" group>
-                <div className="flex flex-wrap gap-1.5">
-                  {appliances.filter((a) => a.key !== form.category).map((a) => {
-                    const on = form.compatibleCategories.includes(a.key);
-                    return (
+                <div className="space-y-2.5">
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={fitQuery}
+                      onFocus={() => setFitOpen(true)}
+                      onBlur={() => setTimeout(() => setFitOpen(false), 150)}
+                      onChange={(e) => {
+                        setFitQuery(e.target.value);
+                        setFitOpen(true);
+                      }}
+                      placeholder="Search & select compatible appliances/categories…"
+                      className={`${inputClass} pl-9 pr-8`}
+                    />
+                    {fitQuery && (
                       <button
-                        key={a.key}
                         type="button"
-                        aria-pressed={on}
-                        onClick={() => toggleCompatible(a.key)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${on ? 'bg-[#0D47A1] text-white border-[#0D47A1]' : 'bg-white text-slate-600 border-slate-200 hover:border-[#0D47A1]'}`}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setFitQuery('')}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                        aria-label="Clear search"
                       >
-                        {a.name}
+                        <X className="w-3.5 h-3.5" />
                       </button>
-                    );
-                  })}
+                    )}
+
+                    {fitOpen && (() => {
+                      const q = fitQuery.trim().toLowerCase();
+                      const options = appliances
+                        .filter((a) => a.key !== form.category)
+                        .filter((a) => !q || a.name.toLowerCase().includes(q) || a.key.toLowerCase().includes(q));
+                      return (
+                        <div className="absolute left-0 right-0 top-full mt-1.5 z-30 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg py-1">
+                          {options.length === 0 ? (
+                            <p className="px-3 py-3 text-xs text-slate-400 text-center">No matching categories found.</p>
+                          ) : (
+                            options.map((a) => {
+                              const on = form.compatibleCategories.includes(a.key);
+                              return (
+                                <button
+                                  key={a.key}
+                                  type="button"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={() => toggleCompatible(a.key)}
+                                  className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                    on ? 'bg-blue-50 text-[#0D47A1] font-bold' : 'text-slate-700 hover:bg-slate-50 font-medium'
+                                  }`}
+                                >
+                                  <span className="truncate">{a.name}</span>
+                                  {on && <Check className="w-3.5 h-3.5 text-[#0D47A1] shrink-0" />}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  {form.compatibleCategories.filter((k) => k !== form.category).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {form.compatibleCategories
+                        .filter((k) => k !== form.category)
+                        .map((key) => {
+                          const label = appliances.find((a) => a.key === key)?.name || key;
+                          return (
+                            <span
+                              key={key}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0D47A1] text-white"
+                            >
+                              <span>{label}</span>
+                              <button
+                                type="button"
+                                onClick={() => toggleCompatible(key)}
+                                className="hover:bg-white/20 rounded p-0.5 cursor-pointer"
+                                aria-label={`Remove ${label}`}
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </span>
+                          );
+                        })}
+                    </div>
+                  )}
                 </div>
               </Field>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
