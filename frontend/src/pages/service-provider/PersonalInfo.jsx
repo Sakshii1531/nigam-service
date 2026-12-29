@@ -23,7 +23,7 @@ import {
 import ServiceProviderBottomNav from '../../components/ServiceProviderBottomNav';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
-import { apiRequest } from '../../lib/apiClient';
+import { apiRequest, resolveMediaUrl } from '../../lib/apiClient';
 import serviceProviderAvatar from '../../assets/service_provider_avatar.png';
 import { Skeleton } from '../../components/common/Skeleton';
 
@@ -376,13 +376,16 @@ const PersonalInfo = () => {
 
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [idCardPhotoUrl, setIdCardPhotoUrl] = useState('');
   const [error, setError] = useState('');
   const [showToast, setShowToast] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
   useEffect(() => {
+    let active = true;
     apiRequest('/service-provider/profile/profile', { auth: true })
       .then((res) => {
+        if (!active) return;
         setForm({
           name: res?.name || user?.name || '',
           email: res?.email || user?.email || '',
@@ -391,7 +394,21 @@ const PersonalInfo = () => {
           avatarUrl: res?.avatarUrl || user?.avatarUrl || '',
         });
       })
-      .catch((err) => setError(err.message || 'Could not load your profile.'));
+      .catch((err) => {
+        if (active && err?.name !== 'AbortError') {
+          setError(err.message || 'Could not load your profile.');
+        }
+      });
+    // Match Profile.jsx: fall back to the paid onboarding kit ID card photo when no separate avatarUrl is set.
+    apiRequest('/service-provider/kits/orders', { auth: true })
+      .then((orders) => {
+        if (!active) return;
+        const list = Array.isArray(orders) ? orders : [];
+        const qualifying = list.find((o) => o.paymentStatus === 'Paid' && o.items?.some((i) => i.qualifiesForOnboarding));
+        setIdCardPhotoUrl(qualifying?.idCardPhotoUrl || '');
+      })
+      .catch(() => {});
+    return () => { active = false; };
   }, [user]);
 
   const triggerToast = (msg) => {
@@ -500,7 +517,8 @@ const PersonalInfo = () => {
     }
   };
 
-  const currentAvatarSrc = form.avatarUrl || user?.avatarUrl || serviceProviderAvatar;
+  const rawAvatar = form.avatarUrl || idCardPhotoUrl || user?.avatarUrl || '';
+  const currentAvatarSrc = rawAvatar ? resolveMediaUrl(rawAvatar) : serviceProviderAvatar;
 
   return (
     <div className="min-h-screen bg-[#F6F8FD] flex flex-col pb-28 lg:pb-14 font-sans relative text-left selection:bg-blue-100 selection:text-blue-900">
