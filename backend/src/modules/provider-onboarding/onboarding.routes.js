@@ -2,7 +2,7 @@ import { privateKycLink } from './kycStorage.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { requireAuth, requireRole, requireAsmPermission } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAsmPermission, requireAdminAccess } from '../../middleware/auth.js';
 import { attachServiceProvider } from '../../middleware/serviceProvider.js';
 import { validate } from '../../middleware/validate.js';
 import { ok } from '../../utils/respond.js';
@@ -41,7 +41,7 @@ providerKitRouter.post('/orders/:id/receipt', validate(z.object({ code: z.string
 providerKitRouter.post('/orders/:id/help', validate(z.object({ reason }).strict()), wrap(async (req, res) => ok(res, await kits.reportKitIssue(req.params.id, actor(req), req.body.reason))));
 
 export const adminOnboardingRouter = Router();
-adminOnboardingRouter.use(requireAuth, requireRole('super_admin', 'asm'), requireAsmPermission('techs:view'));
+adminOnboardingRouter.use(requireAuth, requireRole('super_admin', 'sub_admin', 'asm'), requireAsmPermission('techs:view'), requireAdminAccess('sp_onboarding'));
 adminOnboardingRouter.get('/', wrap(async (req, res) => {
   const result = await onboarding.listJourneys(actor(req), req.query);
   if (result && !Array.isArray(result) && result.meta) return ok(res, result.items, result.meta);
@@ -59,14 +59,14 @@ adminOnboardingRouter.get('/:id/documents/:side', wrap(async (req, res) => {
 adminOnboardingRouter.get('/:id/kit-orders', wrap(async (req, res) => ok(res, (await kits.listKitOrders(actor(req), req.params.id)).map(kits.orderView))));
 
 export const adminKitRouter = Router();
-adminKitRouter.use(requireAuth, requireRole('super_admin'));
+adminKitRouter.use(requireAuth, requireRole('super_admin', 'sub_admin'), requireAdminAccess('sp_onboarding'));
 adminKitRouter.get('/', wrap(async (_req, res) => ok(res, await kits.listKits(true))));
 adminKitRouter.post('/', validate(kitSchema), wrap(async (req, res) => ok(res, await kits.saveKit(actor(req), req.body), {}, 201)));
 adminKitRouter.patch('/:id', validate(z.object({ id: oid }), 'params'), validate(kitSchema), wrap(async (req, res) => ok(res, await kits.saveKit(actor(req), req.body, req.params.id))));
 adminKitRouter.delete('/:id', validate(z.object({ id: oid }), 'params'), wrap(async (req, res) => ok(res, await kits.deleteKit(actor(req), req.params.id))));
 
 export const adminKitOrderRouter = Router();
-adminKitOrderRouter.use(requireAuth, requireRole('super_admin'));
+adminKitOrderRouter.use(requireAuth, requireRole('super_admin', 'sub_admin'), requireAdminAccess('sp_onboarding'));
 adminKitOrderRouter.get('/', wrap(async (req, res) => {
   const { page, limit, tab, q, kitId } = req.query;
   if (page !== undefined || limit !== undefined || tab !== undefined || q !== undefined || kitId !== undefined) {

@@ -57,6 +57,7 @@ function AssignPanel({ request, onAssigned, onToast }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(null); // 'auto' | partner id
   const [showBlocked, setShowBlocked] = useState(false);
+  const [confirmPartner, setConfirmPartner] = useState(null);
 
   useEffect(() => {
     let alive = true;
@@ -68,7 +69,12 @@ function AssignPanel({ request, onAssigned, onToast }) {
     };
   }, [request.id]);
 
-  const assign = async (partner) => {
+  const assign = async (partner, confirmedOverride = false) => {
+    if (partner?.declinedEarlier && !confirmedOverride) {
+      setConfirmPartner(partner);
+      return;
+    }
+    setConfirmPartner(null);
     setBusy(partner ? partner.id : 'auto');
     setError('');
     try {
@@ -84,7 +90,10 @@ function AssignPanel({ request, onAssigned, onToast }) {
 
   if (!check && !error) return <div className="py-4 flex justify-center"><Loader2 className="animate-spin text-slate-400" size={18} /></div>;
 
-  const able = (check?.partners || []).filter((p) => p.canAssign).sort((a, b) => Number(b.availability === 'Available') - Number(a.availability === 'Available'));
+  const able = (check?.partners || [])
+    .filter((p) => p.canAssign)
+    .sort((a, b) => Number(Boolean(a.declinedEarlier)) - Number(Boolean(b.declinedEarlier)) || Number(b.availability === 'Available') - Number(a.availability === 'Available'));
+  const hasAutoCandidate = able.some((p) => p.availability === 'Available' && !p.declinedEarlier);
   const blocked = (check?.partners || []).filter((p) => !p.canAssign);
   const deadline = check?.searchDeadline ? new Date(check.searchDeadline) : null;
   const minutesLeft = deadline ? Math.ceil((deadline.getTime() - Date.now()) / 60000) : null;
@@ -101,7 +110,7 @@ function AssignPanel({ request, onAssigned, onToast }) {
 
       {able.length > 0 ? (
         <>
-          {able.some((p) => p.availability === 'Available') ? (
+          {hasAutoCandidate ? (
             <button
               type="button"
               onClick={() => assign(null)}
@@ -112,16 +121,23 @@ function AssignPanel({ request, onAssigned, onToast }) {
             </button>
           ) : (
             <p className="text-xs font-semibold text-amber-800 bg-amber-50 rounded-lg px-3 py-2">
-              No suitable partner is online right now. You can still assign one below; they will see the job when they go online.
+              No fresh online partner is available right now (auto-assign skips partners who declined or timed out). You can still manually assign or re-assign below.
             </p>
           )}
           <div>
             <p className="text-[11px] font-black uppercase tracking-wide text-slate-500 mb-1.5">Or choose a partner ({able.length} can take it)</p>
             <ul className="space-y-1.5" aria-label={`Partners who can take ${request.ref}`}>
               {able.map((p) => (
-                <li key={p.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2">
+                <li key={p.id} className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${p.declinedEarlier ? 'border-amber-200 bg-amber-50/40' : 'border-slate-200'}`}>
                   <span className="min-w-0">
-                    <span className="block text-sm font-bold text-slate-800 truncate">{p.name}</span>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-bold text-slate-800 truncate">{p.name}</span>
+                      {p.declinedEarlier && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                          <AlertTriangle size={10} /> Declined / Timed out earlier
+                        </span>
+                      )}
+                    </span>
                     <span className="text-[11px] text-slate-500 flex items-center gap-1.5">
                       <span className={`w-1.5 h-1.5 rounded-full ${p.availability === 'Available' ? 'bg-emerald-500' : 'bg-slate-300'}`} />
                       {p.availability === 'Available' ? 'Online' : `${p.availability}: won't see it until they go online`} · {p.city}
@@ -131,15 +147,54 @@ function AssignPanel({ request, onAssigned, onToast }) {
                     type="button"
                     onClick={() => assign(p)}
                     disabled={Boolean(busy)}
-                    aria-label={`Assign ${p.name} to ${request.ref}`}
-                    className="shrink-0 px-3 py-1.5 rounded-lg border border-[#0D47A1] text-[#0D47A1] text-xs font-bold hover:bg-blue-50 cursor-pointer disabled:opacity-60"
+                    aria-label={`${p.declinedEarlier ? 'Re-assign' : 'Assign'} ${p.name} to ${request.ref}`}
+                    className={`shrink-0 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer disabled:opacity-60 ${
+                      p.declinedEarlier
+                        ? 'border-amber-600 text-amber-800 hover:bg-amber-100'
+                        : 'border-[#0D47A1] text-[#0D47A1] hover:bg-blue-50'
+                    }`}
                   >
-                    {busy === p.id ? 'Assigning…' : 'Assign'}
+                    {busy === p.id ? 'Assigning…' : p.declinedEarlier ? 'Re-assign' : 'Assign'}
                   </button>
                 </li>
               ))}
             </ul>
           </div>
+          {confirmPartner && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4" role="dialog" aria-modal="true" aria-labelledby="reassign-confirm-title">
+              <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl border border-slate-200 space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <div className="mt-0.5 rounded-full bg-amber-100 p-2 text-amber-700 shrink-0">
+                    <AlertTriangle size={18} />
+                  </div>
+                  <div>
+                    <h3 id="reassign-confirm-title" className="text-sm font-black text-slate-900">
+                      Re-assign to {confirmPartner.name}?
+                    </h3>
+                    <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                      <b>{confirmPartner.name}</b> declined or timed out on <b>{request.ref}</b> earlier. Auto-assign skips them, so only continue if you want to manually offer this booking again.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmPartner(null)}
+                    className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => assign(confirmPartner, true)}
+                    className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Yes, Re-assign
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </>
       ) : check && (
         <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3">

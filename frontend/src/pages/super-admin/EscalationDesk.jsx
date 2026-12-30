@@ -21,7 +21,7 @@ function timeAgo(iso) {
 // Anything not yet owned reads as Unassigned; anything finished reads as Resolved.
 function toDeskStatus(status, manager) {
   if (status === 'Resolved') return 'Resolved';
-  if (!manager || status === 'Open' || status === 'Unassigned') return 'Unassigned';
+  if (!manager || status === 'Unassigned') return 'Unassigned';
   return 'In Progress';
 }
 
@@ -50,7 +50,7 @@ const EscalationDesk = () => {
     let cancelled = false;
     async function loadEscalations() {
       try {
-        const data = await apiRequest('/super-admin/escalations', { auth: true });
+        const data = await apiRequest('/super-admin/escalations?limit=200', { auth: true });
         if (!cancelled) setEscalations((data || []).map(shape));
       } catch (err) {
         if (!cancelled) setError(err.message);

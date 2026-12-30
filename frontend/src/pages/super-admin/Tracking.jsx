@@ -349,10 +349,12 @@ const Tracking = () => {
                         <p className="flex items-center gap-1"><MapPin size={11} /> {job.location || 'Location pending...'}</p>
                         <p className="flex items-center gap-1"><Clock size={11} /> ETA: {job.eta || '—'}</p>
                         <p className="flex items-center gap-1"><User size={11} /> Customer: {customerName}</p>
-                        {job.coords?.lat != null && (
+                        {job.coords?.lat != null && job.coords?.lng != null ? (
                           <p className="text-[10px] text-slate-400">
                             {job.coords.lat.toFixed(5)}, {job.coords.lng.toFixed(5)}
                           </p>
+                        ) : (
+                          <p className="text-[10px] text-amber-600">GPS location pending</p>
                         )}
                       </div>
                       <div className="mt-2.5 flex justify-end border-t border-dashed border-[#E2E8F0] pt-2">
@@ -427,10 +429,12 @@ const Tracking = () => {
                           <p><span className="text-[#64748B]">Customer:</span> {customerName}</p>
                           <p><span className="text-[#64748B]">Location:</span> {selectedJob.location || '—'}</p>
                           <p className="text-[#0D47A1]"><span className="text-[#64748B]">ETA:</span> {selectedJob.eta || '—'}</p>
-                          {selectedJob.coords?.lat != null && (
+                          {selectedJob.coords?.lat != null && selectedJob.coords?.lng != null ? (
                             <p className="text-slate-400 text-[10px]">
                               {selectedJob.coords.lat.toFixed(5)}, {selectedJob.coords.lng.toFixed(5)}
                             </p>
+                          ) : (
+                            <p className="text-amber-600 text-[10px]">GPS location pending</p>
                           )}
                         </div>
                         <div className="flex gap-2 justify-end pt-2">

@@ -289,13 +289,14 @@ export async function assignmentCheck(id) {
       const km = inWarrantyServiceArea(provider, { city, state: area.state, pincode: provider.servicePincodes?.[0] || area.pincode }) ? calculateDistanceKm(area.latitude, area.longitude, provider.location?.latitude, provider.location?.longitude) : null;
       reasons.push(km != null && !provider.servicePincodes?.length ? `${km} km away (their limit is ${provider.serviceRadiusKm || DEFAULT_SERVICE_RADIUS_KM} km)` : `Does not serve ${city}`);
     }
-    if ((serviceRequest.declinedBy || []).some((d) => String(d) === String(provider._id))) reasons.push('Already declined this request');
+    const declinedEarlier = (serviceRequest.declinedBy || []).some((d) => String(d) === String(provider._id));
     return {
       id: String(provider._id),
       name: provider.name,
       city: provider.serviceCityName || provider.city?.name || null,
       availability: provider.availability,
       status: provider.status,
+      declinedEarlier,
       canAssign: reasons.length === 0,
       reasons: [...new Set(reasons)],
     };

@@ -110,9 +110,12 @@ const Warranty = () => {
   };
 
   const filteredClaims = claims.filter(c => {
-    const matchesSearch = c.customer.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          c.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          c.invoice.toLowerCase().includes(searchQuery.toLowerCase());
+    const q = searchQuery.toLowerCase();
+    const matchesSearch = (c.customer || '').toLowerCase().includes(q) ||
+                          (c.humanId || '').toLowerCase().includes(q) ||
+                          (c.brand || '').toLowerCase().includes(q) ||
+                          (c.product || '').toLowerCase().includes(q) ||
+                          (c.serviceRequest || '').toLowerCase().includes(q);
     const matchesStatus = selectedStatus === 'All Status' || c.status === selectedStatus;
     return matchesSearch && matchesStatus;
   });
@@ -125,7 +128,7 @@ const Warranty = () => {
       {/* Main Content */}
       <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         {/* Topbar */}
-        <Topbar title="Warranty Management" />
+        <Topbar title="Parts & Warranty Claims" />
 
         {loadError && (
           <div className="mx-6 mt-4 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-xs font-bold text-red-700">
@@ -144,14 +147,14 @@ const Warranty = () => {
                 }}
                 className="flex items-center gap-2 text-sm font-semibold text-[#0D47A1] hover:text-blue-800 transition-colors"
               >
-                <ArrowLeft size={16} /> Back to Warranty Claims
+                <ArrowLeft size={16} /> Back to Parts & Warranty Claims
               </button>
             </div>
 
             <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-sm overflow-hidden flex flex-col">
               <div className="p-6 border-b border-[#E2E8F0] bg-[#F8FAFC] flex justify-between items-center">
                 <div>
-                  <span className="text-xs font-bold text-[#0D47A1]">{selectedClaim.id}</span>
+                  <span className="text-xs font-bold text-[#0D47A1]">{selectedClaim.humanId}</span>
                   <h3 className="text-lg font-black text-[#1E293B]">Claim Verification</h3>
                 </div>
               </div>
@@ -159,7 +162,7 @@ const Warranty = () => {
               <div className="p-6 space-y-6 flex-1 overflow-y-auto">
                 <div className="space-y-4">
                   <div className="bg-slate-50 p-4 rounded-xl space-y-2.5 text-xs font-medium">
-                    <p className="text-xs text-[#64748B] font-bold uppercase tracking-wider flex items-center gap-1.5"><User size={14} /> Customer details</p>
+                    <p className="text-xs text-[#64748B] font-bold uppercase tracking-wider flex items-center gap-1.5"><User size={14} /> Raised by</p>
                     <p className="text-sm font-bold text-[#1E293B]">{selectedClaim.customer}</p>
                     <p className="text-slate-600">Contact: {selectedClaim.phone}</p>
                   </div>
@@ -218,7 +221,7 @@ const Warranty = () => {
           
           {/* Header Actions */}
           <div className="flex justify-between items-center">
-            <h2 className="text-lg font-bold text-[#1E293B]">Warranty Claims & Verification</h2>
+            <h2 className="text-lg font-bold text-[#1E293B]">Parts & Warranty Claims</h2>
             <div className="flex gap-2">
               <button 
                 onClick={handleExport}
@@ -240,7 +243,7 @@ const Warranty = () => {
                 <input
                   type="text"
                   className="w-full pl-10 pr-4 py-2 border border-[#E2E8F0] rounded-lg focus:ring-2 focus:ring-[#0D47A1] focus:border-[#0D47A1] outline-none transition-all text-sm bg-[#F8FAFC] text-slate-800"
-                  placeholder="Search Claim ID, Customer, Invoice..."
+                  placeholder="Search Claim ID, Raised By, Brand..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
@@ -267,10 +270,10 @@ const Warranty = () => {
                 <thead className="bg-[#F8FAFC] text-[#64748B] text-xs uppercase border-b border-[#E2E8F0]">
                   <tr>
                     <th className="px-6 py-4">Claim ID</th>
-                    <th className="px-6 py-4">Customer</th>
-                    <th className="px-6 py-4">Product</th>
+                    <th className="px-6 py-4">Raised By</th>
+                    <th className="px-6 py-4">Item</th>
                     <th className="px-6 py-4">Brand</th>
-                    <th className="px-6 py-4">Invoice No.</th>
+                    <th className="px-6 py-4">Claim Amount</th>
                     <th className="px-6 py-4">Status</th>
                     <th className="px-6 py-4">Date</th>
                     <th className="px-6 py-4">Actions</th>

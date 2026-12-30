@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
-import { requireAuth, requireRole, requireAsmPermission } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAsmPermission, requireAdminAccess } from '../../middleware/auth.js';
 import { attachServiceProvider } from '../../middleware/serviceProvider.js';
 import { validate } from '../../middleware/validate.js';
 import { ok } from '../../utils/respond.js';
@@ -171,7 +171,7 @@ servicePartnersRouter.post('/:id/decision', manage, check(z.object({ revision, a
 
 // ── Onboarding executive accounts (Super Admin) ─────────────────────────────
 export const onboardingExecutivesRouter = Router();
-onboardingExecutivesRouter.use(requireAuth, requireRole('super_admin'));
+onboardingExecutivesRouter.use(requireAuth, requireRole('super_admin', 'sub_admin'), requireAdminAccess('sp_onboarding'));
 onboardingExecutivesRouter.get('/', wrap(async (_req, res) => ok(res, await svc.listExecutives())));
 onboardingExecutivesRouter.post('/', check(z.object({ name: z.string().trim().min(2, 'Enter a name').max(120), email: z.string().trim().email('Enter a valid email'), phone: phone.optional().or(z.literal('')), password: z.string().min(8, 'Use at least 8 characters').max(100) }).strict()), wrap(async (req, res) => ok(res, await svc.createExecutive(req.user, { ...req.body, phone: req.body.phone || undefined }), {}, 201)));
 onboardingExecutivesRouter.patch('/:id', validate(z.object({ id: oid }), 'params'), check(z.object({ status: z.enum(['Active', 'Suspended']) }).strict()), wrap(async (req, res) => ok(res, await svc.setExecutiveStatus(req.user, req.params.id, req.body.status))));

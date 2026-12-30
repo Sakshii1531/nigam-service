@@ -2,6 +2,25 @@ import { LiveTracking } from './liveTracking.model.js';
 import { ServiceProvider } from '../service-provider/serviceProvider.model.js';
 import { Job } from '../service-provider/job.model.js';
 import { ApiError } from '../../middleware/errorHandler.js';
+import { calculateDistanceKm } from '../shared/assignmentEngine.js';
+
+const AVG_CITY_SPEED_KMPH = 25;
+
+function computeEta(isTraveling, sr, sp) {
+  if (!isTraveling) return 'On site';
+  const cLat = sr?.customerLocation?.latitude;
+  const cLng = sr?.customerLocation?.longitude;
+  const pLat = sp?.location?.latitude;
+  const pLng = sp?.location?.longitude;
+  if (cLat == null || cLng == null || pLat == null || pLng == null) return null;
+  const km = calculateDistanceKm(pLat, pLng, cLat, cLng);
+  if (km == null || !Number.isFinite(km)) return null;
+  const mins = Math.max(5, Math.round((km / AVG_CITY_SPEED_KMPH) * 60));
+  if (mins < 60) return `${mins} mins`;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem ? `${hrs}h ${rem}m` : `${hrs}h`;
+}
 
 /**
  * cityId scopes the feed to one zone (an ASM's — resolved server-side in
@@ -24,8 +43,10 @@ export async function listActiveTracking(cityIds) {
       const sp = job.serviceProvider;
       const isTraveling = job.activeStep === 'ontheway' || job.activeStep === 'revisit_ontheway';
       const desiredStatus = isTraveling ? 'On the way' : 'Repairing';
-      const lat = sr?.customerLocation?.latitude ?? sp?.location?.latitude ?? 28.6139;
-      const lng = sr?.customerLocation?.longitude ?? sp?.location?.longitude ?? 77.2090;
+      const lat = sr?.customerLocation?.latitude ?? sp?.location?.latitude ?? null;
+      const lng = sr?.customerLocation?.longitude ?? sp?.location?.longitude ?? null;
+      const hasCoords = lat != null && lng != null;
+      const desiredEta = computeEta(isTraveling, sr, sp);
 
       const existing = await LiveTracking.findOne({ job: job._id });
       if (!existing) {
@@ -33,9 +54,9 @@ export async function listActiveTracking(cityIds) {
           job: job._id,
           serviceProvider: providerId,
           status: desiredStatus,
-          eta: '15 mins',
+          ...(desiredEta ? { eta: desiredEta } : {}),
           location: sr?.zone || 'Customer Location',
-          coords: { lat, lng },
+          ...(hasCoords ? { coords: { lat, lng } } : {}),
         });
       } else {
         let dirty = false;
@@ -43,8 +64,13 @@ export async function listActiveTracking(cityIds) {
           existing.status = desiredStatus;
           dirty = true;
         }
-        if (existing.coords?.lat == null || existing.coords?.lng == null) {
+        // Only fill missing coordinates when real coordinates exist — never invent a fallback pin.
+        if (hasCoords && (existing.coords?.lat == null || existing.coords?.lng == null)) {
           existing.coords = { lat, lng };
+          dirty = true;
+        }
+        if ((existing.eta || null) !== desiredEta) {
+          existing.eta = desiredEta;
           dirty = true;
         }
         if (dirty) await existing.save();
