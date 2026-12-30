@@ -2,10 +2,11 @@
 // step, and the parts of the app that are open (profile, skill tests, Academy,
 // E-KYC). Work features stay locked until activation.
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, Award, BookOpen, Check, ClipboardCheck, FileCheck2, History, Lock, LogOut, Package, RefreshCw, ShieldCheck, User, Wallet, Wrench, Boxes, XCircle } from 'lucide-react';
+import { ArrowRight, Award, BadgeCheck, BookOpen, Check, ChevronRight, ClipboardCheck, FileCheck2, History, Lock, LogOut, Package, RefreshCw, ShieldCheck, ShoppingCart, Star, User, Wallet, Wrench, Boxes, XCircle } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { apiRequest } from '../../lib/apiClient';
+import { apiRequest, resolveMediaUrl } from '../../lib/apiClient';
+import serviceProviderAvatar from '../../assets/service_provider_avatar.png';
 import { buttonClass, secondaryButtonClass, Timeline, Panel, StatusBadge } from '../../components/provider-onboarding/shared';
 import { DocumentCard, DocStatus } from '../../components/partner-application/parts';
 
@@ -34,6 +35,8 @@ export default function OnboardingJourney() {
   const { user, updateUser, logout } = useAuth(), navigate = useNavigate();
   const providerAccess = user?.providerAccess;
   const [data, setData] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [onboardingKit, setOnboardingKit] = useState(null);
+  const [selfiePhotoUrl, setSelfiePhotoUrl] = useState('');
   const apply = useCallback(result => {
     setData(result); setError('');
     if (JSON.stringify(providerAccess) !== JSON.stringify(result.eligibility)) updateUser({ providerAccess: result.eligibility });
@@ -47,6 +50,29 @@ export default function OnboardingJourney() {
   }, [refresh]);
 
   const app = data?.application, ready = data?.eligibility?.eligible, ekyc = data?.ekyc?.status;
+  const needsKit = Boolean(data && ekyc === 'Verified' && !data.kit?.paid && !ready && !REJECTED.includes(app?.state));
+
+  // Fetch the live qualifying onboarding kit so Step 3 shows real contents & pricing.
+  useEffect(() => {
+    if (!needsKit) return;
+    let active = true;
+    apiRequest('/service-provider/kits', { auth: true })
+      .then((list) => {
+        if (!active) return;
+        const kits = Array.isArray(list) ? list : [];
+        const match = kits.find((k) => k.qualifiesForOnboarding && k.isActive !== false) || kits[0] || null;
+        setOnboardingKit(match);
+      })
+      .catch(() => {});
+    // Also load the verified live selfie as photo fallback when no separate avatarUrl is set.
+    const selfieSide = app?.documents?.selfie?.uploaded?.[0];
+    if (!data?.provider?.avatarUrl && !user?.avatarUrl && selfieSide) {
+      apiRequest(`/service-provider/application/documents/selfie/${selfieSide}`, { auth: true })
+        .then((res) => { if (active && res?.url) setSelfiePhotoUrl(res.url); })
+        .catch(() => {});
+    }
+    return () => { active = false; };
+  }, [needsKit, data?.provider?.avatarUrl, user?.avatarUrl, app?.documents?.selfie?.uploaded]);
   const progress = data?.progress || [];
   const rejected = REJECTED.includes(app?.state), approved = app?.state === 'APPROVED';
   async function online() { setBusy(true); try { await apiRequest('/service-provider/profile/availability', { method: 'PATCH', auth: true, body: { availability: 'Available' } }); navigate('/service-provider/dashboard'); } catch (e) { setError(e.message); } finally { setBusy(false); } }
@@ -61,7 +87,184 @@ export default function OnboardingJourney() {
   else if (['Not started', 'In progress'].includes(ekyc)) next = { title: ekyc === 'Not started' ? 'Next: complete your E-KYC' : 'Continue your E-KYC', text: `Upload your selfie, Aadhaar, PAN, address and bank details so NCC can verify you. It takes about 10 minutes and saves as you go.${data.ekyc.assignedName ? ` ${data.ekyc.assignedName} from NCC can help you.` : ' Our team can also call and help you.'}`, action: <Link to="/service-provider/ekyc" className={buttonClass}><ShieldCheck size={16} />{ekyc === 'Not started' ? 'Start E-KYC' : 'Continue E-KYC'}</Link> };
   else if (ekyc === 'Correction needed') next = { title: 'NCC asked you to correct your E-KYC', text: app.decisionReason || 'Open your E-KYC to see what to change.', tone: 'red', action: <Link to="/service-provider/ekyc" className={buttonClass}>Correct E-KYC <ArrowRight size={15} /></Link> };
   else if (ekyc !== 'Verified') next = { title: 'NCC is verifying your E-KYC', text: `Our team is checking your documents. You will be told here if anything needs to change. After that you can order your partner kit.${data.certified ? '' : ' Meanwhile, you can take your skill test.'}`, action: data.certified ? null : skillTest };
-  else if (!data.kit?.paid) next = { title: approved ? 'Approved! Order your partner kit' : 'E-KYC verified. Next: order your partner kit', text: 'The kit has your NCC ID card and joining essentials. Once paid, your onboarding continues immediately — jobs unlock once NCC marks your kit as delivered.', action: <Link to="/service-provider/kits" className={buttonClass}><Package size={16} />Order partner kit</Link> };
+  else if (!data.kit?.paid) {
+    const partnerName = data?.provider?.name?.trim() || user?.name?.trim() || 'Service Partner';
+    const rawPhoto = data?.provider?.avatarUrl || selfiePhotoUrl || user?.avatarUrl || '';
+    const photoSrc = rawPhoto ? resolveMediaUrl(rawPhoto) : serviceProviderAvatar;
+    next = {
+      tone: 'kit-welcome',
+      content: (
+        <div className="space-y-4">
+          <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-[0_12px_35px_rgba(6,33,77,0.10)]">
+            {/* Curved Navy Blue & Yellow Header */}
+            <div className="relative bg-gradient-to-b from-[#06214D] to-[#0D47A1] px-4 pt-6 pb-16 text-center">
+              <div className="inline-flex items-center gap-2 rounded-full border-2 border-[#FFD400] bg-[#06214D]/90 px-5 py-1.5 shadow-md">
+                <span className="h-2 w-2 rounded-full bg-[#FFD400]" />
+                <span className="text-sm font-black tracking-wide text-white sm:text-base">
+                  Welcome to Onboard
+                </span>
+                <span className="h-2 w-2 rounded-full bg-[#FFD400]" />
+              </div>
+              {/* Yellow + White curved wave */}
+              <svg
+                viewBox="0 0 1200 120"
+                preserveAspectRatio="none"
+                className="pointer-events-none absolute bottom-0 left-0 h-14 w-full sm:h-16"
+                aria-hidden="true"
+              >
+                <path d="M0,45 C300,115 900,-15 1200,55 L1200,120 L0,120 Z" fill="#FFD400" />
+                <path d="M0,65 C300,130 900,5 1200,72 L1200,120 L0,120 Z" fill="#FFFFFF" />
+              </svg>
+            </div>
+
+            {/* Partner Photo, Name, E-KYC Badge & Congrats */}
+            <div className="relative z-10 -mt-14 px-5 pb-6 text-center sm:px-8">
+              <div className="relative mx-auto h-28 w-28 sm:h-32 sm:w-32">
+                <img
+                  src={photoSrc}
+                  alt={partnerName}
+                  onError={(e) => { e.currentTarget.src = serviceProviderAvatar; }}
+                  className="h-full w-full rounded-full border-4 border-white object-cover shadow-lg ring-4 ring-[#FFD400]"
+                />
+                <span
+                  className="absolute right-0 bottom-0 flex h-9 w-9 items-center justify-center rounded-full border-2 border-white bg-[#0D47A1] text-white shadow-md"
+                  title="E-KYC Verified"
+                >
+                  <BadgeCheck size={20} />
+                </span>
+              </div>
+
+              <h2 className="mt-3 text-xl font-black tracking-tight text-[#06214D] sm:text-2xl">
+                {partnerName}
+              </h2>
+
+              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3.5 py-1 text-xs font-bold text-[#0D47A1] ring-1 ring-blue-100">
+                <Check size={14} className="rounded-full bg-[#0D47A1] p-0.5 text-white" />
+                Your E-KYC is verified
+              </div>
+
+              <div className="mx-auto my-3.5 flex max-w-xs items-center justify-center gap-2 text-[#FFD400]">
+                <span className="h-px flex-1 bg-slate-200" />
+                <Star size={12} fill="currentColor" />
+                <Star size={15} fill="currentColor" />
+                <Star size={12} fill="currentColor" />
+                <span className="h-px flex-1 bg-slate-200" />
+              </div>
+
+              <h3 className="text-2xl font-black tracking-tight text-[#06214D]">
+                {approved ? 'Approved & Ready!' : 'Congratulations!'}
+              </h3>
+              <p className="mt-1 text-sm text-slate-600 sm:text-base">
+                You are now a <span className="font-extrabold text-[#0D47A1]">Service Partner</span> of{' '}
+                <span className="font-extrabold text-[#06214D]">Nigam Care Company</span>
+              </p>
+              <p className="mx-auto mt-1.5 max-w-md text-xs text-slate-500">
+                Order your official joining kit to complete this step. Steps 4 &amp; 5 continue immediately after payment, and customer jobs unlock once NCC marks your kit as delivered.
+              </p>
+
+              {/* Main CTA Button */}
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                <Link
+                  to="/service-provider/kits"
+                  className="inline-flex w-full max-w-md items-center justify-between gap-3 rounded-full border-2 border-[#FFD400] bg-gradient-to-r from-[#06214D] to-[#0D47A1] px-5 py-3 text-sm font-extrabold text-white shadow-lg shadow-blue-900/20 transition hover:brightness-110 active:scale-[0.99] sm:text-base"
+                >
+                  <span className="flex items-center gap-3 border-r border-white/25 pr-3">
+                    <ShoppingCart size={20} className="text-[#FFD400]" />
+                  </span>
+                  <span className="flex-1 text-center">Order My Joining Kit</span>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FFD400] text-[#06214D]">
+                    <ChevronRight size={20} strokeWidth={3} />
+                  </span>
+                </Link>
+              </div>
+
+              {/* Compact Live Kit Preview Strip */}
+              {onboardingKit && (
+                <div className="mx-auto mt-4 max-w-xl rounded-2xl border border-blue-100 bg-slate-50/80 p-3.5 text-left text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 font-extrabold text-[#06214D]">
+                      <Package size={15} className="text-[#0D47A1]" />
+                      {onboardingKit.name}
+                    </span>
+                    <span className="font-black text-[#0D47A1]">
+                      ₹{Number(onboardingKit.price || 0).toLocaleString('en-IN')}{' '}
+                      <span className="text-[10px] font-semibold text-slate-500">
+                        ({onboardingKit.gstInclusive !== false ? 'Incl.' : 'Excl.'} {onboardingKit.gstPercent ?? 18}% GST
+                        {onboardingKit.shippingCharge ? ` + ₹${Number(onboardingKit.shippingCharge).toLocaleString('en-IN')} shipping` : ''})
+                      </span>
+                    </span>
+                  </div>
+                  {Array.isArray(onboardingKit.contents) && onboardingKit.contents.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {onboardingKit.contents.map((item) => (
+                        <span
+                          key={item}
+                          className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800"
+                        >
+                          <Check size={11} /> {item}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="mt-4 flex justify-center">
+                <button className={secondaryButtonClass} onClick={refresh}>
+                  <RefreshCw size={14} /> Refresh Status
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Payment Methods Info Card (Option A — Real Razorpay UPI/QR Checkout on /kits) */}
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="flex items-center justify-center bg-white pt-3">
+              <span className="rounded-full bg-[#06214D] px-6 py-1 text-xs font-extrabold tracking-wide text-white">
+                Make Payment
+              </span>
+            </div>
+            <div className="mx-5 mt-2 h-0.5 bg-[#FFD400]" />
+            <div className="flex flex-col items-center justify-between gap-4 px-5 py-4 sm:flex-row">
+              <div className="text-center sm:text-left">
+                <p className="text-sm font-extrabold text-[#06214D]">
+                  UPI, QR Code &amp; Online Payments Accepted
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Pay securely via Razorpay Checkout after entering your shipping address &amp; ID card photo.
+                </p>
+                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                  {['GPay', 'PhonePe', 'Paytm', 'BHIM UPI', 'QR Scan'].map((appName) => (
+                    <span
+                      key={appName}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-[#06214D]"
+                    >
+                      {appName}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <Link
+                to="/service-provider/kits"
+                className="shrink-0 rounded-xl border border-[#0D47A1] bg-blue-50 px-4 py-2.5 text-xs font-extrabold text-[#0D47A1] transition hover:bg-blue-100"
+              >
+                Continue to Pay →
+              </Link>
+            </div>
+          </div>
+
+          {/* Trust Footnote Bar */}
+          <div className="flex flex-col items-center justify-between gap-2 rounded-2xl border border-blue-100 bg-blue-50/70 px-4 py-3 text-xs text-slate-700 sm:flex-row">
+            <p className="flex items-center gap-2 font-semibold">
+              <ShieldCheck size={16} className="shrink-0 text-[#0D47A1]" />
+              Once payment is successful, your order will be confirmed shortly.
+            </p>
+            <p className="font-bold text-[#06214D]">Thank you for being with NCC!</p>
+          </div>
+        </div>
+      ),
+    };
+  }
   else if (!data.kit.received) next = { title: data.kit.status === 'Ordered' ? 'Your partner kit is being prepared' : 'Your partner kit is on the way', text: `${approved ? 'Your application is approved! Jobs will unlock automatically once NCC marks your kit as delivered.' : 'Your onboarding continues while your kit is delivered.'}${data.certified ? '' : ' Meanwhile, you can take your skill test.'}`, action: <><Link to="/service-provider/kits" className={buttonClass}><Package size={16} />Track partner kit</Link>{!data.certified && <Link to="/service-provider/skills-certifications" className={secondaryButtonClass}><Award size={15} />Take a skill test</Link>}</> };
   else if (approved) next = { title: 'Jobs are paused on your account', text: 'Please contact NCC support to open them again.' };
   else if (!data.certified) next = data.testPassed
@@ -77,7 +280,7 @@ export default function OnboardingJourney() {
       {!data && !error && <p className="rounded-2xl border border-slate-200 bg-white p-8 text-sm text-slate-500">Loading…</p>}
       {data && <>
         {progress.length > 0 && !rejected && <Tracker steps={progress} />}
-        {next && <section className={`rounded-2xl border p-5 shadow-sm sm:p-6 ${next.tone === 'red' ? 'border-red-200 bg-red-50/60' : ready ? 'border-emerald-200 bg-emerald-50/60' : 'border-blue-100 bg-gradient-to-br from-blue-50/90 to-white'}`}><span className="text-[10px] font-bold uppercase tracking-wider text-[#0D47A1]">Your next step</span><h2 className="mt-2 text-xl font-bold tracking-tight">{next.title}</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{next.text}</p><div className="mt-4 flex flex-wrap gap-3">{next.action}<button className={secondaryButtonClass} onClick={refresh}><RefreshCw size={14} />Refresh</button></div></section>}
+        {next && (next.tone === 'kit-welcome' ? next.content : <section className={`rounded-2xl border p-5 shadow-sm sm:p-6 ${next.tone === 'red' ? 'border-red-200 bg-red-50/60' : ready ? 'border-emerald-200 bg-emerald-50/60' : 'border-blue-100 bg-gradient-to-br from-blue-50/90 to-white'}`}><span className="text-[10px] font-bold uppercase tracking-wider text-[#0D47A1]">{next.eyebrow || 'Your next step'}</span><h2 className="mt-2 text-xl font-bold tracking-tight">{next.title}</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{next.text}</p>{next.extra}<div className="mt-4 flex flex-wrap gap-3">{next.action}<button className={secondaryButtonClass} onClick={refresh}><RefreshCw size={14} />Refresh</button></div></section>)}
         {attention.length > 0 && <div className="space-y-3"><h2 className="text-sm font-bold text-amber-800">Please upload again</h2>{attention.map(d => <DocumentCard key={d.key} doc={d} onUpload={async (key, body) => apply(await apiRequest(`/service-provider/application/documents/${key}`, { method: 'POST', auth: true, body }))} base="/service-provider/application/documents" />)}</div>}
         <section aria-label="Your app" className="grid gap-3 sm:grid-cols-2">
           <Tile to="/service-provider/ekyc" icon={ShieldCheck} title="E-KYC" text={ekyc === 'Verified' ? 'Your identity is verified.' : 'Identity, address and bank verification.'} badge={app && <StatusBadge tone={ekycTone[ekyc] || 'amber'}>{ekyc === 'Not started' || ekyc === 'In progress' ? `Pending · ${ekyc}` : ekyc}</StatusBadge>} />

@@ -475,7 +475,7 @@ async function journeyOf(provider, app, eligibility) {
     progress: [
       { key: 'registered', label: 'Registration', done: true },
       { key: 'ekyc', label: 'E-KYC', done: ekyc === 'Verified', status: ekyc },
-      { key: 'kit', label: 'Partner kit', done: kit.paid || kit.received, status: kit.status },
+      { key: 'kit', label: 'Joining Procedure', done: kit.paid || kit.received, status: kit.status },
       { key: 'verification', label: 'Verification', done: app.state === 'APPROVED' || checks.filter(c => c.key !== 'kit' || !kit.paid).every(c => c.done) },
       { key: 'active', label: 'Approval & activation', done: eligibility.eligible },
     ],
