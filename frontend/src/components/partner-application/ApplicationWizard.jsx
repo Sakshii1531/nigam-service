@@ -50,7 +50,15 @@ function formFrom(data) {
   const named = Boolean(p.detailsGivenAt || p.dob);
   return {
     1: { name: named ? data.provider.name || '' : '', fatherName: p.fatherName || '', dob: day(p.dob), gender: p.gender || '' },
-    2: { currentAddress: { ...emptyAddress, ...(p.currentAddress || {}) }, sameAsCurrent: p.sameAsCurrent ?? true, permanentAddress: { ...emptyAddress, ...(p.permanentAddress || {}) }, cityId: data.provider.cityId || '', addressProofType: a.documents.addressProof.details?.proofType || '' },
+    2: {
+      currentAddress: { ...emptyAddress, ...(p.currentAddress || {}) },
+      sameAsCurrent: p.sameAsCurrent ?? true,
+      permanentAddress: { ...emptyAddress, ...(p.permanentAddress || {}) },
+      workingSameAsCurrent: false,
+      workingAddress: { ...emptyAddress, ...(p.waitingForCity ? { city: p.waitingForCity.city || '', district: p.waitingForCity.district || '', state: p.waitingForCity.state || '', pincode: p.waitingForCity.pincode || '' } : {}) },
+      cityId: data.provider.cityId || (p.waitingForCity?.city ? NOT_LISTED : ''),
+      addressProofType: a.documents.addressProof.details?.proofType || '',
+    },
     3: { aadhaarLast4: a.documents.aadhaar.details?.aadhaarLast4 || '', panNumber: a.panNumber || '', fieldRole: p.fieldRole ?? null, licence: { number: a.licenceNumber || '', vehicleClass: dl.vehicleClass || '', issueDate: day(dl.issueDate), expiryDate: day(dl.expiryDate), issuingAuthority: dl.issuingAuthority || '' } },
     4: {
       experienceYears: p.experienceYears ?? '', previousCompany: p.previousCompany || '', qualification: p.qualification || '', certifications: p.certifications || '',
@@ -225,11 +233,18 @@ export default function ApplicationWizard({ data, onChange, onSubmitted, base = 
   function payload() {
     if (step === 1) return { ...f, fatherName: f.fatherName.trim() };
     if (step === 2) {
+      const { workingSameAsCurrent, workingAddress, ...rest } = f;
       if (f.cityId === NOT_LISTED || !f.cityId) {
-        if (!addressReady(f.currentAddress)) throw new Error('Fill in your village / city, district, state and 6-digit PIN code first.');
-        return { ...f, cityId: NOT_LISTED, permanentAddress: f.sameAsCurrent ? undefined : f.permanentAddress };
+        const targetWorking = workingSameAsCurrent ? f.currentAddress : workingAddress;
+        if (!addressReady(targetWorking)) throw new Error('Fill in your working village / city, district, state and 6-digit PIN code first.');
+        return {
+          ...rest,
+          cityId: NOT_LISTED,
+          workingAddress: targetWorking,
+          permanentAddress: f.sameAsCurrent ? undefined : f.permanentAddress,
+        };
       }
-      return { ...f, permanentAddress: f.sameAsCurrent ? undefined : f.permanentAddress };
+      return { ...rest, permanentAddress: f.sameAsCurrent ? undefined : f.permanentAddress };
     }
     if (step === 3) {
       if (f.fieldRole === null) throw new Error('Tell us whether you have a valid driving licence');
@@ -295,8 +310,29 @@ export default function ApplicationWizard({ data, onChange, onSubmitted, base = 
       </Card>
       <Card title="Working city" hint="Jobs come from this city. It is filled from your address when NCC serves it.">
         <Field label="Working city" required><IconInput icon={MapPin} as="select" value={f.cityId} onChange={e => set({ cityId: e.target.value })}><option value="">Select a city</option>{(cities || []).map(c => <option key={c.id} value={c.id}>{c.name}{c.state ? `, ${c.state}` : ''}</option>)}<option value={NOT_LISTED}>My city is not in this list</option></IconInput></Field>
+        {f.cityId === NOT_LISTED && (
+          <div className="space-y-2.5 border-t border-slate-100 pt-3">
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 accent-[#0D47A1]"
+                checked={Boolean(f.workingSameAsCurrent)}
+                onChange={e => set({
+                  workingSameAsCurrent: e.target.checked,
+                  ...(e.target.checked ? { workingAddress: { ...f.currentAddress } } : {}),
+                })}
+              />
+              My working address is same as current address
+            </label>
+            {!f.workingSameAsCurrent && (
+              <>
+                <p className="text-xs font-bold text-slate-900">Working Address</p>
+                <AddressFields prefix="working" value={f.workingAddress} onChange={v => set({ workingAddress: v })} />
+              </>
+            )}
+          </div>
+        )}
       </Card>
-      {cities && (f.cityId === NOT_LISTED || (!f.cityId && addressReady(f.currentAddress) && !cityFor(f.currentAddress))) && <ComingSoon address={f.currentAddress} />}
       <Card title="Address proof" hint="A recent bill, rent agreement or other proof of your current address.">
         <Field label="Proof type" required><select className={input} value={f.addressProofType} onChange={e => set({ addressProofType: e.target.value })}><option value="">Select</option>{ADDRESS_PROOFS.map(t => <option key={t}>{t}</option>)}</select></Field>
         <DocTiles doc={docs.addressProof} onUpload={upload} base={docBase} labels={{ front: 'Upload proof' }} />

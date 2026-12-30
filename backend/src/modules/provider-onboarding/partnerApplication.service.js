@@ -257,9 +257,9 @@ export async function saveStep(providerId, actor, step, body) {
 
       const unlisted = !body.cityId || body.cityId === 'not-listed';
       if (unlisted) {
-        const ad = body.currentAddress || {};
+        const ad = body.workingAddress || body.currentAddress || {};
         if (!String(ad.city || '').trim() || !String(ad.district || '').trim() || !String(ad.state || '').trim() || !/^\d{6}$/.test(String(ad.pincode || '').trim())) {
-          throw new ApiError(400, 'Fill in your village / city, district, state and 6-digit PIN code first');
+          throw new ApiError(400, 'Fill in your working village / city, district, state and 6-digit PIN code first');
         }
         provider.city = null;
         provider.serviceCityName = String(ad.city).trim();
