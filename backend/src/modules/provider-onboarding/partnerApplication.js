@@ -140,7 +140,7 @@ export function approvalChecks(app, { certified = false, hasEmail = true, kit = 
     { key: 'aadhaar', label: 'Aadhaar', done: docOk(app, 'aadhaar'), status: status('aadhaar') },
     { key: 'pan', label: 'PAN', done: docOk(app, 'pan'), status: status('pan') },
     { key: 'address', label: 'Address and address proof', done: app.checks?.address?.status === 'Verified' && docOk(app, 'addressProof'), status: app.checks?.address?.status === 'Verified' ? status('addressProof') : app.checks?.address?.status || 'Pending' },
-    { key: 'drivingLicence', label: 'Driving licence', done: dlStatus === 'Not Applicable' || (dlStatus === 'Verified' && !licenceExpired(app)), status: dlStatus === 'Verified' && licenceExpired(app) ? 'Expired' : status('drivingLicence') },
+    { key: 'drivingLicence', label: 'Driving licence', done: !licenceRequired(app) || dlStatus === 'Not Applicable' || (dlStatus === 'Verified' && !licenceExpired(app)), status: !licenceRequired(app) ? 'Not Applicable' : dlStatus === 'Verified' && licenceExpired(app) ? 'Expired' : status('drivingLicence') },
     { key: 'bank', label: 'Bank account', done: docOk(app, 'bankProof'), status: status('bankProof') },
     { key: 'agreement', label: 'Agreement and consent', done: Boolean(c.agreement && c.terms && c.privacy && c.declaration), status: c.agreement && c.terms && c.privacy && c.declaration ? 'Accepted' : 'Pending' },
     { key: 'kit', label: 'Partner kit received', done: kit.received, status: kit.status },
