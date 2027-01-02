@@ -24,6 +24,16 @@ import { payWithRazorpay } from '../../lib/razorpayCheckout';
 import { PartnerIdCardModal } from '../../components/provider-onboarding/PartnerIdCard';
 import { buttonClass, inputClass, Field, money, label } from '../../components/provider-onboarding/shared';
 
+const TSHIRT_SIZE_OPTIONS = [
+  ['XS', '34"'],
+  ['S', '36"'],
+  ['M', '38"'],
+  ['L', '40"'],
+  ['XL', '42"'],
+  ['XXL', '44"'],
+  ['XXXL', '46"'],
+];
+
 const round2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
 function lineTax(kit, qty) {
   const amt = round2(kit.price * qty);
@@ -170,6 +180,13 @@ function KitOrder({ order, refresh, providerInfo, user }) {
           </div>
         )}
       </div>
+
+      {order.tshirtSize && (
+        <div className="flex items-center justify-between rounded-xl border border-indigo-100 bg-indigo-50/70 px-3.5 py-2.5 text-xs">
+          <span className="font-semibold text-indigo-900">T-Shirt Size</span>
+          <span className="rounded-lg bg-white px-2.5 py-0.5 font-extrabold text-indigo-800 border border-indigo-200">{order.tshirtSize}</span>
+        </div>
+      )}
 
       <p className="text-xs leading-5 text-slate-600 sm:text-sm">
         <span className="font-semibold text-slate-800">Ship to:</span> {order.recipient.name}, {order.recipient.house},{' '}
@@ -319,6 +336,7 @@ export default function KitShop() {
   const [journeyInfo, setJourneyInfo] = useState(null);
   const [providerInfo, setProviderInfo] = useState(null);
   const [idCardPhotoUrl, setIdCardPhotoUrl] = useState('');
+  const [tshirtSize, setTshirtSize] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState(hash === '#kit-orders' ? 'orders' : 'shop');
@@ -382,6 +400,7 @@ export default function KitShop() {
 
   const selected = kits.filter(k => quantities[k.id] > 0);
   const hasQualifyingKit = selected.some(k => k.qualifiesForOnboarding);
+  const needsTshirtSize = selected.some(k => k.requiresTshirtSize);
   const cardPhoto = idCardPhotoUrl || providerInfo?.avatar || '';
   const taxes = selected.map(k => lineTax(k, quantities[k.id]));
   const subtotal = round2(taxes.reduce((sum, t) => sum + t.base, 0));
@@ -422,6 +441,10 @@ export default function KitShop() {
   async function checkout(e) {
     e.preventDefault();
     if (checkoutLock.current || !selected.length || !canBuy) return;
+    if (needsTshirtSize && !tshirtSize) {
+      setError('Please select your T-shirt size before proceeding to payment.');
+      return;
+    }
     checkoutLock.current = true;
     setBusy(true);
     setError('');
@@ -431,6 +454,7 @@ export default function KitShop() {
         items: selected.map(k => ({ kit: k.id, quantity: quantities[k.id] })),
         recipient,
         ...(idCardPhotoUrl ? { idCardPhotoUrl } : {}),
+        ...(needsTshirtSize && tshirtSize ? { tshirtSize } : {}),
       };
       const fingerprint = JSON.stringify(payload);
       const storageKey = `provider-kit-checkout-${user.id}`;
@@ -462,6 +486,7 @@ export default function KitShop() {
       sessionStorage.removeItem(storageKey);
       setQuantities({});
       setIdCardPhotoUrl('');
+      setTshirtSize('');
       setShowCheckout(false);
       setTab('orders');
       setMessage('Payment confirmed. Your onboarding continues right away — jobs will unlock once NCC marks your kit as delivered.');
@@ -833,6 +858,38 @@ export default function KitShop() {
                     <p className="mt-1 text-xs text-slate-500 sm:text-sm">Tell us where to deliver your kits.</p>
                   </div>
                   <div className="space-y-5 p-4 sm:space-y-6 sm:p-7">
+                    {needsTshirtSize && (
+                      <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4">
+                        <p className="text-xs font-extrabold text-indigo-950">
+                          Select your T-shirt size <span className="text-red-500">*</span>
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-indigo-800/80">
+                          Required for packing your uniform T-shirt. Approximate chest size shown below each size.
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="T-shirt size">
+                          {TSHIRT_SIZE_OPTIONS.map(([sz, chest]) => {
+                            const active = tshirtSize === sz;
+                            return (
+                              <button
+                                key={sz}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                onClick={() => { setTshirtSize(sz); setError(''); }}
+                                className={`min-w-[60px] rounded-xl border px-3 py-2 text-center transition cursor-pointer ${
+                                  active
+                                    ? 'border-[#0D47A1] bg-[#0D47A1] text-white shadow-xs'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+                                }`}
+                              >
+                                <span className="block text-xs font-extrabold leading-none">{sz}</span>
+                                <span className={`mt-1 block text-[10px] font-semibold leading-none ${active ? 'text-blue-100' : 'text-slate-400'}`}>{chest}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                     {hasQualifyingKit && (
                       <div className="rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-4">
                         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">

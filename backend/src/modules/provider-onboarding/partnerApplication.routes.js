@@ -80,7 +80,7 @@ const stepSchemas = {
   4: z.object({
     experienceYears: z.coerce.number().min(0).max(60), previousCompany: text(150).optional().default(''), qualification: required('your technical qualification', 150), certifications: text(500).optional().default(''),
     categories: z.array(z.string().min(1)).min(1, 'Choose at least one service category').max(30),
-    productSkills: z.array(text(80)).max(40).default([]), brands: z.array(text(60)).max(40).default([]), languages: z.array(text(40)).min(1, 'Choose at least one language').max(15),
+    productSkills: z.array(text(80)).max(40).default([]), brands: z.array(text(60)).max(40).default([]),
     bank: z.object({ holderName: required('the account holder name', 120), bankName: required('the bank name', 120), ifsc: z.string().trim().toUpperCase().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'Enter a valid IFSC, e.g. SBIN0001234'), accountNumber: z.string().trim().regex(/^\d{9,18}$/, 'Enter a valid account number').optional().or(z.literal('')) }).strict(),
     emergencyContact: z.object({ name: required('an emergency contact name', 120), relation: required('the relation', 60), phone }).strict(),
     references: z.array(z.object({ name: required('the reference name', 120), phone, relation: text(60).optional().default('') }).strict()).min(1, 'Add at least one reference').max(3),

@@ -105,7 +105,14 @@ function OrderDrawer({ order, onClose, refresh }) {
           )}
 
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Items</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Items</p>
+              {order.tshirtSize && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-800">
+                  T-Shirt Size: {order.tshirtSize}
+                </span>
+              )}
+            </div>
             <ul className="mt-2 space-y-1.5 text-xs text-slate-700">
               {order.items.map(i => (
                 <li key={i.kit} className="flex items-center justify-between gap-2">
@@ -443,7 +450,12 @@ export default function ProviderKitOrders() {
                         </p>
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-600">
-                        {o.items?.map(i => `${i.name} × ${i.quantity}`).join(', ')}
+                        <div>{o.items?.map(i => `${i.name} × ${i.quantity}`).join(', ')}</div>
+                        {o.tshirtSize && (
+                          <span className="mt-1 inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
+                            T-Shirt: {o.tshirtSize}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <p className="font-bold text-slate-900">{money(o.total)}</p>

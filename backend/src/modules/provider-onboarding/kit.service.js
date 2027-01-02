@@ -158,7 +158,7 @@ function checkoutView(order) {
 export async function checkoutKits(providerId, actor, input) {
   const journey = await getJourney(providerId, actor);
   if (!journey.canBuyKits) throw new ApiError(409, 'Kits can be ordered once NCC has verified your E-KYC');
-  const fingerprint = digest(JSON.stringify({ items: input.items, recipient: input.recipient, idCardPhotoUrl: input.idCardPhotoUrl || '' }));
+  const fingerprint = digest(JSON.stringify({ items: input.items, recipient: input.recipient, idCardPhotoUrl: input.idCardPhotoUrl || '', tshirtSize: input.tshirtSize || '' }));
   const existing = await ProviderKitOrder.findOne({ user: actor.id, checkoutKey: input.checkoutKey });
   if (existing) {
     if (existing.checkoutFingerprint !== fingerprint) throw new ApiError(409, 'Checkout details changed. Start a new checkout.');
@@ -173,18 +173,21 @@ export async function checkoutKits(providerId, actor, input) {
     const app = await ProviderOnboarding.findOne({ serviceProvider: p._id }).session(session);
     if (!(p.legacyExemption?.recordedAt && p.onboardingPolicyVersion === 0) && !canOrderKit(app, p)) throw new ApiError(409, 'Kits can be ordered once NCC has verified your E-KYC');
     const items = [];
+    let needsTshirtSize = false;
     for (const item of input.items) {
       const kit = await ProviderKit.findOneAndUpdate({ _id: item.kit, isActive: true, stock: { $gte: item.quantity } }, { $inc: { stock: -item.quantity, stockRevision: 1 } }, { new: true, session });
       if (!kit) throw new ApiError(409, 'A selected kit is unavailable or out of stock');
+      if (kit.requiresTshirtSize) needsTshirtSize = true;
       const tax = computeKitLineTax({ price: kit.price, quantity: item.quantity, gstPercent: kit.gstPercent ?? 18, gstInclusive: kit.gstInclusive !== false });
-      items.push({ kit: kit._id, sku: kit.sku, name: kit.name, price: kit.price, gstPercent: tax.gstPercent, gstInclusive: tax.gstInclusive, taxableAmount: tax.taxableAmount, gstAmount: tax.gstAmount, shippingCharge: kit.shippingCharge, quantity: item.quantity, qualifiesForOnboarding: kit.qualifiesForOnboarding });
+      items.push({ kit: kit._id, sku: kit.sku, name: kit.name, price: kit.price, gstPercent: tax.gstPercent, gstInclusive: tax.gstInclusive, taxableAmount: tax.taxableAmount, gstAmount: tax.gstAmount, shippingCharge: kit.shippingCharge, quantity: item.quantity, qualifiesForOnboarding: kit.qualifiesForOnboarding, requiresTshirtSize: Boolean(kit.requiresTshirtSize) });
     }
+    if (needsTshirtSize && !input.tshirtSize) throw new ApiError(400, 'Please select your T-shirt size before checkout');
     const subtotal = money(items.reduce((n, i) => n + i.taxableAmount, 0));
     const gstTotal = money(items.reduce((n, i) => n + i.gstAmount, 0));
     const shipping = money(items.reduce((n, i) => n + i.shippingCharge * i.quantity, 0));
     const total = money(subtotal + gstTotal + shipping);
     if (total <= 0) throw new ApiError(400, 'Online kit checkout requires a positive total');
-    const [created] = await ProviderKitOrder.create([{ user: actor.id, serviceProvider: p._id, checkoutKey: input.checkoutKey, checkoutFingerprint: fingerprint, humanId: `KIT-${randomUUID().slice(0, 12).toUpperCase()}`, items, recipient: input.recipient, ...(input.idCardPhotoUrl ? { idCardPhotoUrl: input.idCardPhotoUrl } : {}), subtotal, gstTotal, shipping, total, expiresAt: new Date(Date.now() + 30 * 60000), events: [{ action: 'checkout.created', actor: actor.id }] }], { session });
+    const [created] = await ProviderKitOrder.create([{ user: actor.id, serviceProvider: p._id, checkoutKey: input.checkoutKey, checkoutFingerprint: fingerprint, humanId: `KIT-${randomUUID().slice(0, 12).toUpperCase()}`, items, recipient: input.recipient, ...(input.idCardPhotoUrl ? { idCardPhotoUrl: input.idCardPhotoUrl } : {}), ...(needsTshirtSize && input.tshirtSize ? { tshirtSize: input.tshirtSize } : {}), subtotal, gstTotal, shipping, total, expiresAt: new Date(Date.now() + 30 * 60000), events: [{ action: 'checkout.created', actor: actor.id }] }], { session });
     const [payment] = await Payment.create([{ user: actor.id, targetType: 'provider_kit_order', targetId: created._id, amount: created.total, method: 'UPI', status: 'Pending' }], { session });
     created.payment = payment._id; await created.save({ session });
     return created;

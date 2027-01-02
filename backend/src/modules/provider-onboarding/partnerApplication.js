@@ -109,7 +109,6 @@ export function missingForSubmit(app, provider) {
   need(4, p.experienceYears != null, 'Total work experience');
   need(4, filled(p.qualification), 'Technical qualification');
   need(4, app.requestedCategories?.length > 0, 'At least one service category');
-  need(4, p.languages?.length > 0, 'Languages known');
   need(4, filled(p.bank?.holderName) && filled(p.bank?.bankName) && filled(p.bank?.ifsc) && filled(p.bank?.accountLast4), 'Bank account details');
   need(4, hasFiles(app, 'bankProof'), 'Bank proof (cancelled cheque or passbook)');
   need(4, filled(p.emergencyContact?.name) && /^\d{10}$/.test(p.emergencyContact?.phone || ''), 'Emergency contact');

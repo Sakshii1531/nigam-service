@@ -7,7 +7,7 @@ const schema = new mongoose.Schema({
   checkoutKey: { type: String, required: true },
   checkoutFingerprint: String,
   humanId: { type: String, required: true, unique: true },
-  items: [{ kit: { type: O, ref: 'ProviderKit', required: true }, sku: String, name: String, price: Number, gstPercent: Number, gstInclusive: Boolean, taxableAmount: Number, gstAmount: Number, shippingCharge: Number, quantity: Number, qualifiesForOnboarding: Boolean, _id: false }],
+  items: [{ kit: { type: O, ref: 'ProviderKit', required: true }, sku: String, name: String, price: Number, gstPercent: Number, gstInclusive: Boolean, taxableAmount: Number, gstAmount: Number, shippingCharge: Number, quantity: Number, qualifiesForOnboarding: Boolean, requiresTshirtSize: Boolean, _id: false }],
   recipient: { name: String, phone: String, house: String, landmark: String, city: String, state: String, pincode: String },
   subtotal: Number, gstTotal: { type: Number, default: 0 }, shipping: Number, total: Number,
   paymentStatus: { type: String, enum: ['Pending', 'Paid', 'Failed', 'RefundPending', 'Refunded', 'PaymentReview'], default: 'Pending', index: true },
@@ -25,6 +25,7 @@ const schema = new mongoose.Schema({
   receiptVerifiedAt: Date,
   receiptExceptionReason: String,
   idCardPhotoUrl: String,
+  tshirtSize: { type: String, enum: ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'] },
   refundReference: String,
   events: [{ action: String, actor: { type: O, ref: 'User' }, at: { type: Date, default: Date.now }, message: String, _id: false }],
 }, { timestamps: true, optimisticConcurrency: true });

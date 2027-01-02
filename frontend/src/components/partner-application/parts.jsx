@@ -8,7 +8,6 @@ export const INDIAN_STATES = ['Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'B
 // Work experience is stored in years; the form offers ranges, saved as their lower bound.
 export const EXPERIENCE = [[0, 'Less than 1 year'], [1, '1–2 years'], [3, '3–5 years'], [6, '6–10 years'], [11, 'More than 10 years']];
 export const GENDERS = ['Male', 'Female', 'Other', 'Prefer not to say'];
-export const LANGUAGES = ['Hindi', 'English', 'Marathi', 'Gujarati', 'Bengali', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Punjabi', 'Odia', 'Urdu'];
 export const ADDRESS_PROOFS = ['Electricity bill', 'Water bill', 'Gas bill', 'Rent agreement', 'Bank passbook / statement', 'Voter ID', 'Passport', 'Ration card'];
 export const VEHICLE_CLASSES = ['MCWG (motorcycle with gear)', 'MCWOG (scooter without gear)', 'LMV (car)', 'LMV-TR (light transport)', 'Other'];
 export const QUALIFICATIONS = ['ITI', 'Diploma', 'Graduate (B.Tech / B.E.)', 'Graduate (other)', '12th pass', '10th pass', 'Company training certificate', 'No formal qualification'];

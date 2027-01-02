@@ -70,7 +70,6 @@ const schema = new mongoose.Schema({
     certifications: String,
     productSkills: [String],
     brands: [String],
-    languages: [String],
     // Doorstep partners ride to customers, so a driving licence is checked.
     fieldRole: { type: Boolean, default: true },
     bank: {

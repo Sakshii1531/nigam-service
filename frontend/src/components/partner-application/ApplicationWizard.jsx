@@ -12,7 +12,7 @@ import { apiRequest } from '../../lib/apiClient';
 import { currentCoordinates, reverseGeocodeCoordinates } from '../../lib/googleMaps';
 import {
   Field, ProgressHeader, IconInput, DocTiles, SelfieCapture, TagInput, input, primary, ghost, yellow,
-  GENDERS, LANGUAGES, ADDRESS_PROOFS, VEHICLE_CLASSES, QUALIFICATIONS, INDIAN_STATES, EXPERIENCE, DocStatus,
+  GENDERS, ADDRESS_PROOFS, VEHICLE_CLASSES, QUALIFICATIONS, INDIAN_STATES, EXPERIENCE, DocStatus,
 } from './parts';
 
 const BASE = '/service-provider/application';
@@ -62,7 +62,7 @@ function formFrom(data) {
     3: { aadhaarLast4: a.documents.aadhaar.details?.aadhaarLast4 || '', panNumber: a.panNumber || '', fieldRole: p.fieldRole ?? null, licence: { number: a.licenceNumber || '', vehicleClass: dl.vehicleClass || '', issueDate: day(dl.issueDate), expiryDate: day(dl.expiryDate), issuingAuthority: dl.issuingAuthority || '' } },
     4: {
       experienceYears: p.experienceYears ?? '', previousCompany: p.previousCompany || '', qualification: p.qualification || '', certifications: p.certifications || '',
-      categories: a.requestedCategories.map(c => c.id), productSkills: p.productSkills || [], brands: p.brands || [], languages: p.languages || [],
+      categories: a.requestedCategories.map(c => c.id), productSkills: p.productSkills || [], brands: p.brands || [],
       bank: { holderName: p.bank?.holderName || '', bankName: p.bank?.bankName || '', ifsc: p.bank?.ifsc || '', accountNumber: '', confirm: '' },
       emergencyContact: { name: p.emergencyContact?.name || '', relation: p.emergencyContact?.relation || '', phone: p.emergencyContact?.phone || '' },
       references: p.references?.length ? p.references.map(r => ({ name: r.name || '', phone: r.phone || '', relation: r.relation || '' })) : [{ name: '', phone: '', relation: '' }],
@@ -385,9 +385,6 @@ export default function ApplicationWizard({ data, onChange, onSubmitted, base = 
             </button>;
           })}</div>
           {categories.length > 9 && <button type="button" className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#0D47A1]" aria-expanded={allCategories} onClick={() => setAllCategories(!allCategories)}><ChevronDown size={14} className={allCategories ? 'rotate-180' : ''} />{allCategories ? 'Show fewer' : `Show all ${categories.length} services`}</button>}
-        </fieldset>
-        <fieldset><legend className="mb-2 text-xs font-semibold text-slate-700">Languages you speak <span className="text-red-500">*</span></legend>
-          <div className="flex flex-wrap gap-1.5">{LANGUAGES.map(l => { const on = f.languages.includes(l); return <button type="button" key={l} aria-pressed={on} onClick={() => set({ languages: on ? f.languages.filter(x => x !== l) : [...f.languages, l] })} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${on ? 'border-[#0D47A1] bg-[#0D47A1] text-white' : 'border-slate-200 bg-white text-slate-600'}`}>{l}</button>; })}</div>
         </fieldset>
         <details className="group rounded-xl border border-slate-200 bg-slate-50/60 p-3">
           <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-bold text-[#0D47A1]">More about your work (optional)<ChevronDown size={15} className="transition group-open:rotate-180" /></summary>

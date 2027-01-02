@@ -13,6 +13,7 @@ const schema = new mongoose.Schema({
   stockRevision: { type: Number, default: 0 },
   stock: { type: Number, default: 0, min: 0 },
   qualifiesForOnboarding: { type: Boolean, default: false },
+  requiresTshirtSize: { type: Boolean, default: false },
   isActive: { type: Boolean, default: true, index: true },
 }, { timestamps: true, optimisticConcurrency: true });
 applyStandardPlugins(schema);

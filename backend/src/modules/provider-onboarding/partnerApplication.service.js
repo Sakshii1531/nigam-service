@@ -307,7 +307,7 @@ export async function saveStep(providerId, actor, step, body) {
       if (JSON.stringify(ids) !== JSON.stringify(app.requestedCategories.map(String).sort())) {
         app.requestedCategories = ids; app.categoryDecisions = []; app.approvedCategories = []; app.skillsReviewedAt = undefined; app.skillsReviewedBy = undefined;
       }
-      Object.assign(p, { experienceYears: body.experienceYears, previousCompany: body.previousCompany, qualification: body.qualification, certifications: body.certifications, productSkills: body.productSkills, brands: body.brands, languages: body.languages, emergencyContact: body.emergencyContact, references: body.references });
+      Object.assign(p, { experienceYears: body.experienceYears, previousCompany: body.previousCompany, qualification: body.qualification, certifications: body.certifications, productSkills: body.productSkills, brands: body.brands, emergencyContact: body.emergencyContact, references: body.references });
       const bank = p.bank || {}, number = body.bank.accountNumber?.replace(/\s/g, '');
       if (!number && !bank.accountLast4) throw new ApiError(400, 'Enter your bank account number');
       const changed = bank.holderName !== body.bank.holderName || bank.bankName !== body.bank.bankName || bank.ifsc !== body.bank.ifsc.toUpperCase() || (number && accountHash(number) !== bank.accountHash);
