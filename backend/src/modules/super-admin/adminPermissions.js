@@ -22,6 +22,7 @@ export const ADMIN_PERMISSION_SECTIONS = Object.freeze([
       { key: 'sp_all', label: 'All Service Partners', path: '/super-admin/service-partners', manageLabel: 'Manage' },
       { key: 'sp_pending', label: 'Pending Applications', path: '/super-admin/pending-service-providers', manageLabel: 'Approve' },
       { key: 'sp_onboarding', label: 'Onboarding Executives', path: '/super-admin/onboarding-executives', manageLabel: 'Manage' },
+      { key: 'joining_kit_orders', label: 'Joining Kit Orders', path: '/super-admin/joining-kit-orders', manageLabel: 'Fulfill' },
       { key: 'sp_city_req', label: 'City Change Requests', path: '/super-admin/city-change-requests', manageLabel: 'Approve' },
     ],
   },

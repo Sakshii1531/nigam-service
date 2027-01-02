@@ -1181,6 +1181,7 @@ function App() {
                           <Route path="/super-admin/onboarding-executives" element={<SuperAdminOnboardingExecutives />} />
                           <Route path="/super-admin/provider-kits" element={<AdminProviderKits />} />
                           <Route path="/super-admin/provider-kit-orders" element={<AdminProviderKitOrders />} />
+                          <Route path="/super-admin/joining-kit-orders" element={<AdminProviderKitOrders joiningKitOnly />} />
                           <Route
                             path="/service-provider/apply"
                             element={<ServiceProviderApply />}

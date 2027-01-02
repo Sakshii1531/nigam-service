@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Eye, IdCard, Package, RefreshCw, Search, Truck, X, CheckCircle2 } from 'lucide-react';
 import { apiRequest, resolveMediaUrl } from '../../lib/apiClient';
+import { useAuth } from '../../context/AuthContext';
 import AdminFrame from '../../components/provider-onboarding/AdminFrame';
 import { PartnerIdCardModal } from '../../components/provider-onboarding/PartnerIdCard';
 import { buttonClass, inputClass, secondaryButtonClass, Field, Timeline, money, label, StatusBadge } from '../../components/provider-onboarding/shared';
@@ -23,7 +24,7 @@ function statusTone(status) {
   return 'slate';
 }
 
-function OrderDrawer({ order, onClose, refresh }) {
+function OrderDrawer({ order, onClose, refresh, canFulfil, canRefundOrException }) {
   const [courier, setCourier] = useState(order.courier || '');
   const [tracking, setTracking] = useState(order.trackingNumber || '');
   const [exception, setException] = useState('');
@@ -146,49 +147,55 @@ function OrderDrawer({ order, onClose, refresh }) {
           </div>
 
           {next && order.paymentStatus === 'Paid' && (
-            <form
-              onSubmit={e => {
-                e.preventDefault();
-                run(async () => {
-                  await apiRequest(`${path}/fulfil`, {
-                    method: 'POST',
-                    auth: true,
-                    body: {
-                      status: next,
-                      ...(next === 'Shipped'
-                        ? {
-                            ...(courier.trim() ? { courier: courier.trim() } : {}),
-                            ...(tracking.trim() ? { trackingNumber: tracking.trim() } : {}),
-                          }
-                        : {}),
-                    },
+            canFulfil ? (
+              <form
+                onSubmit={e => {
+                  e.preventDefault();
+                  run(async () => {
+                    await apiRequest(`${path}/fulfil`, {
+                      method: 'POST',
+                      auth: true,
+                      body: {
+                        status: next,
+                        ...(next === 'Shipped'
+                          ? {
+                              ...(courier.trim() ? { courier: courier.trim() } : {}),
+                              ...(tracking.trim() ? { trackingNumber: tracking.trim() } : {}),
+                            }
+                          : {}),
+                      },
+                    });
                   });
-                });
-              }}
-              className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4"
-            >
-              <p className="text-xs font-bold text-[#0D47A1]">Next step: Mark {next}</p>
-              {next === 'Delivered' && (
-                <p className="text-xs text-slate-600">Marking Delivered unlocks jobs automatically for an approved partner.</p>
-              )}
-              {next === 'Shipped' && (
-                <>
-                  <p className="text-xs text-slate-500">Courier &amp; tracking are optional (leave blank for local/hand delivery).</p>
-                  <Field title="Courier (optional)">
-                    <input className={inputClass} value={courier} onChange={e => setCourier(e.target.value)} placeholder="e.g. Delhivery" />
-                  </Field>
-                  <Field title="Tracking number (optional)">
-                    <input className={inputClass} value={tracking} onChange={e => setTracking(e.target.value)} placeholder="e.g. TRK123456" />
-                  </Field>
-                </>
-              )}
-              <button className={`${buttonClass} w-full`} disabled={busy}>
-                {busy ? 'Updating…' : `Mark ${next}`}
-              </button>
-            </form>
+                }}
+                className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4"
+              >
+                <p className="text-xs font-bold text-[#0D47A1]">Next step: Mark {next}</p>
+                {next === 'Delivered' && (
+                  <p className="text-xs text-slate-600">Marking Delivered unlocks jobs automatically for an approved partner.</p>
+                )}
+                {next === 'Shipped' && (
+                  <>
+                    <p className="text-xs text-slate-500">Courier &amp; tracking are optional (leave blank for local/hand delivery).</p>
+                    <Field title="Courier (optional)">
+                      <input className={inputClass} value={courier} onChange={e => setCourier(e.target.value)} placeholder="e.g. Delhivery" />
+                    </Field>
+                    <Field title="Tracking number (optional)">
+                      <input className={inputClass} value={tracking} onChange={e => setTracking(e.target.value)} placeholder="e.g. TRK123456" />
+                    </Field>
+                  </>
+                )}
+                <button className={`${buttonClass} w-full`} disabled={busy}>
+                  {busy ? 'Updating…' : `Mark ${next}`}
+                </button>
+              </form>
+            ) : (
+              <p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+                View-only access. Ask a Super Admin to grant Fulfill permission to update delivery status.
+              </p>
+            )
           )}
 
-          {['Shipped', 'Delivered'].includes(order.status) && (
+          {canRefundOrException && ['Shipped', 'Delivered'].includes(order.status) && (
             <details className="rounded-xl border border-slate-200 p-4 text-xs">
               <summary className="cursor-pointer font-semibold text-slate-700">Receipt verification exception</summary>
               <p className="mt-2 text-slate-500">Use only if recording verified receipt manually with evidence. Audited.</p>
@@ -201,7 +208,7 @@ function OrderDrawer({ order, onClose, refresh }) {
             </details>
           )}
 
-          {['Paid', 'PaymentReview'].includes(order.paymentStatus) && (
+          {canRefundOrException && ['Paid', 'PaymentReview'].includes(order.paymentStatus) && (
             <details className="rounded-xl border border-slate-200 p-4 text-xs">
               <summary className="cursor-pointer font-semibold text-red-700">Cancel / return and refund</summary>
               <p className="mt-2 text-slate-500">Refunds the full order amount. Refunding the only qualifying kit blocks new jobs.</p>
@@ -216,7 +223,7 @@ function OrderDrawer({ order, onClose, refresh }) {
             </details>
           )}
 
-          {order.paymentStatus === 'RefundPending' && (
+          {canRefundOrException && order.paymentStatus === 'RefundPending' && (
             <button className={buttonClass} disabled={busy} onClick={() => run(() => apiRequest(`${path}/recover-refund`, { method: 'POST', auth: true }))}>
               Check refund status
             </button>
@@ -251,7 +258,13 @@ function OrderDrawer({ order, onClose, refresh }) {
 
 const PAGE_SIZE = 25;
 
-export default function ProviderKitOrders() {
+export default function ProviderKitOrders({ joiningKitOnly = false }) {
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'super_admin';
+  const perms = user?.permissions || [];
+  const canFulfil = isSuperAdmin || perms.includes('joining_kit_orders:manage') || perms.includes('sp_onboarding:manage');
+  const canRefundOrException = isSuperAdmin;
+
   const [orders, setOrders] = useState([]);
   const [kits, setKits] = useState([]);
   const [kitId, setKitId] = useState('');
@@ -265,10 +278,15 @@ export default function ProviderKitOrders() {
   const [selectedId, setSelectedId] = useState(null);
 
   useEffect(() => {
+    if (joiningKitOnly) {
+      setKits([]);
+      setKitId('');
+      return;
+    }
     apiRequest('/super-admin/provider-kits', { auth: true })
       .then(list => setKits(Array.isArray(list) ? list : []))
       .catch(() => setKits([]));
-  }, []);
+  }, [joiningKitOnly]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -284,7 +302,8 @@ export default function ProviderKitOrders() {
         page: String(page),
         limit: String(PAGE_SIZE),
         tab,
-        ...(kitId ? { kitId } : {}),
+        ...(joiningKitOnly ? { joiningKitOnly: 'true' } : {}),
+        ...(!joiningKitOnly && kitId ? { kitId } : {}),
         ...(debouncedSearch ? { q: debouncedSearch } : {}),
       });
       const res = await apiRequest(`/super-admin/provider-kit-orders?${qs.toString()}`, { auth: true, envelope: true });
@@ -303,7 +322,7 @@ export default function ProviderKitOrders() {
     } catch (e) {
       setError(e.message);
     }
-  }, [page, tab, kitId, debouncedSearch]);
+  }, [page, tab, kitId, debouncedSearch, joiningKitOnly]);
 
   useEffect(() => {
     refresh();
@@ -322,12 +341,23 @@ export default function ProviderKitOrders() {
   const rangeEnd = Math.min(meta.total, meta.page * meta.limit);
 
   return (
-    <AdminFrame title="Provider kit orders" subtitle="Payment, packing, shipping and delivery">
+    <AdminFrame
+      title={joiningKitOnly ? 'Joining kit orders' : 'Provider kit orders'}
+      subtitle={joiningKitOnly ? 'Partner joining kit payment, packing, shipping and delivery' : 'Payment, packing, shipping and delivery'}
+    >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#0D47A1]">Fulfillment desk</p>
-          <h2 className="mt-1 text-2xl font-extrabold tracking-tight">Partner kit deliveries</h2>
-          <p className="mt-1 text-sm text-slate-500">Click any order to view ID card photo, GST breakup, shipping details and actions.</p>
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#0D47A1]">
+            {joiningKitOnly ? 'Joining kit fulfillment' : 'Fulfillment desk'}
+          </p>
+          <h2 className="mt-1 text-2xl font-extrabold tracking-tight">
+            {joiningKitOnly ? 'Partner joining kit orders' : 'Partner kit deliveries'}
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            {joiningKitOnly
+              ? 'Mandatory onboarding kit orders only. Click any order to view T-shirt size, ID card photo, shipping details and update status.'
+              : 'Click any order to view ID card photo, GST breakup, shipping details and actions.'}
+          </p>
         </div>
         <button onClick={refresh} className={secondaryButtonClass}>
           <RefreshCw size={15} />Refresh
@@ -380,22 +410,24 @@ export default function ProviderKitOrders() {
           ))}
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <select
-            aria-label="Filter by kit"
-            value={kitId}
-            onChange={e => {
-              setKitId(e.target.value);
-              setPage(1);
-            }}
-            className={`${inputClass} w-full sm:w-56`}
-          >
-            <option value="">All kits</option>
-            {kits.map(k => (
-              <option key={k.id} value={k.id}>
-                {k.name}{k.isActive === false ? ' (Inactive)' : ''}
-              </option>
-            ))}
-          </select>
+          {!joiningKitOnly && (
+            <select
+              aria-label="Filter by kit"
+              value={kitId}
+              onChange={e => {
+                setKitId(e.target.value);
+                setPage(1);
+              }}
+              className={`${inputClass} w-full sm:w-56`}
+            >
+              <option value="">All kits</option>
+              {kits.map(k => (
+                <option key={k.id} value={k.id}>
+                  {k.name}{k.isActive === false ? ' (Inactive)' : ''}
+                </option>
+              ))}
+            </select>
+          )}
           <div className="relative w-full sm:w-72">
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
@@ -430,7 +462,7 @@ export default function ProviderKitOrders() {
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-400">
-                    No kit orders match this filter.
+                    {joiningKitOnly ? 'No joining kit orders match this filter.' : 'No kit orders match this filter.'}
                   </td>
                 </tr>
               ) : (
@@ -477,7 +509,7 @@ export default function ProviderKitOrders() {
                           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-[#0D47A1] hover:border-blue-200 hover:bg-blue-50"
                         >
                           <Eye size={13} />
-                          {next && o.paymentStatus === 'Paid' ? `Mark ${next}` : 'View'}
+                          {canFulfil && next && o.paymentStatus === 'Paid' ? `Mark ${next}` : 'View'}
                         </button>
                       </td>
                     </tr>
@@ -518,7 +550,13 @@ export default function ProviderKitOrders() {
       </div>
 
       {selectedOrder && (
-        <OrderDrawer order={selectedOrder} onClose={() => setSelectedId(null)} refresh={refresh} />
+        <OrderDrawer
+          order={selectedOrder}
+          onClose={() => setSelectedId(null)}
+          refresh={refresh}
+          canFulfil={canFulfil}
+          canRefundOrException={canRefundOrException}
+        />
       )}
     </AdminFrame>
   );

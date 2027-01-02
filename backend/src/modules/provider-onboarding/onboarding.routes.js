@@ -67,11 +67,12 @@ adminKitRouter.patch('/:id', validate(z.object({ id: oid }), 'params'), validate
 adminKitRouter.delete('/:id', validate(z.object({ id: oid }), 'params'), wrap(async (req, res) => ok(res, await kits.deleteKit(actor(req), req.params.id))));
 
 export const adminKitOrderRouter = Router();
-adminKitOrderRouter.use(requireAuth, requireRole('super_admin', 'sub_admin'), requireAdminAccess('sp_onboarding'));
+adminKitOrderRouter.use(requireAuth, requireRole('super_admin', 'sub_admin'), requireAdminAccess(['joining_kit_orders', 'sp_onboarding']));
 adminKitOrderRouter.get('/', wrap(async (req, res) => {
-  const { page, limit, tab, q, kitId } = req.query;
-  if (page !== undefined || limit !== undefined || tab !== undefined || q !== undefined || kitId !== undefined) {
-    const result = await kits.listKitOrdersPage(req.query);
+  const { page, limit, tab, q, kitId, joiningKitOnly, qualifiesForOnboarding } = req.query;
+  const scopedJoiningOnly = kits.isJoiningKitOnlyActor(actor(req)) || joiningKitOnly === 'true' || qualifiesForOnboarding === 'true';
+  if (page !== undefined || limit !== undefined || tab !== undefined || q !== undefined || kitId !== undefined || scopedJoiningOnly) {
+    const result = await kits.listKitOrdersPage({ ...req.query, ...(scopedJoiningOnly ? { joiningKitOnly: 'true' } : {}) });
     return ok(res, result.orders.map(kits.orderView), { ...result.meta, counts: result.counts });
   }
   return ok(res, (await kits.listKitOrders(actor(req))).map(kits.orderView));
@@ -79,10 +80,10 @@ adminKitOrderRouter.get('/', wrap(async (req, res) => {
 adminKitOrderRouter.use('/:id', validate(z.object({ id: oid }), 'params'));
 adminKitOrderRouter.get('/:id', wrap(async (req, res) => ok(res, await kits.getKitOrder(req.params.id, actor(req)))));
 adminKitOrderRouter.post('/:id/fulfil', validate(z.object({ status: z.enum(['Packed', 'Shipped', 'Delivered']), courier: z.string().trim().max(100).optional(), trackingNumber: z.string().trim().max(200).optional(), reason: reason.optional() }).strict()), wrap(async (req, res) => ok(res, await kits.fulfilKitOrder(req.params.id, actor(req), req.body))));
-adminKitOrderRouter.get('/:id/packing-insert', wrap(async (req, res) => { res.set('Cache-Control', 'no-store'); ok(res, await kits.packingCode(req.params.id, actor(req))); }));
-adminKitOrderRouter.post('/:id/refund', validate(z.object({ reason }).strict()), wrap(async (req, res) => ok(res, await kits.refundKitOrder(req.params.id, actor(req), req.body.reason))));
-adminKitOrderRouter.post('/:id/recover-refund', wrap(async (req, res) => ok(res, await kits.recoverKitRefund(req.params.id, actor(req)))));
-adminKitOrderRouter.post('/:id/receipt-exception', validate(z.object({ exceptionReason: reason }).strict()), wrap(async (req, res) => ok(res, await kits.verifyKitReceipt(req.params.id, actor(req), req.body))));
+adminKitOrderRouter.get('/:id/packing-insert', requireAdminAccess(['joining_kit_orders', 'sp_onboarding'], { action: 'manage' }), wrap(async (req, res) => { res.set('Cache-Control', 'no-store'); ok(res, await kits.packingCode(req.params.id, actor(req))); }));
+adminKitOrderRouter.post('/:id/refund', requireRole('super_admin'), validate(z.object({ reason }).strict()), wrap(async (req, res) => ok(res, await kits.refundKitOrder(req.params.id, actor(req), req.body.reason))));
+adminKitOrderRouter.post('/:id/recover-refund', requireRole('super_admin'), wrap(async (req, res) => ok(res, await kits.recoverKitRefund(req.params.id, actor(req)))));
+adminKitOrderRouter.post('/:id/receipt-exception', requireRole('super_admin'), validate(z.object({ exceptionReason: reason }).strict()), wrap(async (req, res) => ok(res, await kits.verifyKitReceipt(req.params.id, actor(req), req.body))));
 
 export const providerPaymentWebhookRouter = Router();
 providerPaymentWebhookRouter.post('/', wrap(async (req, res) => {

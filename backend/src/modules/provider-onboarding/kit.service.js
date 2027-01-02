@@ -70,11 +70,31 @@ export async function deleteKit(actor, id) {
   return { deleted: true, id: String(kit._id) };
 }
 export async function listKits(admin = false) { return ProviderKit.find(admin ? {} : { isActive: true }).sort({ createdAt: -1 }); }
-export async function listKitOrders(actor, providerId) {
+const JOINING_KIT_FILTER = { 'items.qualifiesForOnboarding': true };
+const isJoiningKitOrder = order => Boolean(order?.items?.some(i => i.qualifiesForOnboarding));
+export function isJoiningKitOnlyActor(actor) {
+  if (actor?.role !== 'sub_admin') return false;
+  const perms = actor.permissions || [];
+  return !perms.includes('sp_onboarding:view') && !perms.includes('sp_onboarding:manage');
+}
+function hasAdminKitManage(actor) {
+  if (actor?.role === 'super_admin') return true;
+  if (actor?.role !== 'sub_admin') return false;
+  const perms = actor.permissions || [];
+  return perms.includes('joining_kit_orders:manage') || perms.includes('sp_onboarding:manage');
+}
+function assertJoiningKitScope(order, actor) {
+  if (isJoiningKitOnlyActor(actor) && !isJoiningKitOrder(order)) {
+    throw new ApiError(403, 'This order is not a partner joining kit order');
+  }
+}
+
+export async function listKitOrders(actor, providerId, opts = {}) {
   if (actor.role === 'service_provider') return ProviderKitOrder.find({ user: actor.id }).sort({ createdAt: -1 }).limit(100);
   if (providerId) { await scopedProvider(providerId, actor); return ProviderKitOrder.find({ serviceProvider: providerId }).sort({ createdAt: -1 }).limit(100); }
   if (actor.role === 'asm') throw new ApiError(400, 'Select a provider from your area');
-  return ProviderKitOrder.find().populate('serviceProvider', 'name phone serviceCityName humanId avatar').sort({ createdAt: -1 }).limit(200);
+  const filter = opts.joiningKitOnly ? JOINING_KIT_FILTER : {};
+  return ProviderKitOrder.find(filter).populate('serviceProvider', 'name phone serviceCityName humanId avatar').sort({ createdAt: -1 }).limit(200);
 }
 
 const KIT_ORDER_TAB_FILTERS = {
@@ -95,12 +115,16 @@ export async function listKitOrdersPage(query = {}) {
   const tab = String(query.tab || 'all').trim();
   const q = String(query.q || '').trim();
   const kitId = String(query.kitId || '').trim();
+  const joiningKitOnly = query.joiningKitOnly === true || query.joiningKitOnly === 'true' || query.qualifiesForOnboarding === 'true';
 
   const baseClauses = [];
+  if (joiningKitOnly) {
+    baseClauses.push(JOINING_KIT_FILTER);
+  }
   if (kitId && OBJECT_ID_RE.test(kitId)) {
     baseClauses.push({ 'items.kit': kitId });
   }
-  const baseFilter = baseClauses.length === 0 ? {} : baseClauses[0];
+  const baseFilter = baseClauses.length === 0 ? {} : baseClauses.length === 1 ? baseClauses[0] : { $and: baseClauses };
   const withBase = (extra) => (baseClauses.length ? { $and: [...baseClauses, extra] } : extra);
 
   const clauses = [...baseClauses];
@@ -262,11 +286,16 @@ export async function recoverKitPayment(id, actor) {
   if (!paymentId) throw new ApiError(409, 'No captured payment found yet. Retry payment or check again shortly.');
   return settleKitPayment(id, paymentId);
 }
-export async function getKitOrder(id, actor) { return checkoutView(await ownedOrder(id, actor)); }
+export async function getKitOrder(id, actor) {
+  const order = await ownedOrder(id, actor);
+  assertJoiningKitScope(order, actor);
+  return checkoutView(order);
+}
 export async function fulfilKitOrder(id, actor, input) {
   const result = await runInTransaction(async session => {
     const order = await ownedOrder(id, actor, session, true);
-    if (actor.role !== 'super_admin') throw new ApiError(403, 'Only super admin can process kit orders');
+    if (!hasAdminKitManage(actor)) throw new ApiError(403, 'Missing permission to process kit orders');
+    assertJoiningKitScope(order, actor);
     const transitions = { Processing: 'Packed', Packed: 'Shipped', Shipped: 'Delivered' };
     if (order.paymentStatus !== 'Paid' || transitions[order.status] !== input.status) throw new ApiError(409, 'Kit orders must be paid and processed in sequence');
     if (input.status === 'Packed') {
@@ -297,7 +326,9 @@ export async function fulfilKitOrder(id, actor, input) {
 }
 export async function packingCode(id, actor) {
   const order = await ownedOrder(id, actor, null, true);
-  if (actor.role !== 'super_admin' || order.status !== 'Packed' || !order.receiptCodeEncrypted) throw new ApiError(409, 'Receipt insert is available only while packing');
+  if (!hasAdminKitManage(actor)) throw new ApiError(403, 'Missing permission to view packing insert');
+  assertJoiningKitScope(order, actor);
+  if (order.status !== 'Packed' || !order.receiptCodeEncrypted) throw new ApiError(409, 'Receipt insert is available only while packing');
   await logAudit({ user: actor.id, action: 'provider_kit.receipt_insert_printed', type: 'Inventory', entityType: 'ProviderKitOrder', entityId: order._id });
   return { humanId: order.humanId, code: decrypt(order.receiptCodeEncrypted) };
 }

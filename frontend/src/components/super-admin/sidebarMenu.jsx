@@ -34,6 +34,7 @@ export const DEFAULT_SIDEBAR = [
     link('Partner Growth & Welfare', '/super-admin/partner-growth', Award),
     link('Partner Kit Catalog', '/super-admin/provider-kits', Package),
     link('Kit Payments & Delivery', '/super-admin/provider-kit-orders', Truck),
+    link('Joining Kit Orders', '/super-admin/joining-kit-orders', Package),
     link('Payouts & Advance', '/super-admin/settings?tab=commission', Coins),
   ] },
   { id: 'catalogue', label: 'CATALOGUE & STORE', items: [
