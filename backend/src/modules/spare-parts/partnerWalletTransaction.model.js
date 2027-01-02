@@ -4,6 +4,9 @@ import { applyStandardPlugins } from '../shared/plugins.js';
 export const WALLET_TXN_TYPES = Object.freeze([
   'SERVICE_PAYOUT',
   'SPARE_PARTS_INCENTIVE',
+  'AMC_PAYOUT',
+  'WITHDRAWAL_REQUEST',
+  'WITHDRAWAL_REFUND',
 ]);
 
 // Unified transaction log for the EXISTING Partner Wallet (EarningsTally).
@@ -27,9 +30,12 @@ const partnerWalletTransactionSchema = new mongoose.Schema(
     amount: { type: Number, required: true },
     balanceAfter: { type: Number, default: 0 },
     description: { type: String, default: '' },
+    dedupeKey: { type: String, default: undefined },
   },
   { timestamps: true },
 );
+
+partnerWalletTransactionSchema.index({ dedupeKey: 1 }, { unique: true, sparse: true });
 
 applyStandardPlugins(partnerWalletTransactionSchema);
 

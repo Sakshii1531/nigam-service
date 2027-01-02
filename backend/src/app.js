@@ -99,6 +99,7 @@ import { reportsRouter } from './modules/super-admin/marginReport.routes.js';
 import { plansAdminRouter } from './modules/super-admin/plansAdmin.routes.js';
 import { billingTransactionRouter } from './modules/super-admin/billingTransaction.routes.js';
 import { gatewayTransactionRouter } from './modules/super-admin/gatewayTransaction.routes.js';
+import { adminPartnerPayoutRouter } from './modules/service-provider/partnerPayoutAdmin.routes.js';
 import { superAdminClaimRouter } from './modules/super-admin/claim.routes.js';
 import { extendedWarrantyPlanRouter } from './modules/super-admin/extendedWarrantyPlan.routes.js';
 import { adminOrderRouter } from './modules/super-admin/adminOrder.routes.js';
@@ -331,6 +332,7 @@ export function createApp() {
   app.use('/api/v1/super-admin/warranty-claims', adminWarrantyClaimRouter);
   app.use('/api/v1/super-admin/warranty-webhooks', adminWarrantyWebhookRouter);
   app.use('/api/v1/super-admin/b2b2c-payouts', adminB2b2cPayoutRouter);
+  app.use('/api/v1/super-admin/partner-payouts', adminPartnerPayoutRouter);
   app.use('/api/v1/cms', cmsRouter);
   app.use('/api/v1/cms/home-tiles', homeTileRouter);
   app.use('/api/v1/cms/home-layout', homeSectionRouter);

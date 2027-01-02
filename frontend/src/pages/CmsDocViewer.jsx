@@ -18,7 +18,7 @@ const defaultTerms = [
   },
   {
     heading: '3. 30-Day Service Warranty Policy',
-    text: 'All repair services completed by NCC serviceProviders include a complimentary 30-day service warranty. If the exact same issue reoccurs within 30 days of service, our team will dispatch a senior serviceProvider to rectify the problem free of any additional labor or visiting charge.',
+    text: 'All repair services completed by NCC service partners include a complimentary 30-day service warranty. If the exact same issue reoccurs within 30 days of service, our team will dispatch a senior service partner to rectify the problem free of any additional labor or visiting charge.',
   },
   {
     heading: '4. Cancellation & Refund Policy',
@@ -26,7 +26,7 @@ const defaultTerms = [
   },
   {
     heading: '5. Genuine Parts Guarantee',
-    text: 'Spare parts supplied by NCC serviceProviders are 100% original OEM parts. Replacement components carry manufacturer warranty as specified on the billing invoice.',
+    text: 'Spare parts supplied by NCC service partners are 100% original OEM parts. Replacement components carry manufacturer warranty as specified on the billing invoice.',
   },
   {
     heading: '6. Limitation of Liability',

@@ -389,6 +389,29 @@ const BookingFlow = () => {
 
   const protection = protectionId ? { kind:protectionKind, id:protectionId } : resumeBooking?.protection;
   const issueDescription = location.state?.issueDescription || resumeBooking?.issueDescription;
+  const isAmcBooking = Boolean(protection?.kind === 'amc' && protection?.id);
+  const [amcBannerInfo, setAmcBannerInfo] = useState(null);
+  const [amcBannerSettled, setAmcBannerSettled] = useState(false);
+  const amcAddressAppliedRef = useRef(false);
+  useEffect(() => {
+    amcAddressAppliedRef.current = false;
+    if (!isAmcBooking || !user) {
+      setAmcBannerInfo(null);
+      setAmcBannerSettled(true);
+      return;
+    }
+    setAmcBannerSettled(false);
+    let alive = true;
+    apiRequest(`/amc/mine/${encodeURIComponent(protection.id)}`, { auth: true, silentError: true })
+      .then((res) => { if (alive && res) setAmcBannerInfo(res); })
+      .catch(() => { if (alive) setAmcBannerInfo(null); })
+      .finally(() => { if (alive) setAmcBannerSettled(true); });
+    return () => { alive = false; };
+  }, [isAmcBooking, protection?.id, user]);
+  const isFirstAmcVisit = isAmcBooking && (
+    amcBannerInfo?.stage === 'Book first visit' ||
+    /first visit/i.test(issueDescription || '')
+  );
   // Step 3
   const [brand, setBrand] = useState(() => resumeBooking?.brand || location.state?.appliance?.brand || new URLSearchParams(location.search).get("brand") || "");
 
@@ -460,10 +483,10 @@ const BookingFlow = () => {
       latitude,
       longitude,
       house: prev.house || addressDetails?.house || "",
-      area: prev.area || addressDetails?.area || "",
-      city: prev.city || addressDetails?.city || currentLocation?.city || "",
+      area: addressDetails?.area || prev.area || "",
+      city: addressDetails?.city || prev.city || currentLocation?.city || "",
       state: addressDetails?.state || prev.state || currentLocation?.state || "",
-      pincode: prev.pincode || addressDetails?.pincode || "",
+      pincode: addressDetails?.pincode || prev.pincode || "",
     }));
   };
 
@@ -499,6 +522,52 @@ const BookingFlow = () => {
     if (user) {
       if (user.name && !fullName) setFullName(user.name);
       if (user.phone && !mobile) setMobile(user.phone);
+
+      // For AMC visit bookings, wait for the AMC record so we prefill the
+      // contract's registered service address instead of a different default address.
+      if (isAmcBooking && !amcBannerSettled) return;
+      if (isAmcBooking && amcBannerInfo?.address?.city && !amcAddressAppliedRef.current) {
+        amcAddressAppliedRef.current = true;
+        const amcAddr = amcBannerInfo.address;
+        const norm = (v) => String(v || "").trim().toLowerCase();
+        const amcLine = norm(amcAddr.line);
+        const savedList = (user.addresses || []).filter(Boolean);
+        const sameCityPin = savedList.filter(
+          (a) =>
+            norm(a.city) === norm(amcAddr.city) &&
+            (!amcAddr.pincode || String(a.pincode || "") === String(amcAddr.pincode)),
+        );
+        const matchedSaved =
+          sameCityPin.find((a) => amcLine && (amcLine.includes(norm(a.house)) || amcLine.includes(norm(a.landmark || a.area)))) ||
+          sameCityPin[0] ||
+          null;
+        if (matchedSaved) {
+          setSelectedAddrId(matchedSaved._id || matchedSaved.id || "default");
+          setAddress({
+            type: matchedSaved.type || "Home",
+            house: matchedSaved.house || amcAddr.line || "",
+            area: matchedSaved.landmark || matchedSaved.area || "",
+            city: matchedSaved.city || amcAddr.city || "",
+            state: matchedSaved.state || amcAddr.state || "",
+            latitude: matchedSaved.latitude ?? null,
+            longitude: matchedSaved.longitude ?? null,
+            pincode: matchedSaved.pincode || amcAddr.pincode || "",
+          });
+        } else {
+          setSelectedAddrId(null);
+          setAddress({
+            type: "Home",
+            house: amcAddr.line || "",
+            area: "",
+            city: amcAddr.city || "",
+            state: amcAddr.state || "",
+            latitude: null,
+            longitude: null,
+            pincode: amcAddr.pincode || "",
+          });
+        }
+        return;
+      }
 
       const cityMatch = currentLocation?.city
         ? user.addresses?.find(
@@ -545,7 +614,7 @@ const BookingFlow = () => {
     } else if (currentLocation?.city && !address.city) {
       setAddress((prev) => ({ ...prev, city: currentLocation.city }));
     }
-  }, [user, currentLocation]);
+  }, [user, currentLocation, isAmcBooking, amcBannerSettled, amcBannerInfo]);
 
   // Ref for hidden native date input & scrollable date pill container
   const dateInputRef = useRef(null);
@@ -1124,6 +1193,7 @@ const BookingFlow = () => {
           serviceRequestId:
             primary.serviceRequest?.id || primary.serviceRequest?._id || "",
           bookingId: primary.booking?.id || "",
+          bookingHumanId: primary.booking?.humanId || primary.serviceRequest?.humanId || "",
           service: svcName,
           category: tree.category.key,
           productType: selectedPT?.name || "",
@@ -1271,7 +1341,7 @@ const BookingFlow = () => {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans max-w-screen-2xl mx-auto w-full relative">
       {/* ── Fixed Header ── */}
-      <div className="bg-white/90 backdrop-blur-md sticky top-0 z-20 shadow-2xs border-b border-slate-100 px-3.5 sm:px-6 md:px-8 py-2.5 sm:py-3.5 flex items-center justify-between">
+      <div className="bg-white/95 backdrop-blur-md sticky top-0 z-30 shadow-2xs border-b border-slate-100 px-3.5 sm:px-6 md:px-8 py-2.5 sm:py-3.5 flex items-center justify-between">
         <button
           type="button"
           onClick={goBack}
@@ -1291,10 +1361,42 @@ const BookingFlow = () => {
       </div>
 
       {/* ── Page Content ── */}
-      <div className="flex-1 px-3.5 sm:px-6 md:px-8 py-4 sm:py-6 pb-36 md:pb-12 overflow-y-auto">
+      <div className="flex-1 px-3.5 sm:px-6 md:px-8 py-4 sm:py-6 pb-36 md:pb-12">
         <div className="flex flex-col md:grid md:grid-cols-12 md:gap-8 items-start">
           {/* Left Column: Step Content */}
           <div className="w-full md:col-span-7 lg:col-span-8 flex flex-col gap-3">
+            {/* AMC Booking Banner (only shown during AMC visit booking) */}
+            {isAmcBooking && (
+              <div
+                role="status"
+                className="flex items-start gap-3 rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3 text-left shadow-2xs"
+              >
+                <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-teal-700" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-teal-800 bg-white/80 border border-teal-200 px-2 py-0.5 rounded-full">
+                      {isFirstAmcVisit ? 'AMC First Visit' : 'AMC Visit'}
+                    </span>
+                    {amcBannerInfo?.number && (
+                      <span className="text-[11px] font-bold text-teal-900">
+                        {amcBannerInfo.number}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs sm:text-sm font-extrabold text-slate-900 leading-snug">
+                    {amcBannerInfo?.plan?.name
+                      ? `Booking under ${amcBannerInfo.plan.name}${amcBannerInfo.brand ? ` (${amcBannerInfo.brand})` : ''}`
+                      : `Booking your ${isFirstAmcVisit ? 'AMC first visit' : 'AMC service visit'}`}
+                  </p>
+                  <p className="mt-0.5 text-[11px] sm:text-xs font-medium text-teal-900/80 leading-relaxed">
+                    {isFirstAmcVisit
+                      ? 'Choose your appliance type, service & preferred slot. On the first visit our technician inspects your appliance and starts your AMC. Covered charges apply automatically at the Payment step.'
+                      : 'Choose your appliance type, service & preferred slot. Your AMC coverage applies automatically at the Payment step.'}
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Step Title Header Banner */}
             <div>
               <div className="flex items-center gap-2 mb-1">
@@ -2278,7 +2380,7 @@ const BookingFlow = () => {
           </div>
 
           {/* Right Column: Desktop Order Summary & Primary Action Card */}
-          <div className="w-full md:col-span-5 lg:col-span-4 hidden md:flex flex-col gap-5 sticky top-24">
+          <div className="w-full md:col-span-5 lg:col-span-4 hidden md:flex flex-col gap-5 sticky top-24 z-10 scroll-mt-24">
             <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm flex flex-col gap-4 text-left">
               <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-4">
                 <div className="flex items-center gap-3 min-w-0 flex-1">

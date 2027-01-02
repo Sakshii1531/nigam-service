@@ -101,6 +101,7 @@ export const DEFAULT_SIDEBAR = [
   ] },
   { id: 'finance', label: 'FINANCE', items: [
     link('Revenue Dashboard', '/super-admin/revenue', TrendingUp),
+    link('Partner Payouts', '/super-admin/partner-payouts', Wallet),
     link('Invoices & GST', '/super-admin/billing', FileText),
     link('Brand Billing', '/super-admin/brand-billing', FileText),
     link('Transactions', '/super-admin/transactions', DollarSign),

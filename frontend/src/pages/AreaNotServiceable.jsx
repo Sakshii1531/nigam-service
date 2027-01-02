@@ -458,7 +458,7 @@ const AreaNotServiceable = () => {
               </div>
 
               <p className="text-xs text-slate-500 mt-2 mb-4">
-                Nigam Care doorstep serviceProviders and verified experts are
+                Nigam Care doorstep service partners and verified experts are
                 currently operating in these regions:
               </p>
 

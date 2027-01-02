@@ -13,19 +13,26 @@ const RecentEarnings = () => {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    apiRequest('/service-provider/earnings/recent?limit=50', { auth: true })
-      .then((res) => setEarnings((res || []).map((e) => ({
-        id: e.id,
-        title: e.title,
-        // 'NCC Paid Service' is settled directly to the service provider; the other
-        // job types are billed through and settle on the invoice cycle.
-        tag: e.type === 'NCC Paid Service' ? 'QuickPayout' : 'InvoicePayout',
-        icon: e.type === 'NCC Paid Service' ? 'zap' : 'file',
-        date: e.completedAt
-          ? new Date(e.completedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-          : '—',
-        amount: e.amount,
-      }))))
+    Promise.all([
+      apiRequest('/service-provider/earnings/recent?limit=50', { auth: true }),
+      apiRequest('/service-provider/earnings/payout-config', { auth: true }).catch(() => null),
+    ])
+      .then(([res, cfg]) => {
+        const quickOn = Boolean(cfg?.quickPayoutEnabled);
+        setEarnings((res || []).map((e) => ({
+          id: e.id,
+          title: e.title,
+          tag: e.type === 'NCC Paid Service'
+            ? (quickOn ? 'QuickPayout' : 'Wallet Credit')
+            : (e.type === 'AMC Visit' ? 'AMC Payout' : 'InvoicePayout'),
+          icon: e.type === 'NCC Paid Service' && quickOn ? 'zap' : 'file',
+          date: e.completedAt
+            ? new Date(e.completedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+            : '—',
+          amount: e.amount,
+          amcPayoutStatus: e.amcPayoutStatus || null,
+        })));
+      })
       .catch((err) => setError(err.message || 'Could not load your earnings.'))
       .finally(() => setLoading(false));
   }, []);
@@ -90,6 +97,17 @@ const RecentEarnings = () => {
                     <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${item.tag === 'QuickPayout' ? 'text-amber-600 bg-amber-50 border-amber-200' : 'text-blue-600 bg-blue-50 border-blue-200'}`}>
                       {item.tag}
                     </span>
+                    {item.amcPayoutStatus && (
+                      <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${
+                        item.amcPayoutStatus === 'Approved'
+                          ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                          : item.amcPayoutStatus === 'On Hold'
+                            ? 'text-rose-700 bg-rose-50 border-rose-200'
+                            : 'text-amber-700 bg-amber-50 border-amber-200'
+                      }`}>
+                        {item.amcPayoutStatus === 'Approved' ? 'Wallet Credited' : item.amcPayoutStatus}
+                      </span>
+                    )}
                     <p className="text-[9px] text-slate-400 font-medium">{item.date}</p>
                   </div>
                 </div>

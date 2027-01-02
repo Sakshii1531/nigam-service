@@ -68,6 +68,20 @@ const platformSettingsSchema = new mongoose.Schema(
       visitHours: { type: Number, default: 48 },
       resolutionHours: { type: Number, default: 168 },
     },
+
+    // AMC v2 — Automated expiry & reminder lifecycle settings (Super Admin configurable).
+    amcLifecycle: {
+      autoExpireEnabled: { type: Boolean, default: true },
+      reminderDays: { type: [Number], default: [30, 15, 7] },
+      renewalWindowDays: { type: Number, default: 30, min: 1, max: 180 },
+    },
+
+    // Partner Wallet Withdrawal settings (Super Admin configurable).
+    partnerPayouts: {
+      minWithdrawalAmount: { type: Number, default: 2000, min: 0, max: 500000 },
+      quickPayoutEnabled: { type: Boolean, default: false },
+      quickPayoutFeePercent: { type: Number, default: 2, min: 0, max: 20 },
+    },
   },
   { timestamps: true },
 );

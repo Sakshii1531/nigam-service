@@ -135,10 +135,39 @@ export default function BuyHome({ user, currentLocation, openLocationModal, stor
   const tabIndex = TABS.indexOf(tab);
   const [q, setQ] = useState('');
   const [amcAppliances, setAmcAppliances] = useState(null);
+  const [amcAllPlans, setAmcAllPlans] = useState([]);
+  const [amcFilter, setAmcFilter] = useState('all');
+
+  // Prefer the customer's active location PIN so a stale sessionStorage PIN never
+  // contradicts the location shown in the header.
+  const rawPin = currentLocation?.pincode || '';
+  const activePin = /^[1-9]\d{5}$/.test(String(rawPin).trim()) ? String(rawPin).trim() : '';
+  const pinQuery = activePin ? `?pincode=${encodeURIComponent(activePin)}` : '';
 
   useEffect(() => {
-    apiRequest('/amc/appliances').then((rows) => setAmcAppliances(Array.isArray(rows) ? rows : [])).catch(() => setAmcAppliances([]));
-  }, []);
+    Promise.all([
+      apiRequest(`/amc/appliances${pinQuery}`).catch(() => []),
+      apiRequest(`/amc/plans${pinQuery}`).catch(() => []),
+    ]).then(([apps, plans]) => {
+      setAmcAppliances(Array.isArray(apps) ? apps : []);
+      setAmcAllPlans(Array.isArray(plans) ? plans : []);
+    });
+  }, [pinQuery]);
+
+  const amcTypeCounts = useMemo(() => {
+    const c = { all: amcAllPlans.length, single: 0, multi_visit: 0, combo: 0 };
+    for (const p of amcAllPlans) {
+      const t = p.planType === 'combo' ? 'combo' : p.planType === 'multi_visit' ? 'multi_visit' : 'single';
+      c[t] += 1;
+    }
+    return c;
+  }, [amcAllPlans]);
+
+  const visibleAmcPlans = useMemo(() => (
+    amcFilter === 'all'
+      ? amcAllPlans
+      : amcAllPlans.filter((p) => (p.planType === 'combo' ? 'combo' : p.planType === 'multi_visit' ? 'multi_visit' : 'single') === amcFilter)
+  ), [amcAllPlans, amcFilter]);
 
   const pickTab = (id) => {
     setQ('');
@@ -167,7 +196,7 @@ export default function BuyHome({ user, currentLocation, openLocationModal, stor
         title: a.name,
         sub: Number(a.fromPrice) > 0 ? `from ${rupees(a.fromPrice)}/yr` : null,
         img: a.imageUrl ? resolveMediaUrl(a.imageUrl) : applianceIcon(a.name),
-        onClick: () => navigate(`/amc/${encodeURIComponent(a.appliance)}`),
+        onClick: () => navigate(`/amc/${encodeURIComponent(a.appliance)}${pinQuery}`),
       }));
     }
     return storeCategories.map((c) => ({
@@ -177,7 +206,7 @@ export default function BuyHome({ user, currentLocation, openLocationModal, stor
       img: isImageIcon(c.icon) ? resolveMediaUrl(c.icon) : applianceIcon(c.name),
       onClick: () => navigate(`/buy-new/products/${encodeURIComponent(c.name)}`),
     }));
-  }, [tabId, ewAppliances, amcAppliances, storeCategories, navigate]);
+  }, [tabId, ewAppliances, amcAppliances, storeCategories, navigate, pinQuery]);
 
   const lowest = (rows) => (rows && rows.some((r) => Number(r.fromPrice) > 0) ? Math.min(...rows.map((r) => Number(r.fromPrice)).filter((p) => p > 0)) : null);
   const subline = {
@@ -192,8 +221,8 @@ export default function BuyHome({ user, currentLocation, openLocationModal, stor
   const shown = filtered ? filtered.slice(0, q.trim() ? 24 : more ? 7 : 8) : null;
 
   const offers = [
-    { eyebrow: 'NCC Shield', big: 'Up to 3 years', rest: 'of extra cover', button: 'See plans', img: iconHome, card: 'bg-linear-to-br from-blue-50 to-indigo-100 border-blue-100', highlight: 'text-[#0B4EA2]', cta: 'border-[#0B4EA2] text-[#0B4EA2]', onClick: () => pickTab('ew') },
-    { eyebrow: 'AMC care plans', big: 'Planned visits', rest: 'all year round', button: 'Explore AMC', img: iconCalendar, card: 'bg-linear-to-br from-emerald-50 to-teal-100 border-emerald-100', highlight: 'text-teal-700', cta: 'border-teal-700 text-teal-700', onClick: () => pickTab('amc') },
+    { eyebrow: 'NCC Shield', big: 'Up to 3 years', rest: 'of extra cover', button: 'See plans', img: iconHome, card: 'bg-linear-to-br from-blue-50 to-indigo-100 border-blue-100', highlight: 'text-[#0B4EA2]', cta: 'border-[#0B4EA2] text-[#0B4EA2]', onClick: () => (tabId === 'ew' ? navigate('/buy/select-appliance') : pickTab('ew')) },
+    { eyebrow: 'AMC care plans', big: 'Planned visits', rest: 'all year round', button: 'Explore AMC', img: iconCalendar, card: 'bg-linear-to-br from-emerald-50 to-teal-100 border-emerald-100', highlight: 'text-teal-700', cta: 'border-teal-700 text-teal-700', onClick: () => (tabId === 'amc' ? navigate(`/amc${pinQuery}`) : pickTab('amc')) },
     { eyebrow: 'New appliances', big: 'Free installation', rest: 'at your doorstep', button: 'Shop now', img: iconCart, card: 'bg-linear-to-br from-amber-50 to-orange-100 border-amber-100', highlight: 'text-orange-600', cta: 'border-orange-600 text-orange-600', onClick: () => navigate('/buy-new') },
   ];
   const offerRef = useRef(null);
@@ -305,10 +334,22 @@ export default function BuyHome({ user, currentLocation, openLocationModal, stor
                     title="View all"
                     sub={`${filtered.length} options`}
                     img={iconWrench}
-                    onClick={() => (tabId === 'new' ? navigate('/buy-new') : tabId === 'amc' ? navigate('/amc') : navigate('/buy/all-appliances'))}
+                    onClick={() => (tabId === 'new' ? navigate('/buy-new') : tabId === 'amc' ? navigate(`/amc${pinQuery}`) : navigate('/buy/all-appliances'))}
                   />
                 )}
               </div>
+              {tabId === 'amc' && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold text-white">
+                  <span>{activePin ? `Showing plans for PIN ${activePin}` : 'All India AMC plans shown'}</span>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/amc${pinQuery}`)}
+                    className="inline-flex items-center gap-1 font-black text-yellow-200 hover:underline cursor-pointer"
+                  >
+                    Change PIN / View all <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
               {shown && shown.length === 0 && (
                 <p className="mt-3 rounded-xl bg-white/15 text-white text-xs font-semibold px-3 py-3 text-center">
                   {q.trim() ? `Nothing matches “${q.trim()}”.` : 'Nothing to show here yet.'}{' '}
@@ -321,6 +362,97 @@ export default function BuyHome({ user, currentLocation, openLocationModal, stor
           </AnimatePresence>
         </div>
       </div>
+
+      {/* Available AMC Plans (Single + Multi-visit + Combo with filter pills) */}
+      {tabId === 'amc' && amcAllPlans.length > 0 && (
+        <section aria-labelledby="buy-amc-all-plans">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <h3 id="buy-amc-all-plans" className="text-lg font-black text-slate-900">Available AMC Plans</h3>
+            <button
+              type="button"
+              onClick={() => navigate(`/amc${pinQuery}`)}
+              className="text-xs font-black text-[#0F766E] hover:underline cursor-pointer inline-flex items-center gap-0.5"
+            >
+              Filter by PIN <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="mb-3 flex flex-wrap gap-2">
+            {[
+              ['all', 'All'],
+              ['single', 'Single'],
+              ['multi_visit', 'Multi-visit'],
+              ['combo', 'Combo'],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={amcFilter === key}
+                onClick={() => setAmcFilter(key)}
+                className={`rounded-full border px-3 py-1 text-xs font-extrabold transition cursor-pointer ${
+                  amcFilter === key
+                    ? 'border-[#0F766E] bg-[#0F766E] text-white'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                }`}
+              >
+                {label} ({amcTypeCounts[key] || 0})
+              </button>
+            ))}
+          </div>
+          {visibleAmcPlans.length === 0 ? (
+            <p className="rounded-2xl border border-slate-200 bg-white p-5 text-center text-xs font-semibold text-slate-500">
+              No plans match this filter.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {visibleAmcPlans.map((p) => {
+                const targetCat = p.planType === 'combo'
+                  ? p.comboItems?.[0]?.categoryKey
+                  : (p.applianceCategory || amcAppliances?.[0]?.appliance);
+                const scopeLabel = p.planType === 'combo'
+                  ? (p.comboItems || []).map((ci) => `${ci.label || ci.categoryKey}: ${ci.visitsTotal}`).join(' · ')
+                  : (p.applianceCategory || 'Any appliance');
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => navigate(targetCat ? `/amc/${encodeURIComponent(targetCat)}?plan=${p.id}${activePin ? `&pincode=${activePin}` : ''}` : `/amc${pinQuery}`)}
+                    className={`flex flex-col justify-between rounded-2xl border bg-white p-4 text-left shadow-sm transition cursor-pointer hover:shadow-md ${
+                      p.planType === 'combo' ? 'border-2 border-indigo-200 hover:border-indigo-400' : 'border-slate-200 hover:border-teal-400'
+                    }`}
+                  >
+                    <div className="w-full">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                              p.planType === 'combo' ? 'bg-indigo-50 text-indigo-700' :
+                              p.planType === 'multi_visit' ? 'bg-teal-50 text-teal-700' :
+                              'bg-slate-100 text-slate-600'
+                            }`}>
+                              {p.planType === 'combo' ? 'Combo' : p.planType === 'multi_visit' ? 'Multi-visit' : 'Single'}
+                            </span>
+                            {p.activationMode === 'instant' && (
+                              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-black uppercase text-emerald-700">Instant</span>
+                            )}
+                          </div>
+                          <p className="mt-1.5 text-sm font-black text-slate-900 truncate">{p.name}</p>
+                        </div>
+                        <span className="text-base font-black text-[#102e59] shrink-0">{rupees(p.fromPrice ?? p.price)}</span>
+                      </div>
+                      <p className="mt-1 text-[11px] font-semibold text-slate-500">
+                        {scopeLabel} · {p.durationMonths} mo · {p.visitsTotal} visit{p.visitsTotal === 1 ? '' : 's'}
+                      </p>
+                    </div>
+                    <span className="mt-2.5 inline-flex items-center gap-0.5 text-[11px] font-black text-[#0F766E]">
+                      Select plan <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Offers */}
       <section aria-labelledby="buy-offers">

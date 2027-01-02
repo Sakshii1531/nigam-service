@@ -230,7 +230,7 @@ const HelpSupport = () => {
             </div>
             <div className="flex flex-col">
               <span className="text-sm font-black text-slate-900">30-Min Rapid Slot</span>
-              <span className="text-xs text-slate-500 font-medium">ServiceProviders arrive on time</span>
+              <span className="text-xs text-slate-500 font-medium">Service partners arrive on time</span>
             </div>
           </div>
 

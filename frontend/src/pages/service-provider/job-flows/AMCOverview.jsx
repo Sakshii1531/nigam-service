@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { CheckCircle, AlertTriangle, Plus, Package } from 'lucide-react';
+import { CheckCircle, AlertTriangle, Plus, Package, Camera } from 'lucide-react';
+import { apiRequest } from '../../../lib/apiClient';
 
 // A general service checklist for any appliance (the visit's own record).
 const INITIAL_CHECKLIST = [
@@ -10,6 +11,41 @@ const INITIAL_CHECKLIST = [
 
 const AMCOverview = ({ job, additionalServices, setAdditionalServices, setShowAddServicesModal, spareParts, setSpareParts, setShowAddPartsModal }) => {
   const [checklist, setChecklist] = useState(INITIAL_CHECKLIST);
+  const [beforeFiles, setBeforeFiles] = useState([]);
+  const [afterFiles, setAfterFiles] = useState([]);
+  const [proofNote, setProofNote] = useState('');
+  const [proofSaving, setProofSaving] = useState(false);
+  const [proofMsg, setProofMsg] = useState('');
+  const [proofErr, setProofErr] = useState('');
+
+  const handleUploadProof = async () => {
+    const jobId = job?.id || job?._id;
+    if (!jobId) return;
+    if (!beforeFiles.length && !afterFiles.length && !proofNote.trim()) {
+      setProofErr('Add at least one photo or remark first.');
+      return;
+    }
+    setProofSaving(true); setProofErr(''); setProofMsg('');
+    try {
+      const form = new FormData();
+      beforeFiles.slice(0, 3).forEach((f) => form.append('beforePhotos', f));
+      afterFiles.slice(0, 3).forEach((f) => form.append('afterPhotos', f));
+      if (proofNote.trim()) form.append('notes', proofNote.trim());
+      await apiRequest(`/amc/partner/jobs/${jobId}/proof`, {
+        method: 'POST',
+        auth: true,
+        body: form,
+        silentError: true,
+      });
+      setProofMsg('Service proof saved for admin approval.');
+      setBeforeFiles([]);
+      setAfterFiles([]);
+    } catch (err) {
+      setProofErr(err.message || 'Could not upload photos.');
+    } finally {
+      setProofSaving(false);
+    }
+  };
 
   // Months remaining calc
   const amc = job?.amc || {};
@@ -40,7 +76,7 @@ const AMCOverview = ({ job, additionalServices, setAdditionalServices, setShowAd
             {amc.inspectionDue ? 'First visit' : `Visit ${amc.visitNumber ?? job?.amcVisitNumber ?? '—'} of ${amc.visitsTotal ?? job?.amcVisitsTotal ?? '—'}`}
           </span>
           <span className="text-[10px] text-amber-600 font-normal block mt-0.5">
-            {amc.inspectionDue ? 'AMC starts after your check' : `${amc.visitsRemaining ?? job?.amcVisitsRemaining ?? '—'} visits left${monthsLeft != null ? ` · ${monthsLeft}m remaining` : ''}`}
+            {amc.inspectionDue ? 'AMC starts after your check' : `${amc.visitsRemaining ?? job?.amcVisitsRemaining ?? '—'} ${(amc.visitsRemaining ?? job?.amcVisitsRemaining) === 1 ? 'visit' : 'visits'} left${monthsLeft != null ? ` · ${monthsLeft} mo remaining` : ''}`}
           </span>
         </div>
       </div>
@@ -54,8 +90,10 @@ const AMCOverview = ({ job, additionalServices, setAdditionalServices, setShowAd
           </div>
           <div className="text-left flex-1">
             <h5 className="text-sm font-medium text-[#052355]">{job?.brand} {job?.model || ''}</h5>
-            <p className="text-xs text-slate-600 font-normal mt-0.5">S/N: {job?.serialNo}</p>
-            <p className="text-xs text-slate-500 font-normal mt-0.5">Installed: {job?.installDate}</p>
+            <p className="text-xs text-slate-600 font-normal mt-0.5">S/N: {job?.serialNo || '—'}</p>
+            {job?.installDate && (
+              <p className="text-xs text-slate-500 font-normal mt-0.5">Installed: {job.installDate}</p>
+            )}
           </div>
         </div>
       </div>
@@ -207,6 +245,46 @@ const AMCOverview = ({ job, additionalServices, setAdditionalServices, setShowAd
           className="text-xs font-medium text-[#FFA000] text-left hover:underline mt-2 flex items-center justify-center gap-1 w-full pt-1.5 border-t border-slate-100"
         >
           <Plus className="h-3.5 w-3.5" /> Add Part
+        </button>
+      </div>
+
+      {/* Optional Before / After Photos & Remarks (for AMC Payout Approval) */}
+      <div className="bg-white rounded-3xl p-3.5 border border-slate-200 shadow-sm flex flex-col gap-3 text-left">
+        <div className="flex items-center gap-2">
+          <Camera className="h-4 w-4 text-[#0D47A1]" />
+          <div>
+            <h4 className="text-sm font-medium text-[#052355]">Service Proof (Optional)</h4>
+            <p className="text-[10px] text-slate-500 font-normal">Before / after photos for payout approval — separate from the required AMC activation check</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 text-xs">
+          <label className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-2.5 cursor-pointer hover:border-[#0D47A1]">
+            <span className="block font-semibold text-slate-700">Before photos</span>
+            <span className="block text-[10px] text-slate-500 mt-0.5">{beforeFiles.length ? `${beforeFiles.length} selected` : 'Up to 3 images'}</span>
+            <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => setBeforeFiles(Array.from(e.target.files || []).slice(0, 3))} />
+          </label>
+          <label className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-2.5 cursor-pointer hover:border-[#0D47A1]">
+            <span className="block font-semibold text-slate-700">After photos</span>
+            <span className="block text-[10px] text-slate-500 mt-0.5">{afterFiles.length ? `${afterFiles.length} selected` : 'Up to 3 images'}</span>
+            <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => setAfterFiles(Array.from(e.target.files || []).slice(0, 3))} />
+          </label>
+        </div>
+        <input
+          type="text"
+          value={proofNote}
+          onChange={(e) => setProofNote(e.target.value)}
+          placeholder="Optional completion remark (e.g. filter cleaned, pressure OK)"
+          className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:border-[#0D47A1]"
+        />
+        {proofErr && <p className="text-[11px] font-semibold text-rose-600">{proofErr}</p>}
+        {proofMsg && <p className="text-[11px] font-semibold text-emerald-700">{proofMsg}</p>}
+        <button
+          type="button"
+          disabled={proofSaving}
+          onClick={handleUploadProof}
+          className="w-full rounded-xl bg-[#0D47A1] px-3 py-2 text-xs font-bold text-white disabled:opacity-60 cursor-pointer"
+        >
+          {proofSaving ? 'Saving proof…' : 'Save Service Proof'}
         </button>
       </div>
 

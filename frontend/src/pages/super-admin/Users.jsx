@@ -728,9 +728,13 @@ const Users = () => {
                                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                           req.status === "Completed"
                                             ? "bg-green-50 text-green-600"
-                                            : "bg-blue-50 text-blue-600"
+                                            : req.status === "Assigned" && req.serviceProvider?.name && !req.isAccepted
+                                              ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                              : "bg-blue-50 text-blue-600"
                                         }`}>
-                                        {req.status}
+                                        {req.status === "Assigned" && req.serviceProvider?.name && !req.isAccepted
+                                          ? "Awaiting Accept"
+                                          : req.status}
                                       </span>
                                     </div>
                                     <p className="text-[10px] text-slate-400 font-bold mt-1">
@@ -764,10 +768,13 @@ const Users = () => {
                                   </div>
                                   <div>
                                     <span className="text-[10px] text-slate-400 block font-normal">
-                                      SERVICE_PROVIDER
+                                      SERVICE PARTNER
                                     </span>
-                                    {req.serviceProvider?.name ||
-                                      "Not Assigned"}
+                                    {req.serviceProvider?.name
+                                      ? req.status === "Assigned" && !req.isAccepted
+                                        ? `${req.serviceProvider.name} (offered)`
+                                        : req.serviceProvider.name
+                                      : "Not Assigned"}
                                   </div>
                                 </div>
 

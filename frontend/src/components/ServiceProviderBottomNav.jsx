@@ -20,7 +20,7 @@ const ServiceProviderBottomNav = ({ activeTab }) => {
     },
     {
       id: 'inventory',
-      label: 'Requests',
+      label: 'Parts',
       icon: Package,
       path: '/service-provider/inventory',
       isActive: activeTab 
@@ -52,7 +52,7 @@ const ServiceProviderBottomNav = ({ activeTab }) => {
       path: '/service-provider/profile',
       isActive: activeTab 
         ? activeTab === 'profile' 
-        : (currentPath === '/service-provider/profile' || currentPath.startsWith('/service-provider/personal-info')),
+        : (currentPath === '/service-provider/profile' || currentPath.startsWith('/service-provider/personal-info') || currentPath.startsWith('/service-provider/earnings') || currentPath.startsWith('/service-provider/recent-earnings')),
     },
   ];
 

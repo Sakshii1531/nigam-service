@@ -30,11 +30,13 @@ const BookingSuccess = () => {
   const [callLoading, setCallLoading] = useState(false);
   const serviceRequestId = p.get("serviceRequestId") || p.get("bookingId");
 
-  const [bookingId, setBookingId] = useState("");
+  const [bookingId, setBookingId] = useState(
+    () => p.get("bookingHumanId") || p.get("bookingNumber") || p.get("bookingId") || "",
+  );
   const [isAccepted, setIsAccepted] = useState(false);
   const [serviceProvider, setServiceProvider] = useState(null);
   const [charged, setCharged] = useState(null);
-  const [countdown, setCountdown] = useState(5);
+  const [countdown, setCountdown] = useState(10);
 
   const handleSearchNow = useCallback(() => {
     navigate(`/searching-partner${location.search}`);
@@ -115,7 +117,7 @@ const BookingSuccess = () => {
           res?.id ||
           serviceRequestId;
         if (resolvedRef) {
-          setBookingId(resolvedRef);
+          setBookingId((prev) => resolvedRef || prev);
         }
 
         const isReqAccepted = Boolean(

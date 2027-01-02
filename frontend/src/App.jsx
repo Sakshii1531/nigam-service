@@ -198,6 +198,7 @@ const SuperAdminAdvertisements = lazy(() => import("./pages/super-admin/Advertis
 const SuperAdminRevenue = lazy(() => import("./pages/super-admin/Revenue"));
 const SuperAdminPlans = lazy(() => import("./pages/super-admin/Plans"));
 const SuperAdminTransactions = lazy(() => import("./pages/super-admin/Transactions"));
+const SuperAdminPartnerPayouts = lazy(() => import("./pages/super-admin/PartnerPayouts"));
 const SuperAdminCMS = lazy(() => import("./pages/super-admin/CMS"));
 const SuperAdminPartnerGrowth = lazy(() => import("./pages/super-admin/PartnerGrowth"));
 const PartnerGrowthPage = lazy(() => import("./pages/service-provider/Growth"));
@@ -1484,6 +1485,10 @@ function App() {
                           <Route
                             path="/super-admin/transactions"
                             element={<SuperAdminTransactions />}
+                          />
+                          <Route
+                            path="/super-admin/partner-payouts"
+                            element={<SuperAdminPartnerPayouts />}
                           />
                           <Route
                             path="/super-admin/cms"

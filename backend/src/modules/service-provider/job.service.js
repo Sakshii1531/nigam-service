@@ -34,7 +34,7 @@ import { env } from '../../config/env.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { JOB_STEP_TRANSITIONS, SERVICE_REQUEST_TRANSITIONS } from '../../config/constants.js';
 import { estimateServiceProviderEarnings } from '../shared/serviceProviderEarnings.js';
-import { initialJobPayout, withAddOnPayout, computeJobBilling } from '../shared/servicePartnerPayout.js';
+import { initialJobPayout, withAddOnPayout, computeJobBilling, isAmcPayoutApprovalGated } from '../shared/servicePartnerPayout.js';
 import { computeCharges } from '../shared/pricingEngine.js';
 import { extraWorkView } from './extraWork.js';
 import { awardForSpend } from '../rewards-loyalty/rewards.service.js';
@@ -1741,7 +1741,18 @@ async function finalizeJobCompletion(job, payment) {
   // so its earning is recorded on the job as unsettled instead of joining the
   // withdrawable balance — otherwise a Quick payout could take it straight out.
   const manualSettlement = Boolean(serviceRequest?.warrantyClaim);
-  const earned = manualSettlement ? 0 : job.billingEstimate.serviceProviderEarnings;
+  // AMC v2 (Option B — Unified Wallet + Admin Approval Gate):
+  // New AMC visits do NOT auto-credit EarningsTally on completion; they wait for
+  // Super Admin approval in AMC Orders → Payouts & Approvals. Legacy AMC plans
+  // without partnerPayoutPerVisit / combo continue auto-crediting ₹150 as before.
+  const existingAmcVisit = job.type === 'AMC Visit' && serviceRequest?._id
+    ? await AMCVisit.findOne({ serviceRequest: serviceRequest._id })
+    : null;
+  const amcApprovalGated = job.type === 'AMC Visit'
+    && !manualSettlement
+    && Boolean(job.amc?.amcSubscription || serviceRequest?.amcSubscription)
+    && await isAmcPayoutApprovalGated(serviceRequest, existingAmcVisit);
+  const earned = (manualSettlement || amcApprovalGated) ? 0 : job.billingEstimate.serviceProviderEarnings;
   if (manualSettlement) job.settlement = { status: 'unsettled' };
 
   // Calculate Spare Parts Incentive strictly on Ex-GST price for D2C jobs
@@ -1801,18 +1812,55 @@ async function finalizeJobCompletion(job, payment) {
     job.markModified('spareParts');
   }
 
-  if (job.type === 'AMC Visit' && job.amc && job.amc.amcSubscription) {
-    const updatedSubscription = await AMCSubscription.findOneAndUpdate(
-      { _id: job.amc.amcSubscription, visitsRemaining: { $gt: 0 } },
-      { $inc: { visitsRemaining: -1, visitNumber: 1 } },
-      { new: true },
-    );
-    if (updatedSubscription) {
+  if (job.type === 'AMC Visit' && (job.amc?.amcSubscription || serviceRequest?.amcSubscription)) {
+    const subId = job.amc?.amcSubscription || serviceRequest?.amcSubscription;
+    const visitNumber = job.amc?.visitNumber || existingAmcVisit?.visitNumber || 1;
+    if (amcApprovalGated) {
+      // Do NOT decrement visitsRemaining yet — only decrement on Super Admin Approve
+      // so rejected/held visits never waste a customer's AMC entitlement.
+      const payoutAmount = Math.round((Number(job.billingEstimate?.serviceProviderEarnings ?? job.payout?.total ?? 0) + Number.EPSILON) * 100) / 100;
+      const targetFilter = existingAmcVisit
+        ? { _id: existingAmcVisit._id }
+        : { subscription: subId, visitNumber, itemKey: 'main' };
       await AMCVisit.findOneAndUpdate(
-        { subscription: job.amc.amcSubscription, visitNumber: job.amc.visitNumber },
-        { status: 'Completed', serviceProvider: serviceProviderId },
-        { upsert: true },
+        targetFilter,
+        {
+          ...(existingAmcVisit ? {} : {
+            $setOnInsert: {
+              subscription: subId,
+              visitNumber,
+              itemKey: 'main',
+              categoryKey: serviceRequest?.category || null,
+              visitType: 'scheduled',
+            },
+          }),
+          $set: {
+            serviceRequest: serviceRequest?._id || job.serviceRequest,
+            job: job._id,
+            serviceProvider: serviceProviderId,
+            status: 'Pending Approval',
+            payoutStatus: 'Pending Approval',
+            partnerPayoutAmount: payoutAmount,
+          },
+        },
+        { upsert: !existingAmcVisit, new: true },
       );
+    } else {
+      const updatedSubscription = await AMCSubscription.findOneAndUpdate(
+        { _id: subId, visitsRemaining: { $gt: 0 } },
+        { $inc: { visitsRemaining: -1, visitNumber: 1 } },
+        { new: true },
+      );
+      if (updatedSubscription) {
+        const targetFilter = existingAmcVisit
+          ? { _id: existingAmcVisit._id }
+          : { subscription: subId, visitNumber };
+        await AMCVisit.findOneAndUpdate(
+          targetFilter,
+          { status: 'Completed', serviceProvider: serviceProviderId, job: job._id },
+          { upsert: !existingAmcVisit },
+        );
+      }
     }
   }
 
@@ -2151,13 +2199,16 @@ export async function getJobAmcHistory(serviceProviderId, jobId) {
 
   return {
     subscription: subscription
-      ? {
-          id: subscription.id,
-          planName: subscription.plan?.name || null,
-          visitsTotal: subscription.visitsTotal,
-          visitsRemaining: subscription.visitsRemaining,
-          expiryDate: subscription.expiryDate,
-        }
+        ? {
+            id: subscription.id,
+            planName: subscription.plan?.name || subscription.planSnapshot?.name || null,
+            status: subscription.status || null,
+            activationMode: subscription.activationMode || 'first_visit_check',
+            inspectionDue: Boolean(subscription.inspection?.required && subscription.inspection?.status === 'Due'),
+            visitsTotal: subscription.visitsTotal,
+            visitsRemaining: subscription.visitsRemaining,
+            expiryDate: subscription.expiryDate,
+          }
       : null,
     visits: visits.map((v) => ({
       id: v.id,

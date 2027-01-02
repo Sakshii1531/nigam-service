@@ -37,6 +37,8 @@ const Profile = () => {
   const [membershipExpiry, setMembershipExpiry] = useState('');
   const [membershipStarts, setMembershipStarts] = useState(''); // set only when cover has not started yet
   const [membershipLink, setMembershipLink] = useState('/protection-plans');
+  const [pendingAmcCount, setPendingAmcCount] = useState(0);
+  const [pendingAmcLink, setPendingAmcLink] = useState('/amc/my');
   const [bookingsCount, setBookingsCount] = useState(null); // null = still loading
 
   const userCoins = user?.walletCoins || 0;
@@ -69,6 +71,9 @@ const Profile = () => {
           const amcList = Array.isArray(amcRes) ? amcRes : amcRes || [];
           const warrantyList = Array.isArray(warrantiesRes) ? warrantiesRes : warrantiesRes || [];
           const activeAmc = amcList.find((s) => s.paid && ['Active', 'Expiring Soon'].includes(s.status) && new Date(s.expiryDate) > new Date());
+          const pendingAmcs = amcList.filter((s) => s.paid && s.status === 'Pending Activation' && s.inspection?.status !== 'Failed');
+          setPendingAmcCount(pendingAmcs.length);
+          setPendingAmcLink(pendingAmcs.length === 1 && (pendingAmcs[0].id || pendingAmcs[0]._id) ? `/amc/my/${pendingAmcs[0].id || pendingAmcs[0]._id}` : '/amc/my');
           // A Shield bought during the brand warranty starts when that ends, so
           // show one that has already started first.
           const notStarted = (w) => Boolean(w.validFrom) && new Date(w.validFrom) > new Date();
@@ -93,6 +98,7 @@ const Profile = () => {
         .catch((err) => {
           console.warn('Error loading memberships:', err);
           setHasMembership(false);
+          setPendingAmcCount(0);
         });
     };
 
@@ -103,7 +109,8 @@ const Profile = () => {
 
   const handleAmcPlanClick = () => {
     if (hasMembership) navigate(membershipLink);
-    else navigate('/buy/amc/select-appliance');
+    else if (pendingAmcCount > 0) navigate(pendingAmcLink);
+    else navigate('/amc');
   };
 
   return (
@@ -308,7 +315,7 @@ const Profile = () => {
                   onClick={handleAmcPlanClick}
                   role="button"
                   tabIndex={0}
-                  aria-label={hasMembership ? `View ${membershipName} benefits` : 'Buy an AMC plan'}
+                  aria-label={hasMembership ? `View ${membershipName} benefits` : pendingAmcCount > 0 ? 'View pending AMC activation plans' : 'Buy an AMC plan'}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
@@ -324,7 +331,15 @@ const Profile = () => {
                     <span className="text-xs sm:text-[13px] font-bold text-slate-800">AMC Plan</span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs text-slate-400 font-semibold"><InlineValue value={hasMembership} className="h-3 w-20">{hasMembership ? membershipName : 'No Active Plan'}</InlineValue></span>
+                    <span className={`text-xs font-semibold ${!hasMembership && pendingAmcCount > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
+                      <InlineValue value={hasMembership} className="h-3 w-20">
+                        {hasMembership
+                          ? membershipName
+                          : pendingAmcCount > 0
+                            ? `${pendingAmcCount} Pending Activation`
+                            : 'No Active Plan'}
+                      </InlineValue>
+                    </span>
                     <ChevronRight className="h-4 w-4 text-slate-400" />
                   </div>
                 </div>
@@ -621,6 +636,22 @@ const Profile = () => {
                   </button>
                 </div>
               </div>
+            ) : pendingAmcCount > 0 ? (
+              <div 
+                onClick={handleAmcPlanClick}
+                className="bg-amber-50/70 border border-amber-200 rounded-3xl p-5 shadow-2xs hover:shadow-md transition-all cursor-pointer flex items-center justify-between group"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="w-11 h-11 bg-white text-amber-600 rounded-2xl flex items-center justify-center border border-amber-200/80">
+                    <Shield className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-black text-slate-900 group-hover:text-brand-blue transition-colors">AMC Pending Activation</h4>
+                    <p className="text-xs text-amber-900/80 mt-0.5">{pendingAmcCount} paid {pendingAmcCount === 1 ? 'plan' : 'plans'} waiting for first visit check</p>
+                  </div>
+                </div>
+                <ChevronRight className="h-5 w-5 text-amber-600 group-hover:translate-x-1 transition-transform" />
+              </div>
             ) : (
               <div 
                 onClick={handleAmcPlanClick}
@@ -775,7 +806,7 @@ const Profile = () => {
                   onClick={handleAmcPlanClick}
                   role="button"
                   tabIndex={0}
-                  aria-label={hasMembership ? `View ${membershipName} benefits` : 'Buy an AMC plan'}
+                  aria-label={hasMembership ? `View ${membershipName} benefits` : pendingAmcCount > 0 ? 'View pending AMC activation plans' : 'Buy an AMC plan'}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
@@ -790,7 +821,15 @@ const Profile = () => {
                     </div>
                     <div>
                       <h4 className="text-xs font-bold text-slate-800 group-hover:text-brand-blue">AMC Plan</h4>
-                      <p className="text-[11px] text-slate-400 font-medium"><InlineValue value={hasMembership} className="h-3 w-20">{hasMembership ? membershipName : 'No active plan'}</InlineValue></p>
+                      <p className={`text-[11px] font-medium ${!hasMembership && pendingAmcCount > 0 ? 'text-amber-700 font-semibold' : 'text-slate-400'}`}>
+                        <InlineValue value={hasMembership} className="h-3 w-20">
+                          {hasMembership
+                            ? membershipName
+                            : pendingAmcCount > 0
+                              ? `${pendingAmcCount} pending activation`
+                              : 'No active plan'}
+                        </InlineValue>
+                      </p>
                     </div>
                   </div>
                   <ChevronRight className="h-4 w-4 text-slate-400 group-hover:translate-x-1 transition-transform" />

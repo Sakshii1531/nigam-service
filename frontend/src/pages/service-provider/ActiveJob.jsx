@@ -449,6 +449,7 @@ const ActiveJob = () => {
     }
   };
   const [additionalServices, setAdditionalServices] = useState([]);
+  const [completedSnapshot, setCompletedSnapshot] = useState(null);
   const [showAddServicesModal, setShowAddServicesModal] = useState(false);
   const [spareParts, setSpareParts] = useState([]);
   const [partAvailability, setPartAvailability] = useState("not_available");
@@ -651,17 +652,26 @@ const ActiveJob = () => {
   // Synchronize activeStep with the real job step if opened on an active job
   useEffect(() => {
     if (activeJob) {
+      // Only force-redirect away when the job was cancelled externally.
+      // Completed jobs stay on the "Job Completed!" receipt screen until the
+      // partner taps "Back to Dashboard".
       if (
         activeJob.activeStep === "cancelled" ||
-        activeJob.status === "Cancelled" ||
-        activeJob.activeStep === "completed" ||
-        activeJob.status === "Completed" ||
-        activeJob.status === "Customer Confirmation" ||
-        activeJob.status === "Closed"
+        activeJob.status === "Cancelled"
       ) {
         setActiveJobId(null);
         setActiveStep("idle");
         navigate("/service-provider/dashboard", { replace: true });
+        return;
+      }
+      if (
+        activeStep !== "completed" &&
+        (activeJob.activeStep === "completed" ||
+          activeJob.status === "Completed" ||
+          activeJob.status === "Customer Confirmation" ||
+          activeJob.status === "Closed")
+      ) {
+        setActiveStep("completed");
         return;
       }
       if (
@@ -1017,11 +1027,23 @@ const ActiveJob = () => {
     };
   }, [showDatePicker, showAddPartsModal]);
 
+  // Keep the completion receipt visible even after background polling drops
+  // the finished job from activeJobs.
+  useEffect(() => {
+    if (activeJob && activeStep === "completed" && !completedSnapshot) {
+      setCompletedSnapshot({
+        ref: activeJob.humanId || activeJob.serviceRequest?.humanId || (activeJob.id ? `#${String(activeJob.id).slice(-6).toUpperCase()}` : "—"),
+        collected: finalAmountCollected,
+        earned: activeJob.estEarnings || 0,
+      });
+    }
+  }, [activeJob, activeStep, completedSnapshot, finalAmountCollected]);
+
   // Opened directly (or after a reload): the job list is still arriving.
-  if (!activeJob && jobsLoading) {
+  if (!activeJob && jobsLoading && !completedSnapshot) {
     return <SkeletonScreen variant="detail" label="job details" className="min-h-screen bg-[#F5F8FC]" />;
   }
-  if (!activeJob) {
+  if (!activeJob && !completedSnapshot) {
     return (
       <div className="min-h-screen bg-[#F5F8FC] flex flex-col justify-between pb-20 lg:pb-8 relative font-sans">
         {/* Header */}
@@ -1627,7 +1649,7 @@ const ActiveJob = () => {
           <div className="text-center">
             <h1 className="text-base font-normal text-white">Inspection</h1>
             <span className="text-[10px] text-white/70 block font-normal mt-0.5">
-              #{activeJob?.id}
+              #{activeJob?.humanId || activeJob?.serviceRequestHumanId || activeJob?.id}
             </span>
           </div>
 
@@ -2328,7 +2350,7 @@ const ActiveJob = () => {
                                     isOpen: true,
                                     type: "product",
                                     title: "Product Photo",
-                                    subtitle: "Indoor Unit verification",
+                                    subtitle: "Main item / work area verification",
                                     currentUrl: productPhoto,
                                   })
                                 }
@@ -2359,7 +2381,7 @@ const ActiveJob = () => {
                                 Product Photo
                               </span>
                               <span className="text-[9px] text-slate-500 text-center leading-tight">
-                                (Indoor Unit)
+                                (Main Item / Unit)
                               </span>
                             </div>
 
@@ -2775,7 +2797,17 @@ const ActiveJob = () => {
                               activeJob?.type === "AMC VISIT"
                             ) {
                               return (
-                                <div className="flex flex-col gap-2">
+                                <div className="flex flex-col gap-3">
+                                  {activeJob?.amc?.inspectionDue && !amcCheckDone && (
+                                    <AmcFirstVisitCheck
+                                      job={activeJob}
+                                      onDone={() => {
+                                        setAmcCheckDone(true);
+                                        setStepError("");
+                                        refreshJobContext?.();
+                                      }}
+                                    />
+                                  )}
                                   <AMCOverview
                                     job={activeJob}
                                     additionalServices={additionalServices}
@@ -2789,9 +2821,7 @@ const ActiveJob = () => {
                                     setSpareParts={setSpareParts}
                                     setShowAddPartsModal={setShowAddPartsModal}
                                   />
-                                  {activeJob?.amc?.inspectionDue && !amcCheckDone ? (
-                                    <AmcFirstVisitCheck job={activeJob} onDone={() => setAmcCheckDone(true)} />
-                                  ) : <div className="flex gap-3.5 mt-2 mb-2">
+                                  {!(activeJob?.amc?.inspectionDue && !amcCheckDone) && <div className="flex gap-3.5 mt-2 mb-2">
                                     {hasSpareParts ? (
                                       <button
                                         onClick={() =>
@@ -3554,11 +3584,22 @@ const ActiveJob = () => {
                                 {/* Complete diagnostics advance stepper */}
                                 <button
                                   onClick={() => {
+                                    if (
+                                      (activeJob?.type === "AMC Visit" || activeJob?.type === "AMC VISIT") &&
+                                      activeJob?.amc?.inspectionDue &&
+                                      !amcCheckDone
+                                    ) {
+                                      setActiveTab("Overview");
+                                      setStepError(
+                                        "Complete the AMC First-Visit Check (Required) at the top of the Overview tab before continuing.",
+                                      );
+                                      return;
+                                    }
                                     setEnteredInspection(false);
                                     advanceStep();
                                   }}
                                   disabled={stepBusy}
-                                  className="w-full bg-[#0D47A1] hover:bg-[#0A3F91] disabled:opacity-60 text-white font-medium py-4 rounded-2xl text-sm transition-all shadow-md mt-4">
+                                  className="w-full bg-[#0D47A1] hover:bg-[#0A3F91] disabled:opacity-60 text-white font-medium py-4 rounded-2xl text-sm transition-all shadow-md mt-4 cursor-pointer">
                                   {stepBusy ? "Saving…" : "Save & Continue"}
                                 </button>
                               </div>
@@ -3779,7 +3820,7 @@ const ActiveJob = () => {
                                         </p>
                                         {visit.serviceProviderName && (
                                           <p className="text-[10px] text-slate-600 font-normal mt-0.5">
-                                            ServiceProvider:{" "}
+                                            Service Partner:{" "}
                                             {visit.serviceProviderName}
                                           </p>
                                         )}
@@ -4024,6 +4065,19 @@ const ActiveJob = () => {
                       resolution with the client and proceed to close payment.
                     </p>
 
+                    {(activeJob?.type === "AMC Visit" || activeJob?.type === "AMC VISIT") &&
+                      activeJob?.amc?.inspectionDue &&
+                      !amcCheckDone && (
+                        <AmcFirstVisitCheck
+                          job={activeJob}
+                          onDone={() => {
+                            setAmcCheckDone(true);
+                            setStepError("");
+                            refreshJobContext?.();
+                          }}
+                        />
+                      )}
+
                     <div className="bg-[#E3ECF9]/50 border border-[#0D47A1]/10 rounded-2xl p-4 flex items-center gap-3">
                       <Info className="h-5 w-5 text-[#0D47A1]" />
                       <span className="text-xs font-normal text-[#0D47A1]">
@@ -4037,9 +4091,20 @@ const ActiveJob = () => {
 
                     <button
                       onClick={() => advanceStep()}
-                      disabled={stepBusy}
-                      className="w-full bg-[#0D47A1] hover:bg-[#0A3F91] disabled:opacity-60 text-white font-normal py-4 rounded-2xl text-sm transition-all shadow-md">
-                      {stepBusy ? "Saving…" : "Proceed to Invoice & Billing"}
+                      disabled={
+                        stepBusy ||
+                        ((activeJob?.type === "AMC Visit" || activeJob?.type === "AMC VISIT") &&
+                          activeJob?.amc?.inspectionDue &&
+                          !amcCheckDone)
+                      }
+                      className="w-full bg-[#0D47A1] hover:bg-[#0A3F91] disabled:opacity-50 disabled:cursor-not-allowed text-white font-normal py-4 rounded-2xl text-sm transition-all shadow-md cursor-pointer">
+                      {stepBusy
+                        ? "Saving…"
+                        : (activeJob?.type === "AMC Visit" || activeJob?.type === "AMC VISIT") &&
+                            activeJob?.amc?.inspectionDue &&
+                            !amcCheckDone
+                          ? "Complete AMC First-Visit Check Above"
+                          : "Proceed to Invoice & Billing"}
                     </button>
                   </div>
                 )}
@@ -6286,7 +6351,7 @@ const ActiveJob = () => {
                   <div className="bg-white rounded-3xl p-3.5 border border-slate-200 shadow-sm flex flex-col gap-4">
                     <div className="border-b border-slate-200 pb-3">
                       <span className="inline-block text-[10px] font-normal text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full uppercase tracking-wider border border-amber-200">
-                        D2C Paid Service
+                        {activeJob?.type || "D2C Paid Service"}
                       </span>
                       <h3 className="text-base font-medium text-[#052355] mt-2">
                         Billing & Estimate
@@ -6687,18 +6752,20 @@ const ActiveJob = () => {
             <div className="bg-[#F8FAFC] rounded-[2rem] p-5.5 border border-slate-100 text-left space-y-3.5 shadow-inner">
               <div className="flex justify-between items-center text-xs font-normal">
                 <span className="text-slate-500">Job Reference</span>
-                <span className="text-[#052355] font-bold text-sm">#8842</span>
+                <span className="text-[#052355] font-bold text-sm">
+                  {completedSnapshot?.ref || activeJob?.humanId || activeJob?.serviceRequest?.humanId || (activeJob?.id ? `#${String(activeJob.id).slice(-6).toUpperCase()}` : "—")}
+                </span>
               </div>
               <div className="flex justify-between items-center text-xs font-normal">
                 <span className="text-slate-500">Total Amount Collected</span>
                 <span className="text-[#052355] font-bold text-sm">
-                  ₹{finalAmountCollected.toLocaleString("en-IN")}
+                  ₹{Number(completedSnapshot?.collected ?? finalAmountCollected).toLocaleString("en-IN")}
                 </span>
               </div>
               <div className="flex justify-between items-center text-xs font-normal">
                 <span className="text-slate-500">You Earned</span>
                 <span className="text-[#052355] font-bold text-sm">
-                  ₹{(activeJob?.estEarnings || 0).toLocaleString("en-IN")}
+                  ₹{Number(completedSnapshot?.earned ?? activeJob?.estEarnings ?? 0).toLocaleString("en-IN")}
                 </span>
               </div>
               <div className="flex justify-between items-center text-xs font-normal">
@@ -6711,6 +6778,7 @@ const ActiveJob = () => {
 
             <button
               onClick={() => {
+                setCompletedSnapshot(null);
                 resetActiveJob();
                 navigate("/service-provider/dashboard");
               }}

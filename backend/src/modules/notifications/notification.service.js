@@ -473,6 +473,24 @@ const EVENT_TEMPLATES = {
     priority: 'Medium',
     smsBody: `Nigam Care: Rs.${p.amount} settled for ${p.jobs} warranty job(s). Ref ${p.reference}.`,
   }),
+  'payout.update': (p) => ({
+    recipient: p.user,
+    type: 'payments',
+    title: p.title || 'Payout Update',
+    message: p.message || 'There is an update on your payout.',
+    cta: p.cta || { label: 'View Earnings', route: '/service-provider/recent-earnings' },
+    priority: 'Medium',
+    dedupeKey: p.dedupeKey,
+  }),
+  // To SUPER ADMINS: a partner submitted a wallet withdrawal request.
+  'payout.admin': (p) => ({
+    recipient: p.user,
+    type: 'payments',
+    title: p.title || 'New Partner Withdrawal Request',
+    message: p.message || 'A partner requested a wallet withdrawal.',
+    cta: p.cta || { label: 'Review Payouts', route: '/super-admin/partner-payouts' },
+    priority: 'High',
+  }),
   // To the service partner (client #16). Their app shows a pop-up only while
   // open; these reach the bell, push and SMS too.
   'warranty.job_offered_partner': (p) => ({

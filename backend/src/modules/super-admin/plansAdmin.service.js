@@ -28,8 +28,33 @@ export async function listAmcPlans() {
   return plans.map((p) => amcView(p, byPlan.get(String(p._id)) || 0));
 }
 
+async function normalizeAmcPayload(data) {
+  const next = { ...data };
+  if ('applianceCategory' in next) next.applianceCategory = await assertAppliance(next.applianceCategory);
+  if (Array.isArray(next.availablePinCodes)) {
+    next.availablePinCodes = [...new Set(next.availablePinCodes.map((p) => String(p).trim()).filter(Boolean))];
+  }
+  if (Array.isArray(next.comboItems) && next.comboItems.length > 0) {
+    for (const item of next.comboItems) {
+      await assertAppliance(item.categoryKey);
+    }
+    if (next.planType === 'combo') {
+      const sumVisits = next.comboItems.reduce((s, item) => s + Number(item.visitsTotal || 0), 0);
+      if (sumVisits > 0) next.visitsTotal = sumVisits;
+      if (!next.applianceCategory) next.applianceCategory = null;
+    }
+  } else if (next.planType === 'combo') {
+    throw new ApiError(400, 'Add at least one appliance item for a combo package');
+  }
+  if (next.carryForwardPolicy === 'grace_30_days' && (next.graceDays == null || next.graceDays === 0)) {
+    next.graceDays = 30;
+  }
+  return next;
+}
+
 export async function createAmcPlan(data, actorId) {
-  const plan = await AMCPlan.create({ ...data, applianceCategory: await assertAppliance(data.applianceCategory) });
+  const normalized = await normalizeAmcPayload(data);
+  const plan = await AMCPlan.create(normalized);
   await logAudit({ user: actorId, action: `Plans: AMC plan "${plan.name}" created — ₹${plan.price}, ${plan.visitsTotal} visits`, type: 'Finance' });
   return amcView(plan);
 }
@@ -38,8 +63,8 @@ export async function updateAmcPlan(id, data, actorId) {
   const plan = await AMCPlan.findById(id);
   if (!plan) throw new ApiError(404, 'AMC plan not found');
   const before = { price: plan.price, visitsTotal: plan.visitsTotal, isActive: plan.isActive };
-  if ('applianceCategory' in data) data.applianceCategory = await assertAppliance(data.applianceCategory);
-  plan.set(data);
+  const normalized = await normalizeAmcPayload(data);
+  plan.set(normalized);
   await plan.save();
   const changes = Object.entries(before)
     .filter(([k, v]) => plan[k] !== v)

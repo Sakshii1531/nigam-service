@@ -96,10 +96,13 @@ export const BRAND_JOB_RADIUS_KM = 20;
 const BRAND_JOB_RINGS_KM = [10, 15, 20];
 const ringOf = km => { if (km == null) return BRAND_JOB_RINGS_KM.length + 1; const i = BRAND_JOB_RINGS_KM.findIndex(limit => km <= limit); return i === -1 ? BRAND_JOB_RINGS_KM.length : i; };
 
+const normalizeCity = (value) => String(value || '').trim().toLowerCase();
+const cityKey = (value) => ({ bangalore: 'bengaluru', bombay: 'mumbai', 'new delhi': 'delhi' })[normalizeCity(value)] || normalizeCity(value);
+
 function cityMatches(provider, city, state) {
-  const targetCity = city.trim().toLowerCase();
+  const targetCity = cityKey(city);
   const targetState = state ? state.trim().toLowerCase() : '';
-  const serviceProviderCity = (provider.serviceCityName || provider.city?.name || '').trim().toLowerCase();
+  const serviceProviderCity = cityKey(provider.serviceCityName || provider.city?.name || '');
   const serviceProviderState = (provider.serviceStateName || provider.city?.state || '').trim().toLowerCase();
 
   // If service provider has a registered city, it MUST match the booking city
@@ -202,7 +205,7 @@ export async function rankServiceProviders({ category, city, state, latitude, lo
         proximity = clamp0to100(100 - distanceKm * 4);
       }
     } else if (city && serviceProviderCity) {
-      proximity = serviceProviderCity === city.trim().toLowerCase() ? 100 : 0;
+      proximity = cityKey(serviceProviderCity) === cityKey(city) ? 100 : 0;
     }
 
     const skill = hasSkill(provider) ? 100 : 40;

@@ -339,12 +339,12 @@ const ProfilePage = () => {
             <div className="absolute top-0 right-0 w-72 h-72 bg-white/5 rounded-full blur-3xl pointer-events-none" />
             <div className="absolute -bottom-10 -left-10 w-40 h-40 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
 
-            <div className="flex justify-between items-center relative z-10 gap-2">
+            <div className="flex flex-wrap justify-between items-center relative z-10 gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-white/10 backdrop-blur-md border border-white/15 flex items-center justify-center shrink-0">
                   <Wallet className="w-4 h-4 text-emerald-300" />
                 </div>
-                <span className="text-[11px] sm:text-xs font-black text-blue-100 uppercase tracking-wider whitespace-nowrap">
+                <span className="text-[11px] sm:text-xs font-black text-blue-100 uppercase tracking-wider">
                   Wallet Balance
                 </span>
               </div>

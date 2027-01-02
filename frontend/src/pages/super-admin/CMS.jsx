@@ -67,7 +67,7 @@ const CMS = () => {
         setSectionsList(Array.isArray(pageData.sections) && pageData.sections.length > 0 ? pageData.sections : []);
         setStatsList(Array.isArray(pageData.stats) && pageData.stats.length > 0 ? pageData.stats : [
           { label: 'Happy Customers', value: '50,000+' },
-          { label: 'Certified ServiceProviders', value: '100+' },
+          { label: 'Certified Service Partners', value: '100+' },
           { label: 'Satisfaction Rating', value: '4.8 ★' },
           { label: 'Response Time', value: '30 Mins' }
         ]);

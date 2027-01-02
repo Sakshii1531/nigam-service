@@ -15,10 +15,20 @@ const BLANK = {
   requiresInvoice: false,
   name: '',
   tier: '',
+  planType: 'single',
+  activationMode: 'first_visit_check',
+  serviceType: '',
   applianceCategory: '',
   price: '',
   visitsTotal: '',
   durationMonths: 12,
+  frequencyMonths: '',
+  leadTimeDays: 7,
+  partnerPayoutPerVisit: '',
+  comboItems: [],
+  availablePinCodes: '',
+  carryForwardPolicy: 'expire',
+  graceDays: 0,
   description: '',
   benefits: '',
   preventiveServices: '',
@@ -43,7 +53,25 @@ const BLANK = {
 const toForm = (plan) => ({
   ...BLANK,
   ...plan,
+  planType: plan.planType || 'single',
+  activationMode: plan.activationMode || 'first_visit_check',
+  serviceType: plan.serviceType || '',
   applianceCategory: plan.applianceCategory || '',
+  frequencyMonths: plan.frequencyMonths ?? '',
+  leadTimeDays: plan.leadTimeDays ?? 7,
+  partnerPayoutPerVisit: plan.partnerPayoutPerVisit ?? '',
+  comboItems: Array.isArray(plan.comboItems)
+    ? plan.comboItems.map((ci) => ({
+        categoryKey: ci.categoryKey || '',
+        label: ci.label || '',
+        visitsTotal: ci.visitsTotal ?? 1,
+        frequencyMonths: ci.frequencyMonths ?? '',
+        partnerPayoutPerVisit: ci.partnerPayoutPerVisit ?? '',
+      }))
+    : [],
+  availablePinCodes: Array.isArray(plan.availablePinCodes) ? plan.availablePinCodes.join(', ') : '',
+  carryForwardPolicy: plan.carryForwardPolicy || 'expire',
+  graceDays: plan.graceDays ?? 0,
   benefits: (plan.benefits || []).join('\n'),
   preventiveServices: plan.preventiveServices ?? '',
   gasServices: plan.gasServices ?? '',
@@ -59,35 +87,64 @@ const toForm = (plan) => ({
 
 const lines = (text) => text.split('\n').map((b) => b.trim()).filter(Boolean);
 const optional = (v) => (v === '' || v == null ? null : Number(v));
+const parsePins = (text) =>
+  String(text || '')
+    .split(/[\s,;]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
 
-
-const toBody = (form) => ({
-  maxApplianceAgeMonths: form.maxApplianceAgeMonths === '' || form.maxApplianceAgeMonths == null ? null : Number(form.maxApplianceAgeMonths),
-  requiresInvoice: Boolean(form.requiresInvoice),
-  name: form.name.trim(),
-  tier: form.tier.trim(),
-  applianceCategory: form.applianceCategory || null,
-  price: Number(form.price),
-  visitsTotal: Number(form.visitsTotal),
-  durationMonths: Number(form.durationMonths) || 12,
-  description: form.description.trim(),
-  benefits: lines(form.benefits),
-  preventiveServices: optional(form.preventiveServices),
-  gasServices: optional(form.gasServices),
-  filterChanges: optional(form.filterChanges),
-  breakdownVisits: optional(form.breakdownVisits),
-  labourCovered: Boolean(form.labourCovered),
-  partsCovered: Boolean(form.partsCovered),
-  agePrices: { under2: optional(form.under2), from2to5: optional(form.from2to5), over5: optional(form.over5) },
-  maxUnits: Number(form.maxUnits) || 5,
-  requiresSerialPhoto: Boolean(form.requiresSerialPhoto),
-  covered: lines(form.covered),
-  notCovered: lines(form.notCovered),
-  terms: form.terms.trim(),
-  displayOrder: Number(form.displayOrder) || 0,
-  isPopular: Boolean(form.isPopular),
-  isActive: Boolean(form.isActive),
-});
+const toBody = (form) => {
+  const comboItems =
+    form.planType === 'combo'
+      ? (form.comboItems || [])
+          .filter((ci) => ci.categoryKey)
+          .map((ci) => ({
+            categoryKey: ci.categoryKey,
+            label: (ci.label || '').trim(),
+            visitsTotal: Number(ci.visitsTotal) || 1,
+            frequencyMonths: optional(ci.frequencyMonths),
+            partnerPayoutPerVisit: optional(ci.partnerPayoutPerVisit),
+          }))
+      : [];
+  const computedComboVisits = comboItems.reduce((sum, ci) => sum + ci.visitsTotal, 0);
+  return {
+    maxApplianceAgeMonths: form.maxApplianceAgeMonths === '' || form.maxApplianceAgeMonths == null ? null : Number(form.maxApplianceAgeMonths),
+    requiresInvoice: Boolean(form.requiresInvoice),
+    name: form.name.trim(),
+    tier: form.tier.trim(),
+    planType: form.planType || 'single',
+    activationMode: form.activationMode || 'first_visit_check',
+    serviceType: (form.serviceType || '').trim(),
+    applianceCategory: form.planType === 'combo' ? null : (form.applianceCategory || null),
+    price: Number(form.price),
+    visitsTotal: form.planType === 'combo' ? computedComboVisits : Number(form.visitsTotal),
+    durationMonths: Number(form.durationMonths) || 12,
+    frequencyMonths: optional(form.frequencyMonths),
+    leadTimeDays: Number(form.leadTimeDays ?? 7),
+    partnerPayoutPerVisit: optional(form.partnerPayoutPerVisit),
+    comboItems,
+    availablePinCodes: parsePins(form.availablePinCodes),
+    carryForwardPolicy: form.carryForwardPolicy || 'expire',
+    graceDays: Number(form.graceDays || 0),
+    description: form.description.trim(),
+    benefits: lines(form.benefits),
+    preventiveServices: optional(form.preventiveServices),
+    gasServices: optional(form.gasServices),
+    filterChanges: optional(form.filterChanges),
+    breakdownVisits: optional(form.breakdownVisits),
+    labourCovered: Boolean(form.labourCovered),
+    partsCovered: Boolean(form.partsCovered),
+    agePrices: { under2: optional(form.under2), from2to5: optional(form.from2to5), over5: optional(form.over5) },
+    maxUnits: Number(form.maxUnits) || 5,
+    requiresSerialPhoto: Boolean(form.requiresSerialPhoto),
+    covered: lines(form.covered),
+    notCovered: lines(form.notCovered),
+    terms: form.terms.trim(),
+    displayOrder: Number(form.displayOrder) || 0,
+    isPopular: Boolean(form.isPopular),
+    isActive: Boolean(form.isActive),
+  };
+};
 
 function PlanEditor({ plan, categories, onClose, onSaved }) {
   const [form, setForm] = useState(() => (plan ? toForm(plan) : BLANK));
@@ -118,15 +175,33 @@ function PlanEditor({ plan, categories, onClose, onSaved }) {
           <Field label="Plan name" className="col-span-2">
             <input required minLength={2} value={form.name} onChange={set('name')} className={inputClass} placeholder="e.g. AC Gold AMC" />
           </Field>
-          <Field label="Appliance" hint="Leave on 'Any appliance' for a plan that covers every appliance.">
-            <select value={form.applianceCategory} onChange={set('applianceCategory')} className={inputClass}>
-              <option value="">Any appliance</option>
-              {categories.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.name}
-                </option>
-              ))}
+          <Field label="Plan type">
+            <select value={form.planType} onChange={set('planType')} className={inputClass}>
+              <option value="single">Single product package</option>
+              <option value="multi_visit">Multiple visit package</option>
+              <option value="combo">Combo package (multi-appliance)</option>
             </select>
+          </Field>
+          <Field label="Activation mode" hint="Instant activates right after payment; First-visit waits for technician check.">
+            <select value={form.activationMode} onChange={set('activationMode')} className={inputClass}>
+              <option value="instant">Instant after payment</option>
+              <option value="first_visit_check">After first-visit check</option>
+            </select>
+          </Field>
+          {form.planType !== 'combo' && (
+            <Field label="Appliance" hint="Leave on 'Any appliance' for a plan that covers every appliance.">
+              <select value={form.applianceCategory} onChange={set('applianceCategory')} className={inputClass}>
+                <option value="">Any appliance</option>
+                {categories.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          <Field label="Service type" hint="e.g. Preventive Servicing, Filter Replacement">
+            <input value={form.serviceType} onChange={set('serviceType')} className={inputClass} placeholder="Preventive Servicing" />
           </Field>
           <Field label="Tier label" hint="Customers compare plans side by side by tier, e.g. Silver (basic) and Gold (comprehensive, with parts).">
             <input value={form.tier} onChange={set('tier')} className={inputClass} placeholder="Gold" />
@@ -134,15 +209,152 @@ function PlanEditor({ plan, categories, onClose, onSaved }) {
           <Field label="Base price per unit (₹)" hint="Including GST.">
             <input required type="number" min="0" step="1" value={form.price} onChange={set('price')} className={inputClass} />
           </Field>
-          <Field label="Total covered visits per unit" hint="Used up as services are booked.">
-            <input required type="number" min="0" max="52" step="1" value={form.visitsTotal} onChange={set('visitsTotal')} className={inputClass} />
-          </Field>
+          {form.planType !== 'combo' && (
+            <Field label="Total covered visits per unit" hint="Used up as services are booked.">
+              <input required type="number" min="0" max="52" step="1" value={form.visitsTotal} onChange={set('visitsTotal')} className={inputClass} />
+            </Field>
+          )}
           <Field label="Validity (months)">
             <input required type="number" min="1" max="60" step="1" value={form.durationMonths} onChange={set('durationMonths')} className={inputClass} />
+          </Field>
+          {form.planType !== 'combo' && (
+            <Field label="Service frequency (months)" hint="Auto-schedule gap, e.g. 3 or 4 months.">
+              <input type="number" min="1" max="60" step="1" value={form.frequencyMonths} onChange={set('frequencyMonths')} className={inputClass} placeholder="e.g. 4" />
+            </Field>
+          )}
+          <Field label="Ticket lead time (days)" hint="Days before due date to generate ticket.">
+            <input type="number" min="0" max="60" step="1" value={form.leadTimeDays} onChange={set('leadTimeDays')} className={inputClass} />
+          </Field>
+          {form.planType !== 'combo' && (
+            <Field label="Partner payout per visit (₹)" hint="Fixed rate paid to technician per approved visit.">
+              <input type="number" min="0" step="1" value={form.partnerPayoutPerVisit} onChange={set('partnerPayoutPerVisit')} className={inputClass} placeholder="e.g. 200" />
+            </Field>
+          )}
+          {form.planType !== 'combo' && (() => {
+            const perVisit = Number(form.partnerPayoutPerVisit) || 0;
+            const totalVisits = Number(form.visitsTotal) || 0;
+            const totalPayout = perVisit * totalVisits;
+            const basePrice = Number(form.price) || 0;
+            if (perVisit <= 0 || totalVisits <= 0) return null;
+            const isLoss = totalPayout > basePrice;
+            return (
+              <div className={`col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${isLoss ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
+                <span>Total partner payout: <strong>{totalVisits} visit{totalVisits === 1 ? '' : 's'} × {formatINR(perVisit)} = {formatINR(totalPayout)}</strong></span>
+                {isLoss ? (
+                  <span className="font-bold text-amber-800">
+                    Warning: Payout ({formatINR(totalPayout)}) exceeds base price ({formatINR(basePrice)})
+                  </span>
+                ) : (
+                  <span className="font-semibold text-emerald-700">
+                    Gross margin: {formatINR(basePrice - totalPayout)}
+                  </span>
+                )}
+              </div>
+            );
+          })()}
+          <Field label="Expiry / unused visits policy">
+            <select value={form.carryForwardPolicy} onChange={set('carryForwardPolicy')} className={inputClass}>
+              <option value="expire">Expire unused visits</option>
+              <option value="carry_forward_once">Carry forward once</option>
+              <option value="grace_30_days">30-day grace window</option>
+            </select>
+          </Field>
+          <Field label="Grace days" hint="Extra days after expiry (if policy allows).">
+            <input type="number" min="0" max="90" step="1" value={form.graceDays} onChange={set('graceDays')} className={inputClass} />
           </Field>
           <Field label="Display order" hint="Lower shows first.">
             <input type="number" step="1" value={form.displayOrder} onChange={set('displayOrder')} className={inputClass} />
           </Field>
+          <Field label="Available PIN codes (optional)" className="col-span-2" hint="Comma-separated 6-digit PIN codes (e.g. 273001, 273004). Leave blank for ALL India.">
+            <textarea rows={2} value={form.availablePinCodes} onChange={set('availablePinCodes')} className={inputClass} placeholder="Leave blank for all PIN codes, or e.g. 273001, 273004, 273005" />
+          </Field>
+          {form.planType === 'combo' && (
+            <div className="col-span-2 rounded-xl border border-blue-200 bg-blue-50/50 p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-extrabold text-[#0D47A1]">Combo appliances (separate schedule &amp; ticket per appliance)</p>
+                <SecondaryButton
+                  type="button"
+                  onClick={() => setForm((f) => ({
+                    ...f,
+                    comboItems: [...(f.comboItems || []), { categoryKey: categories[0]?.key || '', label: '', visitsTotal: 1, frequencyMonths: '', partnerPayoutPerVisit: '' }],
+                  }))}
+                >
+                  <Plus size={12} /> Add appliance
+                </SecondaryButton>
+              </div>
+              {(form.comboItems || []).length === 0 && (
+                <p className="text-[11px] text-slate-500">No appliances added yet. Click &ldquo;Add appliance&rdquo; (e.g. AC 1, Chimney 1, RO 1).</p>
+              )}
+              {(form.comboItems || []).map((ci, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-2 items-end bg-white p-2.5 rounded-lg border border-blue-100">
+                  <div className="col-span-4">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase">Appliance</label>
+                    <select
+                      value={ci.categoryKey}
+                      onChange={(e) => setForm((f) => ({ ...f, comboItems: f.comboItems.map((x, i) => (i === idx ? { ...x, categoryKey: e.target.value } : x)) }))}
+                      className={inputClass}
+                    >
+                      <option value="">Select…</option>
+                      {categories.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}
+                    </select>
+                  </div>
+                  <div className="col-span-2">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase">Visits</label>
+                    <input
+                      type="number" min="1" max="52"
+                      value={ci.visitsTotal}
+                      onChange={(e) => setForm((f) => ({ ...f, comboItems: f.comboItems.map((x, i) => (i === idx ? { ...x, visitsTotal: e.target.value } : x)) }))}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase">Every (mo)</label>
+                    <input
+                      type="number" min="1" max="60" placeholder="Auto"
+                      value={ci.frequencyMonths}
+                      onChange={(e) => setForm((f) => ({ ...f, comboItems: f.comboItems.map((x, i) => (i === idx ? { ...x, frequencyMonths: e.target.value } : x)) }))}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div className="col-span-3">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase">Payout ₹/visit</label>
+                    <input
+                      type="number" min="0" placeholder="Default"
+                      value={ci.partnerPayoutPerVisit}
+                      onChange={(e) => setForm((f) => ({ ...f, comboItems: f.comboItems.map((x, i) => (i === idx ? { ...x, partnerPayoutPerVisit: e.target.value } : x)) }))}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div className="col-span-1 text-right">
+                    <button
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, comboItems: f.comboItems.filter((_, i) => i !== idx) }))}
+                      className="p-2 text-slate-400 hover:text-red-600 cursor-pointer"
+                      aria-label="Remove appliance"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {(form.comboItems || []).length > 0 && (() => {
+                const totalComboVisits = form.comboItems.reduce((s, ci) => s + (Number(ci.visitsTotal) || 0), 0);
+                const totalComboPayout = form.comboItems.reduce((s, ci) => s + (Number(ci.visitsTotal) || 0) * (Number(ci.partnerPayoutPerVisit) || 0), 0);
+                const basePrice = Number(form.price) || 0;
+                const isLoss = totalComboPayout > basePrice;
+                return (
+                  <div className={`rounded-lg border px-3 py-2 text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2 ${isLoss ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-blue-200 bg-white text-slate-700'}`}>
+                    <span>Total: <strong>{totalComboVisits} visit(s)</strong> · Partner payout sum: <strong>{formatINR(totalComboPayout)}</strong></span>
+                    {isLoss && (
+                      <span className="font-bold text-amber-800">
+                        Warning: Payout ({formatINR(totalComboPayout)}) exceeds base price ({formatINR(basePrice)})
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
           <Field label="Short description" className="col-span-2">
             <input value={form.description} onChange={set('description')} className={inputClass} placeholder="Year-round care for your AC" />
           </Field>
@@ -257,11 +469,30 @@ export default function AmcPlansTab({ categories }) {
             <tr key={plan.id} className="hover:bg-slate-50">
               <td className="p-3 pl-5">
                 <p className="font-bold text-slate-800">
-                  {plan.name} {plan.isPopular && <span className="ml-1 text-[10px] font-black uppercase text-amber-700 bg-amber-50 px-1.5 rounded">Popular</span>}
+                  {plan.name}{' '}
+                  {plan.isPopular && <span className="ml-1 text-[10px] font-black uppercase text-amber-700 bg-amber-50 px-1.5 rounded">Popular</span>}
+                  {plan.planType === 'combo' && <span className="ml-1 text-[10px] font-black uppercase text-indigo-700 bg-indigo-50 px-1.5 rounded">Combo</span>}
+                  {plan.activationMode === 'instant' && <span className="ml-1 text-[10px] font-black uppercase text-emerald-700 bg-emerald-50 px-1.5 rounded">Instant</span>}
                 </p>
-                <p className="text-[11px] text-slate-500">{[plan.tier, `${(plan.benefits || []).length} benefit(s)`].filter(Boolean).join(' · ')}</p>
+                <p className="text-[11px] text-slate-500">
+                  {[
+                    plan.tier,
+                    plan.planType === 'combo'
+                      ? (() => {
+                          const totalPay = (plan.comboItems || []).reduce((s, ci) => s + (Number(ci.visitsTotal) || 0) * (Number(ci.partnerPayoutPerVisit) || 0), 0);
+                          return totalPay > 0 ? `Per-item schedule · Total payout ₹${totalPay}` : 'Per-item schedule & payout';
+                        })()
+                      : plan.frequencyMonths ? `Every ${plan.frequencyMonths} mo` : null,
+                    plan.planType !== 'combo' && plan.partnerPayoutPerVisit != null ? `Payout ₹${plan.partnerPayoutPerVisit}/visit` : null,
+                    plan.availablePinCodes?.length ? `${plan.availablePinCodes.length} PIN(s)` : 'All India',
+                  ].filter(Boolean).join(' · ')}
+                </p>
               </td>
-              <td className="p-3 text-slate-700">{nameOf(plan.applianceCategory)}</td>
+              <td className="p-3 text-slate-700">
+                {plan.planType === 'combo'
+                  ? (plan.comboItems || []).map((ci) => `${ci.label || ci.categoryKey} (${ci.visitsTotal})`).join(', ') || 'Combo'
+                  : nameOf(plan.applianceCategory)}
+              </td>
               <td className="p-3 text-right font-bold">{formatINR(plan.price)}</td>
               <td className="p-3 text-right">{plan.visitsTotal}</td>
               <td className="p-3 text-right">{plan.durationMonths} mo</td>

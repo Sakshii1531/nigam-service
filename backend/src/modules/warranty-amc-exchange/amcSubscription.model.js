@@ -54,9 +54,25 @@ const amcSubscriptionSchema = new mongoose.Schema(
     activation: { type: activationSchema, default: undefined },
     inspection: { type: inspectionSchema, default: undefined },
     refund: { type: refundSchema, default: undefined },
-    // When the cover actually began (the first-visit check for the simple journey).
+    // When the cover actually began (the first-visit check for first_visit_check, or payment date for instant).
     startDate: Date,
     termsAcceptedAt: Date,
+    // AMC v2 fields: activation mode snapshot, renewal linkage, city index & combo appliances.
+    activationMode: { type: String, enum: ['instant', 'first_visit_check'], default: 'first_visit_check' },
+    serviceCity: { type: String, default: null, index: true },
+    isRenewal: { type: Boolean, default: false, index: true },
+    renewedFrom: { type: mongoose.Schema.Types.ObjectId, ref: 'AMCSubscription', default: null },
+    appliances: [
+      {
+        itemKey: { type: String, required: true },
+        categoryKey: { type: String, required: true },
+        label: { type: String, default: '' },
+        visitsTotal: { type: Number, required: true },
+        visitsRemaining: { type: Number, required: true },
+        frequencyMonths: { type: Number, default: null },
+        partnerPayoutPerVisit: { type: Number, default: null },
+      },
+    ],
     // Same reasoning as ExtendedWarrantyOrder.paid — a subscription was granted
     // its full visit allowance without a rupee changing hands.
     paid: { type: Boolean, default: false, index: true },

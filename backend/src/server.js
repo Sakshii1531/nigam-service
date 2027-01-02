@@ -18,6 +18,8 @@ import { autoCloseCompletedClaims } from './modules/partner-warranty/partnerWarr
 import { runSlaSweep } from './modules/partner-warranty/claimSla.service.js';
 import { runWebhookSweep } from './modules/partner-warranty/claimWebhooks.service.js';
 import { runGrowthSweep } from './modules/partner-growth/progress.service.js';
+import { runAmcScheduleSweep } from './modules/amc/amcSchedule.service.js';
+import { runAmcExpirySweep } from './modules/amc/amcLifecycle.service.js';
 
 async function main() {
   const modelCount = await registerAllModels();
@@ -169,7 +171,45 @@ async function main() {
   runGrowth();
   const growthTimer = setInterval(runGrowth, 60 * 60 * 1000);
 
+  // AMC v2: auto-generate service tickets for due scheduled visits, hourly.
+  let amcScheduleRunning = false;
+  const runAmcSchedule = async () => {
+    if (amcScheduleRunning) return;
+    amcScheduleRunning = true;
+    try {
+      const { generated, assigned } = await runAmcScheduleSweep();
+      if (generated) console.log(`[amc-schedule] generated ${generated} ticket(s), assigned ${assigned}`);
+    } catch (err) {
+      console.warn('[amc-schedule] sweep failed:', err.message);
+    } finally {
+      amcScheduleRunning = false;
+    }
+  };
+  runAmcSchedule();
+  const amcScheduleTimer = setInterval(runAmcSchedule, 60 * 60 * 1000);
+
+  // AMC v2: automated expiry transitions & deduped 30/15/7-day reminders, hourly.
+  let amcExpiryRunning = false;
+  const runAmcExpiry = async () => {
+    if (amcExpiryRunning) return;
+    amcExpiryRunning = true;
+    try {
+      const { expired, expiringSoon, reminded } = await runAmcExpirySweep();
+      if (expired || expiringSoon || reminded) {
+        console.log(`[amc-expiry] ${expired} expired, ${expiringSoon} expiring soon, ${reminded} reminder(s) checked`);
+      }
+    } catch (err) {
+      console.warn('[amc-expiry] sweep failed:', err.message);
+    } finally {
+      amcExpiryRunning = false;
+    }
+  };
+  runAmcExpiry();
+  const amcExpiryTimer = setInterval(runAmcExpiry, 60 * 60 * 1000);
+
   const shutdown = (signal) => {
+    clearInterval(amcExpiryTimer);
+    clearInterval(amcScheduleTimer);
     clearInterval(growthTimer);
     clearInterval(billingTimer);
     clearInterval(callbackTimer);

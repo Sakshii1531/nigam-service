@@ -21,6 +21,14 @@ earningsRouter.get('/summary', async (req, res, next) => {
   }
 });
 
+earningsRouter.get('/payout-config', async (req, res, next) => {
+  try {
+    ok(res, await earningsService.getPartnerPayoutConfig(req.serviceProvider.id));
+  } catch (err) {
+    next(err);
+  }
+});
+
 earningsRouter.post('/payouts', validate(requestPayoutSchema), async (req, res, next) => {
   try {
     created(res, await earningsService.requestPayout(req.serviceProvider.id, req.body));

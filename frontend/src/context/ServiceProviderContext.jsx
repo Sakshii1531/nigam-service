@@ -185,7 +185,7 @@ export const ServiceProviderProvider = ({ children }) => {
         category: `${sr.category || "Service"} Repair`,
         product: sr.description || `${sr.category || "Appliance"} Service`,
         brand: sr.booking?.brand || sr.category || "Brand",
-        model: sr.model || "Universal Model",
+        model: sr.model || "",
         // No fake fallbacks: a fabricated serial confuses warranty/diagnostic
         // lookups, a fabricated distance misleads which job a service provider picks
         // to accept, and a fabricated phone number is actively dangerous — it
@@ -255,7 +255,7 @@ export const ServiceProviderProvider = ({ children }) => {
           category: `${sr?.category || "Service"} Repair`,
           product: sr?.description || "Service Job",
           brand: sr?.booking?.brand || "Brand",
-          model: sr?.model || "Universal Model",
+          model: sr?.model || "",
           serialNo: sr?.appliance?.serialNumber || sr?.serialNo || null,
           complaint: sr?.description || "Service Job",
           // The appliance's real purchase date / warranty status, from the
@@ -286,6 +286,7 @@ export const ServiceProviderProvider = ({ children }) => {
           // that snapshot is the source once a job exists; sr.amcSubscription
           // (populated on the pre-accept list) is only a fallback for the brief
           // window before a Job document exists.
+          amc: job.amc || null,
           amcPlanName:
             job.amc?.planName || sr?.amcSubscription?.plan?.name || null,
           amcVisitsRemaining:
@@ -1584,12 +1585,17 @@ export const ServiceProviderProvider = ({ children }) => {
       try {
         const res = await apiRequest(
           `/service-provider/jobs/reject/${serviceRequestId}`,
-          { method: "POST", auth: true },
+          { method: "POST", auth: true, silentError: true },
         );
         await fetchRealJobs();
         return { ok: true, reassignedTo: res?.reassignedTo || null };
       } catch (err) {
         await fetchRealJobs();
+        // When an offer timer expires, the backend sweep may already have moved
+        // the request to the next partner (403/409). Treat that quietly.
+        if (err?.status === 403 || err?.status === 409) {
+          return { ok: true, expired: true };
+        }
         return {
           ok: false,
           error: err.message || "Could not reject this job.",

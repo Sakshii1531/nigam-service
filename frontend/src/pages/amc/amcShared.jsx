@@ -12,6 +12,9 @@ export const blueBtn = 'min-h-12 w-full rounded-2xl bg-[#102e59] px-5 text-sm fo
 
 const TONE = {
   Active: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  'Expiring Soon': 'bg-amber-50 text-amber-800 ring-amber-200',
+  Expired: 'bg-rose-50 text-rose-700 ring-rose-200',
+  'Visits used': 'bg-slate-100 text-slate-700 ring-slate-200',
   'Book first visit': 'bg-amber-50 text-amber-800 ring-amber-200',
   'First visit booked': 'bg-blue-50 text-blue-800 ring-blue-200',
   'Payment pending': 'bg-slate-100 text-slate-600 ring-slate-200',
@@ -41,7 +44,7 @@ export function inclusions(p) {
 export function Progress({ stage }) {
   const at = stage === 'Payment pending' ? 0 : ['Book first visit', 'First visit booked'].includes(stage) ? 1 : 2;
   const steps = ['Paid', 'First visit & check', 'AMC active'];
-  return <ol className="grid grid-cols-3 gap-2" aria-label="AMC progress">{steps.map((s, i) => <li key={s} className={`border-t-4 pt-2 text-[11px] font-bold ${i < at || (i === at && stage === 'Active') ? 'border-emerald-500 text-emerald-700' : i === at ? 'border-[#FFC400] text-[#102e59]' : 'border-slate-200 text-slate-400'}`}>{s}</li>)}</ol>;
+  return <ol className="grid grid-cols-3 gap-2" aria-label="AMC progress">{steps.map((s, i) => <li key={s} className={`border-t-4 pt-2 text-[11px] font-bold ${i < at || (i === at && ['Active', 'Expiring Soon'].includes(stage)) ? 'border-emerald-500 text-emerald-700' : i === at ? 'border-[#FFC400] text-[#102e59]' : 'border-slate-200 text-slate-400'}`}>{s}</li>)}</ol>;
 }
 
 /** Opens the booking flow for a visit under this AMC (the first visit, or a later service). */

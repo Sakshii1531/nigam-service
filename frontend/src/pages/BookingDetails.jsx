@@ -774,7 +774,7 @@ const BookingDetails = () => {
                     <ShieldCheck className="w-4 h-4 text-emerald-600" />
                   </div>
                   <p className="text-xs text-slate-500 font-semibold mt-0.5">
-                    Certified Appliance Specialist
+                    {booking.category ? `Certified ${booking.category} Specialist` : "Certified Service Partner"}
                   </p>
                   <div className="flex items-center gap-1 mt-1 text-xs font-bold text-amber-600">
                     <Star className="w-3 h-3 fill-amber-400 text-amber-400" />

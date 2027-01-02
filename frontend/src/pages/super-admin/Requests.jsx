@@ -149,6 +149,29 @@ const Requests = () => {
             item.status === 'Closed' ||
             bk?.status === 'Completed' ||
             item.job?.activeStep === 'completed';
+          const isAccepted = Boolean(
+            item.isAccepted ||
+            bk?.isAccepted ||
+            item.job ||
+            [
+              'Engineer Accepted',
+              'Visit Scheduled',
+              'Engineer Reached',
+              'Diagnosis Done',
+              'Spare Required',
+              'Spare Ordered',
+              'Spare Received',
+              'Repair Completed',
+              'Customer Confirmation',
+              'Closed',
+            ].includes(item.status)
+          );
+          const isAwaitingAccept = Boolean(
+            !isCompletedRecord &&
+            item.status === 'Assigned' &&
+            item.serviceProvider?.name &&
+            !isAccepted
+          );
 
         return {
           id: item.id || item._id,
@@ -162,6 +185,8 @@ const Requests = () => {
           brand: item.brand?.name || bk?.brand || 'Nigam Care',
           status: isCompletedRecord ? 'Completed' : item.status,
           bucket: isCompletedRecord ? 'Completed' : (STATUS_BUCKET[item.status] || item.status),
+          isAccepted,
+          isAwaitingAccept,
           priority: item.priority || 'Medium',
           date: item.createdAt
             ? new Date(item.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -275,8 +300,7 @@ const Requests = () => {
                             prod.toLowerCase().includes(q) ||
                             brnd.toLowerCase().includes(q);
       const matchesStatus = selectedStatus === 'All Status'
-        || r?.status === selectedStatus
-        || r?.bucket === selectedStatus;
+        || (selectedStatus === 'Awaiting Accept' ? r?.isAwaitingAccept : (r?.status === selectedStatus || r?.bucket === selectedStatus));
       const matchesBrand = selectedBrand === 'All Brands' || r?.brand === selectedBrand;
       const matchesMode = selectedMode === 'All Modes' || r?.mode === selectedMode;
       const matchesInstant = selectedInstantFilter === 'All'
@@ -339,7 +363,7 @@ const Requests = () => {
                     <ExternalLink size={14} /> Open in Google Maps
                   </a>
                 )}
-                {selectedRequest.bucket === 'Pending' && (
+                {(selectedRequest.bucket === 'Pending' || selectedRequest.isAwaitingAccept) && (
                   <button 
                     onClick={() => {
                       setShowDrawer(false);
@@ -347,7 +371,7 @@ const Requests = () => {
                     }}
                     className="bg-brand-blue text-white px-4 py-2 rounded-xl text-xs font-bold hover:bg-blue-700 transition-colors flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
                   >
-                    <UserPlus size={14} /> Assign Service Provider
+                    <UserPlus size={14} /> {selectedRequest.isAwaitingAccept ? 'Reassign Partner' : 'Assign Service Provider'}
                   </button>
                 )}
               </div>
@@ -384,10 +408,12 @@ const Requests = () => {
                   <span className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider ${
                     selectedRequest.bucket === 'Completed' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
                     selectedRequest.bucket === 'In Progress' ? 'bg-blue-50 text-blue-700 border border-blue-200' :
+                    selectedRequest.isAwaitingAccept ? 'bg-amber-50 text-amber-800 border border-amber-200' :
+                    selectedRequest.bucket === 'Assigned' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' :
                     selectedRequest.bucket === 'Pending' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
                     'bg-rose-50 text-rose-700 border border-rose-200'
                   }`}>
-                    {selectedRequest.status}
+                    {selectedRequest.isAwaitingAccept ? 'Awaiting Accept' : selectedRequest.status}
                   </span>
                   <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
                     {selectedRequest.priority} Priority
@@ -581,20 +607,26 @@ const Requests = () => {
                         <div className="flex items-center gap-2">
                           <UserPlus className="w-4 h-4 text-brand-blue" />
                           <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">
-                            Service Partner Assigned
+                            {selectedRequest.isAwaitingAccept ? 'Service Partner Offered' : 'Service Partner Assigned'}
                           </h4>
                         </div>
                         <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                          selectedRequest.serviceProvider !== 'Unassigned'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-amber-50 text-amber-700 border border-amber-200'
+                          selectedRequest.isAwaitingAccept
+                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                            : selectedRequest.serviceProvider !== 'Unassigned'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-amber-50 text-amber-700 border border-amber-200'
                         }`}>
-                          {selectedRequest.serviceProvider !== 'Unassigned' ? 'Partner Linked' : 'Not Assigned'}
+                          {selectedRequest.isAwaitingAccept
+                            ? 'Awaiting Acceptance'
+                            : selectedRequest.serviceProvider !== 'Unassigned'
+                              ? 'Accepted'
+                              : 'Not Assigned'}
                         </span>
                       </div>
 
-                      <div className="flex items-center justify-between">
-                        <div>
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
                           <p className="text-sm font-extrabold text-slate-900">
                             {selectedRequest.serviceProvider}
                           </p>
@@ -608,17 +640,22 @@ const Requests = () => {
                               {selectedRequest.serviceProviderRating} rating
                             </p>
                           )}
+                          {selectedRequest.isAwaitingAccept && (
+                            <p className="text-[11px] text-amber-800 font-semibold mt-1.5 leading-snug">
+                              Offer sent — waiting for partner to accept in the partner app (auto-reassigns after 60s if unanswered).
+                            </p>
+                          )}
                         </div>
 
-                        {selectedRequest.bucket === 'Pending' && (
+                        {(selectedRequest.bucket === 'Pending' || selectedRequest.isAwaitingAccept) && (
                           <button
                             onClick={() => {
                               setShowDrawer(false);
                               navigate(`/super-admin/assignment?req=${selectedRequest.id}`);
                             }}
-                            className="bg-brand-blue text-white px-3 py-1.5 rounded-xl text-xs font-bold hover:bg-blue-700 transition-colors flex items-center gap-1 shadow-xs cursor-pointer"
+                            className="bg-brand-blue text-white px-3 py-1.5 rounded-xl text-xs font-bold hover:bg-blue-700 transition-colors flex items-center gap-1 shadow-xs cursor-pointer shrink-0"
                           >
-                            <UserPlus size={13} /> Assign
+                            <UserPlus size={13} /> {selectedRequest.isAwaitingAccept ? 'Reassign' : 'Assign'}
                           </button>
                         )}
                       </div>
@@ -663,7 +700,7 @@ const Requests = () => {
                         <span className="text-[10px] font-bold text-slate-400 uppercase block mb-2">Technician Verification Photos</span>
                         <div className="grid grid-cols-3 gap-2.5">
                           {[
-                            { key: 'product', label: 'Product Photo', sub: '(Indoor Unit)', url: selectedRequest.diagnosis?.photos?.product },
+                            { key: 'product', label: 'Product Photo', sub: '(Main Item / Unit)', url: selectedRequest.diagnosis?.photos?.product },
                             { key: 'serial', label: 'Serial Number', sub: 'Photo', url: selectedRequest.diagnosis?.photos?.serial },
                             { key: 'issue', label: 'Issue Photo', sub: '(Problem Area)', url: selectedRequest.diagnosis?.photos?.issue },
                           ].map((photo) => (
@@ -900,6 +937,7 @@ const Requests = () => {
               >
                 <option>All Status</option>
                 <option>Pending</option>
+                <option>Awaiting Accept</option>
                 <option>Assigned</option>
                 <option>In Progress</option>
                 <option>Completed</option>
@@ -1035,14 +1073,20 @@ const Requests = () => {
                         <span className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${
                           req.bucket === 'Completed' ? 'bg-green-50 text-green-600' :
                           req.bucket === 'In Progress' ? 'bg-blue-50 text-blue-600' :
+                          req.isAwaitingAccept ? 'bg-amber-50 text-amber-800 border border-amber-200' :
                           req.bucket === 'Assigned' ? 'bg-indigo-50 text-indigo-600' :
                           req.bucket === 'Pending' ? 'bg-yellow-50 text-yellow-600' :
                           'bg-red-50 text-red-600'
                         }`}>
-                          {req.status === 'Closed' ? 'Completed' : req.status}
+                          {req.isAwaitingAccept ? 'Awaiting Accept' : req.status === 'Closed' ? 'Completed' : req.status}
                         </span>
                       </td>
-                      <td className="px-3 py-3 text-[#1E293B] font-medium">{req.serviceProvider}</td>
+                      <td className="px-3 py-3 text-[#1E293B] font-medium">
+                        <div>{req.serviceProvider}</div>
+                        {req.isAwaitingAccept && (
+                          <div className="text-[10px] font-bold text-amber-700">Offered</div>
+                        )}
+                      </td>
                       <td className="px-3 py-3 text-[#64748B] whitespace-nowrap text-xs">{req.date}</td>
                       <td className="px-3 py-3 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="flex gap-2 justify-center min-w-28 mx-auto">

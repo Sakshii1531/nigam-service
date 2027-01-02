@@ -1,6 +1,8 @@
 import { computeCharges } from './pricingEngine.js';
 import { coveredVisitRate } from './serviceProviderEarnings.js';
 import { toPaise } from '../catalog/money.js';
+import { AMCSubscription } from '../warranty-amc-exchange/amcSubscription.model.js';
+import { AMCVisit } from '../warranty-amc-exchange/amcVisit.model.js';
 
 // What a service partner earns for a job, and what the customer is billed at
 // the end of it (docs/master-catalogue Phase 5).
@@ -21,6 +23,15 @@ const rupees = (p) => p / 100;
  * is no percentage-of-price rule any more (client Req 7–9).
  */
 export async function initialJobPayout(serviceRequest, booking) {
+  // AMC v2: ALWAYS check the AMC plan/visit payout FIRST before falling back to
+  // booking.commercial.spPayoutTotal (which carries the regular D2C offering rate
+  // on customer-booked AMC visits and used to silently override partnerPayoutPerVisit).
+  if (!serviceRequest?.warrantyClaim && serviceRequest?.amcSubscription) {
+    const amcPayout = await resolveAmcVisitPayout(serviceRequest);
+    if (amcPayout != null) {
+      return { base: amcPayout, expressIncentive: 0, addOns: 0, total: amcPayout };
+    }
+  }
   const commercial = booking?.commercial;
   if (commercial && commercial.spPayoutTotal != null) {
     const expressIncentive = commercial.expressSpIncentive || 0;
@@ -29,6 +40,48 @@ export async function initialJobPayout(serviceRequest, booking) {
   }
   const covered = await coveredVisitRate(serviceRequest);
   return { base: covered.amount, expressIncentive: 0, addOns: 0, total: covered.amount, ...(covered.missing ? { flags: ['PAYOUT_MISSING'] } : {}) };
+}
+
+/**
+ * Resolves the frozen partner payout for an AMC Visit (Option B — Unified Wallet).
+ * Returns a number when the plan/visit specifies an explicit payout, or null to
+ * fall back to the legacy ₹150 coveredVisitRate().
+ */
+export async function resolveAmcVisitPayout(serviceRequest) {
+  if (serviceRequest?._id) {
+    const visit = await AMCVisit.findOne({ serviceRequest: serviceRequest._id })
+      .select('partnerPayoutAmount itemKey')
+      .lean();
+    // Respect explicit ₹0 payout on combo items (itemKey !== 'main') without
+    // accidentally zeroing legacy single-item visits that defaulted to 0.
+    if (visit && visit.partnerPayoutAmount != null && (Number(visit.partnerPayoutAmount) > 0 || (visit.itemKey && visit.itemKey !== 'main'))) {
+      return Number(visit.partnerPayoutAmount);
+    }
+  }
+  const sub = await AMCSubscription.findById(serviceRequest.amcSubscription)
+    .select('planSnapshot')
+    .lean();
+  const snapRate = sub?.planSnapshot?.partnerPayoutPerVisit;
+  if (snapRate != null && Number(snapRate) >= 0) {
+    return Number(snapRate);
+  }
+  return null;
+}
+
+/**
+ * Returns true if this AMC subscription/visit uses the v2 Admin Approval Gate
+ * (does NOT auto-credit EarningsTally on completion — waits for Super Admin Approve).
+ * Legacy AMC plans without partnerPayoutPerVisit / combo stay auto-credited.
+ */
+export async function isAmcPayoutApprovalGated(serviceRequest, visit = null) {
+  if (!serviceRequest?.amcSubscription || serviceRequest?.warrantyClaim) return false;
+  if (visit && Number(visit.partnerPayoutAmount || 0) > 0) return true;
+  const sub = await AMCSubscription.findById(serviceRequest.amcSubscription)
+    .select('planSnapshot')
+    .lean();
+  const snap = sub?.planSnapshot;
+  if (!snap) return false;
+  return snap.partnerPayoutPerVisit != null || snap.planType === 'combo';
 }
 
 /** Recomputes payout.addOns / payout.total from the job's catalogue add-ons. */

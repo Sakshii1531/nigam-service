@@ -66,11 +66,26 @@ const BillingEstimate = () => {
   };
 
   // ── AMC: Service Report PDF ───────────────────────────────────────────────
+  const amcPlanLabel = activeJob?.amc?.planName || activeJob?.amcPlanName || 'AMC Plan';
+  const amcContractId = activeJob?.amcId || activeJob?.amc?.amcSubscription || '';
+  const amcVisitNo = activeJob?.amc?.visitNumber ?? activeJob?.amcVisitNumber ?? 1;
+  const amcVisitsTotal = activeJob?.amc?.visitsTotal ?? activeJob?.amcVisitsTotal ?? null;
+  const amcVisitsLeft = activeJob?.amc?.visitsRemaining ?? activeJob?.amcVisitsRemaining ?? null;
+  const amcNextVisitLabel = amcVisitsLeft === 0 || (amcVisitsTotal != null && amcVisitNo >= amcVisitsTotal)
+    ? 'No remaining visits on this contract'
+    : 'Scheduled as per AMC plan';
+  const amcSummaryItems = [
+    activeJob?.complaint || activeJob?.serviceTitle || 'Scheduled AMC preventive service & inspection',
+    ...(activeJob?.diagnosis?.notes ? [`Diagnosis notes: ${activeJob.diagnosis.notes}`] : []),
+    ...billedServices.map((s) => `Add-on: ${s.name}`),
+    ...billedParts.map((pt) => `Part: ${pt.name}`),
+  ];
+
   const generateAMCReport = () => {
     openPDF(`
       <html>
         <head>
-          <title>AMC Service Report — Visit ${activeJob?.amcVisitNumber || 2}</title>
+          <title>AMC Service Report — Visit ${invoiceText(String(amcVisitNo))}</title>
           <style>
             body { font-family: sans-serif; padding: 40px; color: #333; max-width: 600px; margin: auto; }
             .header { border-bottom: 2px solid #FFA000; padding-bottom: 15px; margin-bottom: 25px; display: flex; justify-content: space-between; align-items: center; }
@@ -79,7 +94,6 @@ const BillingEstimate = () => {
             .section-title { font-size: 11px; text-transform: uppercase; color: #888; font-weight: bold; letter-spacing: 1px; margin-bottom: 10px; margin-top: 20px; }
             .task-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid #eee; font-size: 13px; }
             .check { color: #00C853; font-weight: bold; }
-            .followup { color: #E65100; font-weight: bold; }
             .total-row { display: flex; justify-content: space-between; font-size: 13px; padding: 5px 0; }
             .grand-total { font-size: 16px; font-weight: bold; color: #052355; border-top: 2px solid #FFA000; padding-top: 12px; margin-top: 8px; display: flex; justify-content: space-between; }
           </style>
@@ -89,23 +103,21 @@ const BillingEstimate = () => {
             <div>
               <div class="brand">NCC AMC Service Report</div>
               <div style="font-size: 11px; color: #666; margin-top: 3px;">
-                Plan: ${activeJob?.amcPlanName || 'AMC Gold Plan'} · ID: ${activeJob?.amcId || 'NCCAMC289412'}
+                Plan: ${invoiceText(amcPlanLabel)}${amcContractId ? ` · ID: ${invoiceText(String(amcContractId))}` : ''}
               </div>
             </div>
-            <div class="badge">VISIT ${activeJob?.amcVisitNumber || 2} OF ${activeJob?.amcVisitsTotal || 4}</div>
+            <div class="badge">VISIT ${invoiceText(String(amcVisitNo))}${amcVisitsTotal != null ? ` OF ${invoiceText(String(amcVisitsTotal))}` : ''}</div>
           </div>
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 12px; margin-bottom: 20px;">
-            <div><span style="color:#888; text-transform:uppercase; font-size:10px; font-weight:bold;">Customer</span><br/><strong>${activeJob?.customerName}</strong></div>
+            <div><span style="color:#888; text-transform:uppercase; font-size:10px; font-weight:bold;">Customer</span><br/><strong>${invoiceText(activeJob?.customerName || '—')}</strong></div>
             <div><span style="color:#888; text-transform:uppercase; font-size:10px; font-weight:bold;">Date</span><br/><strong>${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</strong></div>
-            <div><span style="color:#888; text-transform:uppercase; font-size:10px; font-weight:bold;">Appliance</span><br/><strong>${activeJob?.brand} ${activeJob?.model}</strong></div>
-            <div><span style="color:#888; text-transform:uppercase; font-size:10px; font-weight:bold;">Next Visit</span><br/><strong>September 2026</strong></div>
+            <div><span style="color:#888; text-transform:uppercase; font-size:10px; font-weight:bold;">Appliance</span><br/><strong>${invoiceText([activeJob?.brand, activeJob?.model || activeJob?.product].filter(Boolean).join(' ') || '—')}</strong></div>
+            <div><span style="color:#888; text-transform:uppercase; font-size:10px; font-weight:bold;">Next Visit</span><br/><strong>${invoiceText(amcNextVisitLabel)}</strong></div>
           </div>
-          <div class="section-title">Tasks Completed</div>
-          <div class="task-row"><span class="check">✓</span> Carbon Filter Checked & OK</div>
-          <div class="task-row"><span class="check">✓</span> TDS Level: 180 ppm (Normal Range)</div>
-          <div class="task-row"><span class="followup">↻</span> Water Flow Verified — Follow-up Clear</div>
+          <div class="section-title">Work Summary</div>
+          ${amcSummaryItems.map((line) => `<div class="task-row"><span class="check">✓</span> ${invoiceText(line)}</div>`).join('')}
           <div class="section-title" style="margin-top: 24px;">Additional Charges (Beyond AMC Scope)</div>
-          ${[...billedServices, ...billedParts].map((i) => `<div class="total-row"><span>${i.name}</span><span>₹${i.price}</span></div>`).join('')}
+          ${[...billedServices, ...billedParts].map((i) => `<div class="total-row"><span>${invoiceText(i.name)}</span><span>₹${i.price}</span></div>`).join('')}
           <div class="total-row"><span>GST on parts (${gstPercent}%)</span><span>₹${gst}</span></div>
           <div class="grand-total"><span>Customer Payable</span><span>₹${extrasGrandTotal}</span></div>
           <script>window.onload = function() { window.print(); }</script>
@@ -157,40 +169,39 @@ const BillingEstimate = () => {
       </div>
 
       {/* Main Billing Card Area */}
-      <div className="flex-1 p-3.5 flex flex-col gap-5 justify-start">
+      <div className="flex-1 p-3.5 sm:p-5 flex flex-col gap-5 justify-start max-w-2xl mx-auto w-full">
 
         {/* ── AMC: Service Report Card ───────────────────── */}
         {isAMC && (
           <>
             {/* Service Report Card */}
-            <div className="bg-amber-50 rounded-[2rem] border border-amber-200 shadow-sm p-4 text-left flex flex-col gap-3">
-              <div className="flex justify-between items-center">
-                <div>
-                  <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider">AMC Visit Service Report</span>
+            <div className="bg-amber-50 rounded-3xl sm:rounded-[2rem] border border-amber-200 shadow-sm p-4 sm:p-5 text-left flex flex-col gap-3">
+              <div className="flex flex-wrap justify-between items-start gap-2">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider">{amcPlanLabel} · Service Report</span>
                   <h3 className="text-sm font-semibold text-[#052355] mt-0.5">
-                    Visit {activeJob?.amcVisitNumber || 2} of {activeJob?.amcVisitsTotal || 4}
+                    Visit {amcVisitNo}{amcVisitsTotal != null ? ` of ${amcVisitsTotal}` : ''}
                   </h3>
                 </div>
-                <span className="text-[10px] bg-amber-100 text-amber-700 font-bold px-2.5 py-1 rounded-xl border border-amber-200">
-                  {activeJob?.amcVisitsRemaining ?? 3} visits left
-                </span>
+                {amcVisitsLeft != null && (
+                  <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-2.5 py-1 rounded-xl border border-amber-200 shrink-0">
+                    {amcVisitsLeft} {amcVisitsLeft === 1 ? 'visit' : 'visits'} left
+                  </span>
+                )}
               </div>
 
               <div className="flex flex-col gap-2 text-xs border-t border-amber-200 pt-3">
-                <div className="flex items-center gap-2 text-green-700">
-                  <span className="font-bold text-green-500">✓</span> Carbon Filter Checked & OK
-                </div>
-                <div className="flex items-center gap-2 text-green-700">
-                  <span className="font-bold text-green-500">✓</span> TDS Level: 180 ppm (Normal)
-                </div>
-                <div className="flex items-center gap-2 text-amber-700">
-                  <span className="font-bold text-amber-500">↻</span> Water Flow Verified — Follow-up Clear
-                </div>
+                {amcSummaryItems.map((line, idx) => (
+                  <div key={idx} className="flex items-start gap-2 text-slate-700">
+                    <span className="font-bold text-green-600 shrink-0">✓</span>
+                    <span className="leading-snug">{line}</span>
+                  </div>
+                ))}
               </div>
 
-              <div className="bg-white rounded-xl border border-amber-100 px-3 py-2 flex justify-between items-center text-xs mt-1">
+              <div className="bg-white rounded-xl border border-amber-100 px-3 py-2 flex flex-wrap justify-between items-center gap-2 text-xs mt-1">
                 <span className="text-slate-500 font-normal">Next Scheduled Visit</span>
-                <span className="font-semibold text-[#052355]">September 2026 (Visit 3)</span>
+                <span className="font-semibold text-[#052355]">{amcNextVisitLabel}</span>
               </div>
             </div>
 

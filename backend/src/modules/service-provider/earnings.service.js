@@ -5,11 +5,15 @@ import { Job } from './job.model.js';
 import { PlatformSettings } from '../super-admin/platformSettings.model.js';
 import { ServiceProvider } from './serviceProvider.model.js';
 import { PartnerWalletTransaction } from '../spare-parts/partnerWalletTransaction.model.js';
+import { AMCVisit } from '../warranty-amc-exchange/amcVisit.model.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { partnerB2b2cSummary } from '../partner-warranty/b2b2cPayout.service.js';
 import { parsePagination, paginationMeta } from '../../utils/pagination.js';
+import { getPartnerPayoutSettings, maskAccountNumber } from './partnerPayoutAdmin.service.js';
+import { initiateAutomatedPayout } from './payoutGateway.service.js';
+import { emit as emitNotification, emitToAdmins } from '../notifications/notification.service.js';
 
-const PLATFORM_FEE_PERCENT = 2; // flat fee on instant 'Quick' payouts; 'Invoice' payouts settle fee-free on the next billing cycle
+const round2 = (n) => Math.round(((Number(n) || 0) + Number.EPSILON) * 100) / 100;
 
 export async function getEarningsSummary(serviceProviderId) {
   return EarningsTally.findOneAndUpdate(
@@ -19,44 +23,185 @@ export async function getEarningsSummary(serviceProviderId) {
   );
 }
 
+/** Returns admin-configured withdrawal limits + partner's masked default payout account. */
+export async function getPartnerPayoutConfig(serviceProviderId) {
+  const [settings, sp] = await Promise.all([
+    getPartnerPayoutSettings(),
+    ServiceProvider.findById(serviceProviderId).select('payoutMethods').lean(),
+  ]);
+  const methods = sp?.payoutMethods || [];
+  const primary = methods.find((m) => m.isPrimary) || methods[0] || null;
+  return {
+    ...settings,
+    primaryAccount: primary ? {
+      type: primary.type,
+      name: primary.name || '',
+      holderName: primary.holderName || '',
+      ifsc: primary.ifsc || '',
+      upiId: primary.upiId || '',
+      detail: primary.detail || (primary.type === 'upi' ? primary.upiId : ''),
+    } : null,
+  };
+}
+
+function buildAccountSnapshotFromOverride(override) {
+  if (override.type === 'upi') {
+    const upiId = String(override.upiId || '').trim();
+    if (!upiId || !upiId.includes('@')) throw new ApiError(400, 'Enter a valid UPI ID (e.g. name@upi)');
+    return {
+      type: 'upi',
+      name: String(override.bankName || 'UPI').trim() || 'UPI',
+      holderName: String(override.holderName || '').trim(),
+      accountNo: '',
+      ifsc: '',
+      upiId,
+      detail: upiId,
+    };
+  }
+  const holderName = String(override.holderName || '').trim();
+  const bankName = String(override.bankName || 'Bank Account').trim() || 'Bank Account';
+  const accountNo = String(override.accountNo || '').replace(/\s+/g, '');
+  const ifsc = String(override.ifsc || '').trim().toUpperCase();
+  if (holderName.length < 2) throw new ApiError(400, 'Enter the account holder name');
+  if (!/^\d{6,20}$/.test(accountNo)) throw new ApiError(400, 'Enter a valid bank account number (6–20 digits)');
+  if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) throw new ApiError(400, 'Enter a valid 11-character IFSC code');
+  return {
+    type: 'bank',
+    name: bankName,
+    holderName,
+    accountNo,
+    ifsc,
+    upiId: '',
+    detail: `${bankName} ${maskAccountNumber(accountNo)}`,
+  };
+}
+
 /**
- * Debits EarningsTally.total then creates the Payout record — same
- * riskiest-first-plus-best-effort-compensation pattern as order.service.js,
- * since there's no multi-document transaction available locally (Phase 5's
- * documented, user-approved tradeoff).
+ * Debits EarningsTally.total atomically then creates a PENDING Payout record
+ * with a frozen accountSnapshot (no fake 'Settled' on Quick payouts).
+ * Admin settles via Super Admin → Finance → Partner Payouts (with real UTR),
+ * or rejects to automatically refund EarningsTally.total.
  */
-export async function requestPayout(serviceProviderId, { amount, payoutType = 'Quick' }) {
-  const serviceProvider = await ServiceProvider.findById(serviceProviderId);
+export async function requestPayout(serviceProviderId, { amount, payoutType = 'Invoice', idempotencyKey, accountOverride }) {
+  const settings = await getPartnerPayoutSettings();
+  const resolvedType = payoutType === 'Quick' ? 'Quick' : 'Invoice';
+
+  if (resolvedType === 'Quick' && !settings.quickPayoutEnabled) {
+    throw new ApiError(400, 'Instant Quick payout is currently disabled. Please use standard Bank / UPI withdrawal.');
+  }
+
+  const reqAmount = round2(amount);
+  if (!Number.isFinite(reqAmount) || reqAmount <= 0) {
+    throw new ApiError(400, 'Enter a valid withdrawal amount');
+  }
+  if (settings.minWithdrawalAmount > 0 && reqAmount < settings.minWithdrawalAmount) {
+    throw new ApiError(400, `Minimum withdrawal amount is ₹${settings.minWithdrawalAmount.toLocaleString('en-IN')}`);
+  }
+
+  if (idempotencyKey) {
+    const existing = await Payout.findOne({ serviceProvider: serviceProviderId, idempotencyKey });
+    if (existing) return existing;
+  }
+
+  // Explicitly select payoutMethods.accountNo so we can freeze the full account number for NCC Finance.
+  const serviceProvider = await ServiceProvider.findById(serviceProviderId).select('+payoutMethods.accountNo');
   if (!serviceProvider) throw new ApiError(404, 'Service Provider not found');
 
-  const primaryMethod = serviceProvider.payoutMethods.find((m) => m.isPrimary) || serviceProvider.payoutMethods[0];
-  if (!primaryMethod) throw new ApiError(400, 'No payout method on file — add one before requesting a payout');
+  let accountSnapshot;
+  if (accountOverride) {
+    accountSnapshot = buildAccountSnapshotFromOverride(accountOverride);
+    if (accountOverride.saveAsDefault) {
+      serviceProvider.payoutMethods.forEach((m) => { m.isPrimary = false; });
+      serviceProvider.payoutMethods.push({
+        type: accountSnapshot.type,
+        name: accountSnapshot.name,
+        holderName: accountSnapshot.holderName,
+        accountNo: accountSnapshot.accountNo,
+        ifsc: accountSnapshot.ifsc,
+        upiId: accountSnapshot.upiId,
+        detail: accountSnapshot.detail,
+        isPrimary: true,
+      });
+      await serviceProvider.save();
+    }
+  } else {
+    const primaryMethod = serviceProvider.payoutMethods.find((m) => m.isPrimary) || serviceProvider.payoutMethods[0];
+    if (!primaryMethod) throw new ApiError(400, 'No payout method on file — add your Bank or UPI details before withdrawing');
+    accountSnapshot = {
+      type: primaryMethod.type || 'bank',
+      name: primaryMethod.name || '',
+      holderName: primaryMethod.holderName || '',
+      accountNo: primaryMethod.accountNo || '',
+      ifsc: primaryMethod.ifsc || '',
+      upiId: primaryMethod.upiId || '',
+      detail: primaryMethod.detail || (primaryMethod.type === 'upi' ? primaryMethod.upiId : maskAccountNumber(primaryMethod.accountNo)),
+    };
+  }
 
-  const platformFee = payoutType === 'Quick' ? Math.round((amount * PLATFORM_FEE_PERCENT) / 100) : 0;
-  const netAmount = amount - platformFee;
+  const platformFee = resolvedType === 'Quick' ? Math.round((reqAmount * settings.quickPayoutFeePercent) / 100) : 0;
+  const netAmount = round2(reqAmount - platformFee);
 
   const updatedTally = await EarningsTally.findOneAndUpdate(
-    { serviceProvider: serviceProviderId, total: { $gte: amount } },
-    { $inc: { total: -amount } },
+    { serviceProvider: serviceProviderId, total: { $gte: reqAmount } },
+    { $inc: { total: -reqAmount } },
     { new: true },
   );
-  if (!updatedTally) throw new ApiError(400, 'Insufficient earnings balance for this payout amount');
+  if (!updatedTally) throw new ApiError(400, 'Insufficient earnings balance for this withdrawal amount');
 
+  let payout;
   try {
-    return await Payout.create({
+    payout = await Payout.create({
       serviceProvider: serviceProviderId,
-      baseAmount: amount,
+      baseAmount: reqAmount,
       platformFee,
       netAmount,
-      payoutType,
-      status: payoutType === 'Quick' ? 'Settled' : 'Pending',
-      creditedTo: primaryMethod.detail,
-      transactionId: `PAYOUT-${Date.now()}`,
+      payoutType: resolvedType,
+      status: 'Pending',
+      provider: 'manual',
+      creditedTo: accountSnapshot.detail,
+      accountSnapshot,
+      transactionId: '',
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+    });
+    await PartnerWalletTransaction.create({
+      serviceProvider: serviceProviderId,
+      type: 'WITHDRAWAL_REQUEST',
+      referenceId: `payout:${payout._id}`,
+      dedupeKey: `payout_req:${payout._id}`,
+      amount: -reqAmount,
+      balanceAfter: updatedTally.total,
+      description: `Withdrawal request of ₹${reqAmount} to ${accountSnapshot.detail || 'saved account'}`,
     });
   } catch (err) {
-    await EarningsTally.findOneAndUpdate({ serviceProvider: serviceProviderId }, { $inc: { total: amount } });
+    await EarningsTally.findOneAndUpdate({ serviceProvider: serviceProviderId }, { $inc: { total: reqAmount } }).catch(() => {});
+    if (err?.code === 11000 && idempotencyKey) {
+      const existing = await Payout.findOne({ serviceProvider: serviceProviderId, idempotencyKey });
+      if (existing) return existing;
+    }
     throw err;
   }
+
+  // Adapter hook (manual no-op today; RazorpayX tomorrow).
+  await initiateAutomatedPayout(payout).catch(() => {});
+
+  if (serviceProvider.user) {
+    await emitNotification('payout.update', {
+      user: serviceProvider.user,
+      id: String(payout._id),
+      title: `Withdrawal request submitted (₹${netAmount})`,
+      message: `Your withdrawal of ₹${netAmount} to ${accountSnapshot.detail || 'your payout account'} is under review by NCC Finance.`,
+      dedupeKey: `payout:${payout._id}:requested`,
+    }).catch(() => {});
+  }
+
+  await emitToAdmins('payout.admin', {
+    id: String(payout._id),
+    title: `Withdrawal request: ₹${netAmount}`,
+    message: `${serviceProvider.name || 'A partner'} requested a withdrawal of ₹${reqAmount}${platformFee > 0 ? ` (net ₹${netAmount})` : ''} to ${accountSnapshot.detail || 'their payout account'}.`,
+    cta: { label: 'Review Payouts', route: '/super-admin/partner-payouts' },
+  }).catch(() => {});
+
+  return payout;
 }
 
 export async function listPayouts(serviceProviderId, { status, page, limit, sort } = {}) {
@@ -65,7 +210,7 @@ export async function listPayouts(serviceProviderId, { status, page, limit, sort
 
   const { skip, limit: lim, page: pg, sort: sortObj } = parsePagination({ page, limit, sort });
   const [items, total] = await Promise.all([
-    Payout.find(query).sort(sortObj).skip(skip).limit(lim),
+    Payout.find(query).select('-accountSnapshot.accountNo').sort(sortObj).skip(skip).limit(lim),
     Payout.countDocuments(query),
   ]);
   return { items, meta: paginationMeta({ page: pg, limit: lim, total }) };
@@ -94,17 +239,22 @@ export async function listRecentEarnings(serviceProviderId, { page, limit } = {}
   ]);
 
   const jobIds = jobs.map((j) => j._id);
-  const incentiveRows = jobIds.length
-    ? await PartnerWalletTransaction.aggregate([
-        { $match: { serviceProvider: new mongoose.Types.ObjectId(serviceProviderId), job: { $in: jobIds }, type: 'SPARE_PARTS_INCENTIVE' } },
-        { $group: { _id: '$job', total: { $sum: '$amount' } } },
+  const [incentiveRows, amcVisits] = jobIds.length
+    ? await Promise.all([
+        PartnerWalletTransaction.aggregate([
+          { $match: { serviceProvider: new mongoose.Types.ObjectId(serviceProviderId), job: { $in: jobIds }, type: 'SPARE_PARTS_INCENTIVE' } },
+          { $group: { _id: '$job', total: { $sum: '$amount' } } },
+        ]),
+        AMCVisit.find({ job: { $in: jobIds } }).select('job payoutStatus partnerPayoutAmount').lean(),
       ])
-    : [];
+    : [[], []];
   const incentiveByJob = new Map(incentiveRows.map((r) => [String(r._id), Number(r.total || 0)]));
+  const amcVisitByJob = new Map(amcVisits.map((v) => [String(v.job), v]));
 
   const items = jobs.map((job) => {
     const servicePayout = Number(job.billingEstimate?.serviceProviderEarnings || 0);
     const sparePartsIncentive = incentiveByJob.get(String(job._id)) || 0;
+    const amcVisit = amcVisitByJob.get(String(job._id)) || null;
     return {
       id: job.id,
       title: job.serviceRequest?.category
@@ -120,6 +270,9 @@ export async function listRecentEarnings(serviceProviderId, { page, limit } = {}
       // B2B2C: paid by NCC's manual settlement, not from the balance.
       isB2B2C: Boolean(job.warrantyClaim),
       settlementStatus: job.warrantyClaim ? job.settlement?.status || 'unsettled' : null,
+      // AMC v2: unified wallet credit gated by Super Admin approval.
+      isAmcVisit: job.type === 'AMC Visit',
+      amcPayoutStatus: amcVisit?.payoutStatus && amcVisit.payoutStatus !== 'Not Due' ? amcVisit.payoutStatus : null,
     };
   });
 
@@ -236,6 +389,13 @@ export async function getServiceProviderAnalytics(serviceProviderId, { days = 30
  * work that has been completed but not yet withdrawn, which is what the two
  * cards on those screens are describing.
  */
+function startOfTodayIst(now = new Date()) {
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const istNow = new Date(now.getTime() + istOffsetMs);
+  istNow.setUTCHours(0, 0, 0, 0);
+  return new Date(istNow.getTime() - istOffsetMs);
+}
+
 export async function getEarningsBreakdown(serviceProviderId) {
   const [tally, paidOutRows, jobs, incentiveAgg] = await Promise.all([
     getEarningsSummary(serviceProviderId),
@@ -243,7 +403,7 @@ export async function getEarningsBreakdown(serviceProviderId) {
       { $match: { serviceProvider: new mongoose.Types.ObjectId(String(serviceProviderId)), status: 'Settled' } },
       { $group: { _id: null, base: { $sum: '$baseAmount' }, net: { $sum: '$netAmount' } } },
     ]),
-    Job.find({ serviceProvider: serviceProviderId, activeStep: 'completed' }).select('type billingEstimate warrantyClaim'),
+    Job.find({ serviceProvider: serviceProviderId, activeStep: 'completed' }).select('type billingEstimate warrantyClaim updatedAt'),
     PartnerWalletTransaction.aggregate([
       { $match: { serviceProvider: new mongoose.Types.ObjectId(String(serviceProviderId)), type: 'SPARE_PARTS_INCENTIVE' } },
       { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
@@ -255,13 +415,22 @@ export async function getEarningsBreakdown(serviceProviderId) {
   const b2b2c = await partnerB2b2cSummary(serviceProviderId);
   const sparePartsIncentive = Number(incentiveAgg[0]?.total || 0);
 
+  const todayStart = startOfTodayIst();
+  let todayEarnings = 0;
+  let completedToday = 0;
   const split = { quick: { amount: 0, jobs: 0 }, invoice: { amount: 0, jobs: 0 } };
   for (const job of jobs) {
     if (job.warrantyClaim) continue;
+    const jobEarn = job.billingEstimate?.serviceProviderEarnings || 0;
     const bucket = job.type === 'NCC Paid Service' ? split.quick : split.invoice;
-    bucket.amount += job.billingEstimate?.serviceProviderEarnings || 0;
+    bucket.amount += jobEarn;
     bucket.jobs += 1;
+    if (job.updatedAt && new Date(job.updatedAt) >= todayStart) {
+      todayEarnings += jobEarn;
+      completedToday += 1;
+    }
   }
+  todayEarnings = Math.round(todayEarnings * 100) / 100;
   split.quick.amount = Math.round((split.quick.amount + sparePartsIncentive) * 100) / 100;
 
   const holder = await ServiceProvider.findById(serviceProviderId).select('cashCollected cashRemitted').lean();
@@ -271,8 +440,8 @@ export async function getEarningsBreakdown(serviceProviderId) {
   const paidOut = paidOutRows[0]?.net || 0;
   return {
     available: tally.total,
-    today: tally.today,
-    completedToday: tally.completedToday,
+    today: todayEarnings,
+    completedToday,
     completedTotal: tally.completedTotal,
     paidOut,
     // Settled B2B2C money is already in `withdrawn` (as a settled Invoice payout).
