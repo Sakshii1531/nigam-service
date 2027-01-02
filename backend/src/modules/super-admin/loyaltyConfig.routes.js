@@ -16,7 +16,7 @@ import {
 import * as rewardsService from '../rewards-loyalty/rewards.service.js';
 
 export const loyaltyConfigRouter = Router();
-loyaltyConfigRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('settings'));
+loyaltyConfigRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess(['settings', 'mkt_rewards', 'mkt_referrals']));
 
 loyaltyConfigRouter.get('/milestones', async (req, res, next) => {
   try {

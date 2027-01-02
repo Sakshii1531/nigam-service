@@ -4,6 +4,7 @@ import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/a
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as tileService from './homeTile.service.js';
+import { CMS_CONTENT_PAGE_KEYS } from './adminPermissions.js';
 import {
   listTilesQuerySchema,
   createTileSchema,
@@ -13,7 +14,7 @@ import {
 } from './homeTile.validation.js';
 
 export const homeTileRouter = Router();
-const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('cms')];
+const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess(CMS_CONTENT_PAGE_KEYS)];
 
 // Public — the customer app reads these on the home screen, no auth.
 homeTileRouter.get('/', validate(listTilesQuerySchema, 'query'), async (req, res, next) => {

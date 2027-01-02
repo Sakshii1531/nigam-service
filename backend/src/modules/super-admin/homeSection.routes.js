@@ -4,10 +4,11 @@ import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/a
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as sectionService from './homeSection.service.js';
+import { CMS_CONTENT_PAGE_KEYS } from './adminPermissions.js';
 import { createSectionSchema, updateSectionSchema, reorderSectionsSchema, sectionIdParamSchema } from './homeSection.validation.js';
 
 export const homeSectionRouter = Router();
-const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('cms')];
+const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess(CMS_CONTENT_PAGE_KEYS)];
 const wrap = (fn) => async (req, res, next) => {
   try {
     await fn(req, res);

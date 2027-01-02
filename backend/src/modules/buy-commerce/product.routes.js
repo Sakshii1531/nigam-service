@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as productService from './product.service.js';
@@ -8,7 +8,7 @@ import { listProductsQuerySchema, adminListProductsQuerySchema, createProductSch
 
 export const productRouter = Router();
 
-const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN)];
+const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('products')];
 
 // Public — browsing products (new + refurbished) needs no login.
 productRouter.get('/', validate(listProductsQuerySchema, 'query'), async (req, res, next) => {

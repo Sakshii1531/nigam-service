@@ -47,6 +47,14 @@ const userSchema = new mongoose.Schema(
     employeeId: { type: String, trim: true },
     department: { type: String, trim: true },
 
+    // Internal Super Admin staff (`sub_admin`) org & geo scope.
+    // 'all' = All India (unrestricted); 'state' = multi-state (`states[]`);
+    // 'city' = specific cities (`zones[]`). Never affects super_admin/customer/provider/brand.
+    designation: { type: String, trim: true, default: '' },
+    scopeType: { type: String, enum: ['all', 'state', 'city'], default: 'all' },
+    states: { type: [String], default: [] },
+    zones: [{ type: mongoose.Schema.Types.ObjectId, ref: 'City' }],
+
     // RBAC assignment — the roles/permissions this user has, distinct from the coarse
     // `role` field above (which just says which of the 4 apps they log into).
     assignedRoles: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Role' }],

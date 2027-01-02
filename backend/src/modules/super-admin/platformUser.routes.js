@@ -8,7 +8,7 @@ import * as platformUserService from './platformUser.service.js';
 import { listUsersQuerySchema, updateStatusSchema, idParamSchema } from './platformUser.validation.js';
 
 export const platformUserRouter = Router();
-platformUserRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('requests'), mutationAudit({admin:true,prefix:'/users'}));
+platformUserRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess(['customers', 'requests']), mutationAudit({admin:true,prefix:'/users'}));
 
 platformUserRouter.get('/', validate(listUsersQuerySchema, 'query'), async (req, res, next) => {
   try {

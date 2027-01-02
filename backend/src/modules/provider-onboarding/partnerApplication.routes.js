@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
-import { requireAuth, requireRole, requireAsmPermission, requireAdminAccess } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { attachServiceProvider } from '../../middleware/serviceProvider.js';
 import { validate } from '../../middleware/validate.js';
 import { ok } from '../../utils/respond.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { upload } from '../shared/fileUpload.js';
+import { PARTNER_PAGE_KEYS } from '../super-admin/adminPermissions.js';
 import { DOCUMENTS } from './partnerApplication.js';
 import * as svc from './partnerApplication.service.js';
 import * as police from './policeVerification.service.js';
@@ -111,11 +112,16 @@ partnerApplicationRouter.get('/police', wrap(async (req, res) => ok(res, await p
 partnerApplicationRouter.post('/police', upload.single('file'), wrap(async (req, res) => ok(res, await police.uploadPolice(req.serviceProvider, req.file), {}, 201)));
 partnerApplicationRouter.get('/police/:submission', check(z.object({ submission: oid }), 'params'), wrap(async (req, res) => { res.set('Cache-Control', 'no-store'); ok(res, await police.ownPoliceFile(req.serviceProvider.id, req.params.submission)); }));
 
-// ── Super Admin / Area Service Manager ──────────────────────────────────────
+// ── Super Admin / Area Service Manager / Staff ──────────────────────────────
 export const servicePartnersRouter = Router();
-servicePartnersRouter.use(requireAuth, requireRole('super_admin', 'asm', 'onboarding_executive'), requireAsmPermission('techs:view'));
+servicePartnersRouter.use(requireAuth, requireRole('super_admin', 'sub_admin', 'asm', 'onboarding_executive'), (req, res, next) => {
+  if (req.user.role === 'asm' && !(req.user.permissions || []).includes('techs:view')) {
+    return next(new ApiError(403, 'Missing permission: techs:view'));
+  }
+  return requireAdminAccess(PARTNER_PAGE_KEYS)(req, res, next);
+});
 // Onboarding executives help with E-KYC only: no exports, verification or decisions.
-const officers = requireRole('super_admin', 'asm');
+const officers = requireRole('super_admin', 'sub_admin', 'asm');
 const listQuery = z.object({
   status: z.enum(['all', 'pending', 'active', 'inactive', 'rejected', 'incomplete']).optional(),
   assignee: text(30).optional(), followUp: z.enum(['due']).optional(), police: z.enum(['overdue', 'check', 'soon', 'all']).optional(),
@@ -134,7 +140,12 @@ servicePartnersRouter.get('/export', officers, validate(listQuery, 'query'), wra
   res.send(file.buffer);
 }));
 servicePartnersRouter.get('/ekyc/assignees', wrap(async (_req, res) => ok(res, await svc.ekycAssignees())));
-const helps = requireAsmPermission('techs:manage');
+const helps = (req, res, next) => {
+  if (req.user.role === 'asm' && !(req.user.permissions || []).includes('techs:manage')) {
+    return next(new ApiError(403, 'Missing permission: techs:manage'));
+  }
+  return requireAdminAccess(PARTNER_PAGE_KEYS, { action: 'manage' })(req, res, next);
+};
 servicePartnersRouter.post('/ekyc/request', helps, check(z.object({ ids: z.array(oid).min(1).max(500), message: text(500).optional() }).strict()), wrap(async (req, res) => ok(res, await svc.requestEkyc(req.body.ids, req.user, req.body.message))));
 servicePartnersRouter.post('/police/remind', officers, helps, check(z.object({ ids: z.array(oid).min(1).max(500), message: text(500).optional() }).strict()), wrap(async (req, res) => ok(res, await police.remindPolice(req.body.ids, req.user, req.body.message))));
 servicePartnersRouter.use('/:id', validate(z.object({ id: oid }).passthrough(), 'params'));
@@ -151,7 +162,7 @@ servicePartnersRouter.post('/:id/ekyc/contact/send', helps, check(ownContact), w
 servicePartnersRouter.post('/:id/ekyc/contact/verify', helps, check(ownContact.extend({ code })), wrap(async (req, res) => ok(res, await svc.assistedContactVerify(req.params.id, req.user, req.body))));
 servicePartnersRouter.get('/:id', wrap(async (req, res) => ok(res, await svc.adminProfile(req.params.id, req.user))));
 servicePartnersRouter.get('/:id/documents/:key/:side', docKey, wrap(async (req, res) => { res.set('Cache-Control', 'no-store'); ok(res, await svc.adminDocumentLink(req.params.id, req.user, req.params.key, req.params.side)); }));
-const manage = [officers, requireAsmPermission('techs:manage')];
+const manage = [officers, helps];
 const revision = z.number().int().min(0).optional();
 const reason = z.string().trim().min(3, 'Write a short reason').max(2000);
 servicePartnersRouter.post('/:id/documents/:key', manage, docKey, check(z.object({
@@ -165,7 +176,7 @@ servicePartnersRouter.get('/:id/police/:submission', officers, submission, wrap(
 servicePartnersRouter.post('/:id/police/:submission', manage, submission, check(z.object({ action: z.enum(['accept', 'reupload']), message: text(1000).optional() }).strict()), wrap(async (req, res) => { await police.reviewPolice(req.params.id, req.user, req.params.submission, req.body); ok(res, await svc.adminProfile(req.params.id, req.user)); }));
 servicePartnersRouter.post('/:id/checks/:key', manage, check(z.object({ revision, action: z.enum(['verify', 'reject']), note: text(1000).optional() }).strict()), wrap(async (req, res) => ok(res, await svc.reviewCheck(req.params.id, req.user, req.params.key, req.body))));
 servicePartnersRouter.post('/:id/skills', manage, check(z.object({ revision, categoryDecisions: z.array(z.object({ category: oid, approved: z.boolean(), reason: z.string().trim().min(2, 'Give a reason for each category').max(500) }).strict()).min(1) }).strict()), wrap(async (req, res) => ok(res, await svc.reviewSkills(req.params.id, req.user, req.body))));
-servicePartnersRouter.post('/:id/categories', requireRole('super_admin'), check(z.object({ revision, categories: z.array(oid).min(1, 'Keep at least one service category').max(50), note: text(500).optional() }).strict()), wrap(async (req, res) => ok(res, await svc.setCategories(req.params.id, req.user, req.body))));
+servicePartnersRouter.post('/:id/categories', requireRole('super_admin', 'sub_admin'), requireAdminAccess(PARTNER_PAGE_KEYS, { action: 'manage' }), check(z.object({ revision, categories: z.array(oid).min(1, 'Keep at least one service category').max(50), note: text(500).optional() }).strict()), wrap(async (req, res) => ok(res, await svc.setCategories(req.params.id, req.user, req.body))));
 servicePartnersRouter.post('/:id/interview', manage, check(z.object({ revision, interviewAt: z.coerce.date().optional(), notes: text(4000).optional() }).strict().refine(v => v.interviewAt || v.notes, 'Enter an interview time or notes')), wrap(async (req, res) => ok(res, await svc.recordInterview(req.params.id, req.user, req.body))));
 servicePartnersRouter.post('/:id/decision', manage, check(z.object({ revision, action: z.enum(['request_correction', 'recommend', 'approve', 'reject']), reason, approvedCategories: z.array(oid).optional() }).strict()), wrap(async (req, res) => ok(res, await svc.decideApplication(req.params.id, req.user, req.body))));
 

@@ -1,14 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as payouts from './b2b2cPayout.service.js';
 
 // Super Admin — /api/v1/super-admin/b2b2c-payouts (docs/partner-warranty Phase 11).
 export const adminB2b2cPayoutRouter = Router();
-adminB2b2cPayoutRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+adminB2b2cPayoutRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('b2b2c_payouts'));
 
 const objectId = z.string().regex(/^[a-f0-9]{24}$/i, 'Invalid id');
 const handle = (fn) => async (req, res, next) => {

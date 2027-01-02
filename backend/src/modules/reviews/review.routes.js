@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireBrandPermission } from '../brand-crm/brandPermission.middleware.js';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireBrandScope, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireBrandScope, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import * as reviewService from './review.service.js';
 import { Review } from './review.model.js';
@@ -19,7 +19,7 @@ import {
 export const reviewRouter = Router();
 
 // ─── Super Admin: FeaturedReview CRUD ────────────────────────────────────────
-reviewRouter.get('/featured-admin', requireAuth, requireRole('super_admin'), async (req, res, next) => {
+reviewRouter.get('/featured-admin', requireAuth, requireRole('super_admin', 'sub_admin'), requireAdminAccess('cust_reviews'), async (req, res, next) => {
   try {
     ok(res, await reviewService.listAdminFeaturedReviews());
   } catch (err) {
@@ -27,7 +27,7 @@ reviewRouter.get('/featured-admin', requireAuth, requireRole('super_admin'), asy
   }
 });
 
-reviewRouter.post('/featured-admin', requireAuth, requireRole('super_admin'), validate(createFeaturedReviewSchema), async (req, res, next) => {
+reviewRouter.post('/featured-admin', requireAuth, requireRole('super_admin', 'sub_admin'), requireAdminAccess('cust_reviews'), validate(createFeaturedReviewSchema), async (req, res, next) => {
   try {
     created(res, await reviewService.createAdminFeaturedReview(req.body));
   } catch (err) {
@@ -35,7 +35,7 @@ reviewRouter.post('/featured-admin', requireAuth, requireRole('super_admin'), va
   }
 });
 
-reviewRouter.patch('/featured-admin/:id', requireAuth, requireRole('super_admin'), validate(idParamSchema, 'params'), validate(updateFeaturedReviewSchema), async (req, res, next) => {
+reviewRouter.patch('/featured-admin/:id', requireAuth, requireRole('super_admin', 'sub_admin'), requireAdminAccess('cust_reviews'), validate(idParamSchema, 'params'), validate(updateFeaturedReviewSchema), async (req, res, next) => {
   try {
     ok(res, await reviewService.updateAdminFeaturedReview(req.params.id, req.body));
   } catch (err) {
@@ -43,7 +43,7 @@ reviewRouter.patch('/featured-admin/:id', requireAuth, requireRole('super_admin'
   }
 });
 
-reviewRouter.delete('/featured-admin/:id', requireAuth, requireRole('super_admin'), validate(idParamSchema, 'params'), async (req, res, next) => {
+reviewRouter.delete('/featured-admin/:id', requireAuth, requireRole('super_admin', 'sub_admin'), requireAdminAccess('cust_reviews'), validate(idParamSchema, 'params'), async (req, res, next) => {
   try {
     ok(res, await reviewService.deleteAdminFeaturedReview(req.params.id));
   } catch (err) {

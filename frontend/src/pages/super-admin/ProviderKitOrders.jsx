@@ -262,7 +262,7 @@ export default function ProviderKitOrders({ joiningKitOnly = false }) {
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'super_admin';
   const perms = user?.permissions || [];
-  const canFulfil = isSuperAdmin || perms.includes('joining_kit_orders:manage') || perms.includes('sp_onboarding:manage');
+  const canFulfil = isSuperAdmin || perms.includes('provider_kit_orders:manage') || perms.includes('joining_kit_orders:manage') || perms.includes('sp_onboarding:manage');
   const canRefundOrException = isSuperAdmin;
 
   const [orders, setOrders] = useState([]);

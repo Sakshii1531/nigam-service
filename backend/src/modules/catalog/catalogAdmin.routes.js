@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as admin from './catalogAdmin.service.js';
@@ -32,7 +32,7 @@ import {
 // Super-admin Master Service & Offering Catalogue — /api/v1/super-admin/catalogue.
 // Gated on the super-admin role like the other super-admin modules.
 export const catalogAdminRouter = Router();
-catalogAdminRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+catalogAdminRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('master_cat'));
 
 /** Route handler → promise; errors go to the central handler. */
 const handle = (fn, respond = ok) => async (req, res, next) => {

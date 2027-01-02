@@ -6,6 +6,8 @@ import { ApiError } from '../../middleware/errorHandler.js';
 import { ROLES } from '../../config/constants.js';
 import * as adminServiceProviderService from './adminServiceProvider.service.js';
 import { areaOfUser } from './asmArea.js';
+import { resolveStaffArea } from './staffScope.js';
+import { PARTNER_PAGE_KEYS } from './adminPermissions.js';
 import * as cityChangeService from '../service-provider/cityChange.service.js';
 import {
   changeServiceProviderCitySchema,
@@ -20,7 +22,7 @@ export const adminServiceProviderRouter = Router();
 // ASM as well as super-admin: an ASM manages the service providers in their
 // own zone (verify/approve/suspend, view documents) — the same actions
 // super-admin already had, just scoped. Delete stays super-admin-only below.
-adminServiceProviderRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN, ROLES.ASM), requireAdminAccess('sp_all'));
+adminServiceProviderRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN, ROLES.ASM), requireAdminAccess(PARTNER_PAGE_KEYS));
 
 /**
  * An ASM's calls get pinned to their own zone; a super-admin's don't. Resolves
@@ -30,10 +32,17 @@ adminServiceProviderRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES
  * ref never resolved still matches by their typed city name.
  */
 export async function scopeCityForCaller(req) {
-  if (req.user.role !== ROLES.ASM) return undefined;
-  const area = await areaOfUser(req.user.id);
-  if (!area) throw new ApiError(404, 'ASM profile not found for this account');
-  return { ids: area.ids, names: area.names };
+  if (req.user.role === ROLES.ASM) {
+    const area = await areaOfUser(req.user.id);
+    if (!area) throw new ApiError(404, 'ASM profile not found for this account');
+    return { ids: area.ids, names: area.names };
+  }
+  if (req.user.role === ROLES.SUB_ADMIN) {
+    const area = await resolveStaffArea(req.user);
+    if (!area) return undefined;
+    return { ids: area.ids, names: area.names };
+  }
+  return undefined;
 }
 
 adminServiceProviderRouter.get('/', requireAsmPermission('techs:view'), validate(listServiceProvidersQuerySchema, 'query'), async (req, res, next) => {

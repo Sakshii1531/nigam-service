@@ -36,6 +36,7 @@ import {
 import { POLICE_BASE_EXPR, policeMatch, policeView } from './policeVerification.js';
 import { adminPolice } from './policeVerification.service.js';
 import { areaOfUser, asmForCity, asmsByCity, partnerInArea, cityIdsOf } from '../super-admin/asmArea.js';
+import { resolveStaffArea } from '../super-admin/staffScope.js';
 
 const ROLE = ROLES.SERVICE_PROVIDER;
 const PURPOSE = 'partner_contact';
@@ -849,10 +850,18 @@ const statusExpr = { $switch: { branches: [
 ], default: 'Pending' } };
 
 async function scopeMatch(actor) {
-  if (actor.role !== 'asm') return {};
-  const area = await areaOfUser(actor.id);
-  if (!area) throw new ApiError(403, 'No area is set up for your account');
-  return partnerInArea(area);
+  if (actor.role === 'asm') {
+    const area = await areaOfUser(actor.id);
+    if (!area) throw new ApiError(403, 'No area is set up for your account');
+    return partnerInArea(area);
+  }
+  if (actor.role === 'sub_admin') {
+    const area = await resolveStaffArea(actor);
+    if (!area) return {};
+    if (!area.ids.length) return { _id: null };
+    return partnerInArea(area);
+  }
+  return {};
 }
 async function buildPipeline(actor, f = {}) {
   const pre = [await scopeMatch(actor)];

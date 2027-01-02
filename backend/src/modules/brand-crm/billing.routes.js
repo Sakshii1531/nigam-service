@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { requireAuth, requireRole, requirePermission } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
+import { ROLES } from '../../config/constants.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { ok } from '../../utils/respond.js';
 import { Brand } from '../super-admin/brand.model.js';
@@ -20,7 +21,7 @@ const wrap = fn => async (req, res, next) => {
 };
 function router(admin = false) {
   const r = Router();
-  if (admin) r.use(requireAuth, requireRole('super_admin'), requirePermission('billing:manage'));
+  if (admin) r.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('brand_billing'));
   r.use((req, res, next) => {
     try {
       req.query = z.object({

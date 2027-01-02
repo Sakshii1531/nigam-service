@@ -1,7 +1,7 @@
 import {TICKET_SOURCES,TICKET_PRIORITIES,WARRANTY_STATUSES,JOB_STAGES} from './ticketConstants.js';
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as admin from './adminClaim.service.js';
@@ -19,7 +19,7 @@ import {
 
 // Super Admin — /api/v1/super-admin/warranty-claims (docs/partner-warranty Phase 8).
 export const adminWarrantyClaimRouter = Router();
-adminWarrantyClaimRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+adminWarrantyClaimRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('warranty_tickets'));
 
 const handle = (fn) => async (req, res, next) => {
   try {

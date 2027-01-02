@@ -4,6 +4,7 @@ import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/a
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as cmsService from './cms.service.js';
+import { CMS_CONTENT_PAGE_KEYS } from './adminPermissions.js';
 import {
   createBannerSchema,
   updateBannerSchema,
@@ -29,7 +30,7 @@ import {
 } from './cms.validation.js';
 
 export const cmsRouter = Router();
-const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('cms')];
+const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess([...CMS_CONTENT_PAGE_KEYS, 'partner_skills', 'partner_settings'])];
 
 // Banners
 cmsRouter.get('/banners', validate(listBannersQuerySchema, 'query'), async (req, res, next) => {

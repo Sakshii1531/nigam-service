@@ -8,7 +8,7 @@ import * as adminPayouts from './partnerPayoutAdmin.service.js';
 
 // Super Admin — /api/v1/super-admin/partner-payouts
 export const adminPartnerPayoutRouter = Router();
-adminPartnerPayoutRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('transactions'));
+adminPartnerPayoutRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess(['partner_payouts', 'transactions']));
 
 const oid = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid payout id');
 const wrap = (fn) => async (req, res, next) => {

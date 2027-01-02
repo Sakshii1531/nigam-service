@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { attachServiceProvider } from '../../middleware/serviceProvider.js';
 import { validate } from '../../middleware/validate.js';
 import { ok, created } from '../../utils/respond.js';
@@ -42,7 +42,7 @@ const questionSchema = z.object({
   .refine((q) => new Set(q.options.map((o) => o.toLowerCase())).size === q.options.length, { message: 'Each option must be different', path: ['options'] });
 
 export const adminSkillCertificationRouter = Router();
-adminSkillCertificationRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+adminSkillCertificationRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('partner_skills'));
 adminSkillCertificationRouter.get('/categories', wrap(() => service.adminCategories()));
 adminSkillCertificationRouter.put('/categories/:id/assessment', idParam, validate(assessmentSchema), wrap((req) => service.updateAssessment(req.params.id, req.body, req.user.id)));
 adminSkillCertificationRouter.get('/categories/:id/questions', idParam, wrap((req) => service.listQuestions(req.params.id)));

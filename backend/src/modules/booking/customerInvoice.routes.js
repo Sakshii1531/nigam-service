@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import { ROLES } from '../../config/constants.js';
 import { ok } from '../../utils/respond.js';
@@ -7,7 +7,7 @@ import { CustomerInvoice } from './customerInvoice.model.js';
 import * as invoices from './customerInvoice.service.js';
 const handle=fn=>async(req,res,next)=>{try{await fn(req,res);}catch(error){next(error);}};
 export const customerInvoiceAdminRouter=Router();
-customerInvoiceAdminRouter.use(requireAuth,requireRole(ROLES.SUPER_ADMIN));
+customerInvoiceAdminRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('billing'));
 customerInvoiceAdminRouter.get('/settings',handle(async(req,res)=>ok(res,await invoices.invoiceSettings())));
 customerInvoiceAdminRouter.put('/settings',validate(invoices.issuerSchema),handle(async(req,res)=>ok(res,await invoices.saveInvoiceSettings(req.body,req.user.id))));
 customerInvoiceAdminRouter.get('/',handle(async(req,res)=>ok(res,await invoices.invoiceQueue())));

@@ -11,6 +11,9 @@ const roleSchema = new mongoose.Schema(
     scope: { type: String, enum: ['platform', 'brand'], required: true, index: true },
     brand: { type: mongoose.Schema.Types.ObjectId, ref: 'Brand', default: null, index: true },
     permissions: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Permission' }],
+    department: { type: String, trim: true, default: '' },
+    designation: { type: String, trim: true, default: '' },
+    description: { type: String, trim: true, default: '' },
     icon: String,
     color: String,
     // Which brand role template (brand-crm/permissions.js ROLE_TEMPLATES) this

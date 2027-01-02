@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { randomBytes, createHash } from 'node:crypto';
 import { z } from 'zod';
 import { ApiKey, INTAKE_SCOPES } from './apiKey.model.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { actorFromReq } from './actor.js';
 import { recordAction } from '../shared/auditLog.js';
@@ -15,7 +15,7 @@ const view = k => ({ id: String(k._id), name: k.name, prefix: k.prefix, scopes: 
   lastUsedAt: k.lastUsedAt || null, revokedAt: k.revokedAt || null, createdAt: k.createdAt });
 export function apiKeyRouter({ platform = false } = {}) {
   const router = Router();
-  if (platform) router.use(requireAuth, requireRole('super_admin'));
+  if (platform) router.use(requireAuth, requireRole('super_admin', 'sub_admin'), requireAdminAccess('brands'));
   const handle = fn => async (req,res,next) => { try { await fn(req,res); } catch(e) { next(e.name==='ZodError' ? new ApiError(400,'Validation failed',e.flatten()) : e); } };
   const tenant = req => platform ? null : req.user.brand;
   const audit = async (req, key, action, before) => recordAction({ brand: tenant(req), entityType: 'api_key', entityId: key._id,

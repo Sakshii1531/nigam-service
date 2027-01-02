@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
 import rateLimit from 'express-rate-limit';
-import { requireAuth, requireRole, optionalAuth } from '../../middleware/auth.js';
+import { requireAuth, requireRole, optionalAuth, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as catalogService from './catalog.service.js';
@@ -25,7 +25,7 @@ import {
 
 export const catalogRouter = Router();
 
-const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN)];
+const requireAdmin = [requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('master_cat')];
 
 // Public — the customer app browses the catalog without needing to be logged in.
 catalogRouter.get('/categories', async (req, res, next) => {

@@ -8,6 +8,7 @@ import { getIO } from '../../sockets/io.js';
 import { eligibilityFor } from './eligibility.service.js';
 import { canOrderKit } from './partnerApplication.js';
 import { areaOfUser, asmForCity } from '../super-admin/asmArea.js';
+import { resolveStaffArea } from '../super-admin/staffScope.js';
 
 export async function scopedProvider(id, actor, session = null) {
   const actorUser = await User.findById(actor.id).select('status role').session(session);
@@ -17,6 +18,10 @@ export async function scopedProvider(id, actor, session = null) {
   if (actor.role === 'asm') {
     const area = await areaOfUser(actor.id, session);
     if (!area || !area.ids.includes(String(provider.city))) throw new ApiError(404, 'Service provider not found');
+  }
+  if (actor.role === 'sub_admin') {
+    const area = await resolveStaffArea(actor);
+    if (area && !area.ids.includes(String(provider.city))) throw new ApiError(404, 'Service provider not found');
   }
   if (actor.role === 'service_provider' && String(provider.user) !== String(actor.id)) throw new ApiError(404, 'Service provider not found');
   return provider;

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ROLES } from '../../config/constants.js';
 import { Brand } from '../super-admin/brand.model.js';
 import { ApiError } from '../../middleware/errorHandler.js';
@@ -15,7 +15,7 @@ import * as service from './warrantyPolicy.service.js';
 function createPolicyRouter(admin = false) {
 const warrantyPolicyRouter=Router({ mergeParams: true });
 if (admin) {
-  warrantyPolicyRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+  warrantyPolicyRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('brands'));
   warrantyPolicyRouter.use(validate(z.object({ brandId: id }), 'params'), async (req, res, next) => {
     try {
       if (!await Brand.exists({ _id: req.params.brandId })) throw new ApiError(404, 'Brand not found');

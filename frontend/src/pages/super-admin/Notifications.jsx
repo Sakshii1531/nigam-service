@@ -21,11 +21,15 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
 import { useNotifications } from '../../context/NotificationContext';
+import { useAuth } from '../../context/AuthContext';
 
 const Notifications = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const perms = user?.permissions || [];
+  const canBroadcast = user?.role === 'super_admin' || perms.includes('push_notifications:view') || perms.includes('push_notifications:manage');
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = searchParams.get('tab') === 'inbox' ? 'inbox' : 'broadcast';
+  const activeTab = !canBroadcast ? 'inbox' : (searchParams.get('tab') === 'inbox' ? 'inbox' : 'broadcast');
   const { unreadCount, refreshUnread, markedRead, subscribe } = useNotifications();
 
   const [title, setTitle] = useState('');
@@ -85,8 +89,8 @@ const Notifications = () => {
     }
   }, []);
 
-  useEffect(() => { loadLogs(); }, [loadLogs]);
-  useEffect(() => { loadStats(target); }, [loadStats, target]);
+  useEffect(() => { if (canBroadcast) loadLogs(); }, [canBroadcast, loadLogs]);
+  useEffect(() => { if (canBroadcast) loadStats(target); }, [canBroadcast, loadStats, target]);
 
   const loadInbox = React.useCallback(async (page = inboxPage, filter = inboxFilter) => {
     setInboxLoading(true);
@@ -230,7 +234,10 @@ const Notifications = () => {
       {/* Main Content */}
       <div className="flex-1 ml-64 min-h-screen flex flex-col min-w-0">
         {/* Topbar */}
-        <Topbar title="Broadcast & Push Notification Center" subtitle="Send real-time alerts, push notifications, and WhatsApp updates to clients, service providers, and brand managers" />
+        <Topbar
+          title={canBroadcast ? 'Broadcast & Push Notification Center' : 'My Notifications'}
+          subtitle={canBroadcast ? 'Send real-time alerts, push notifications, and WhatsApp updates to clients, service providers, and brand managers' : 'Alerts, partner applications, and system updates sent to your admin account'}
+        />
 
         {/* Body */}
         <div className="p-6 space-y-6 flex-1 flex flex-col text-left">
@@ -255,16 +262,18 @@ const Notifications = () => {
                   </span>
                 )}
               </button>
-              <button
-                type="button"
-                onClick={() => setSearchParams({}, { replace: true })}
-                className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
-                  activeTab === 'broadcast' ? 'bg-[#0D47A1] text-white' : 'text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <Send className="h-4 w-4" />
-                Broadcast & Push
-              </button>
+              {canBroadcast && (
+                <button
+                  type="button"
+                  onClick={() => setSearchParams({}, { replace: true })}
+                  className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                    activeTab === 'broadcast' ? 'bg-[#0D47A1] text-white' : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <Send className="h-4 w-4" />
+                  Broadcast & Push
+                </button>
+              )}
             </div>
           </div>
 

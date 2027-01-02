@@ -17,6 +17,14 @@ platformRoleRouter.get('/permission-catalog', async (req, res, next) => {
   }
 });
 
+platformRoleRouter.get('/meta', async (req, res, next) => {
+  try {
+    ok(res, platformRoleService.getRoleMeta());
+  } catch (err) {
+    next(err);
+  }
+});
+
 platformRoleRouter.get('/permissions', async (req, res, next) => {
   try {
     ok(res, await platformRoleService.listPermissions());

@@ -16,7 +16,7 @@ platformSettingsRouter.get('/public', async (req, res, next) => {
   }
 });
 
-platformSettingsRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('settings'));
+platformSettingsRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess(['settings', 'partner_settings', 'payouts_advance']));
 
 platformSettingsRouter.get('/', async (req, res, next) => {
   try {

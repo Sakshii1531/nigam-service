@@ -7,7 +7,7 @@ import { ROLES } from '../../config/constants.js';
 import * as adminAmcService from './adminAmc.service.js';
 
 export const adminAmcRouter = Router();
-adminAmcRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('amc_orders'));
+adminAmcRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess(['amc_orders', 'amc_plans']));
 
 const listQuerySchema = z.object({
   status: z.enum(['Pending Activation', 'Active', 'Expiring Soon', 'Expired', 'Cancelled']).optional(),

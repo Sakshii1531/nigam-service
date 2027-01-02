@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole, requireBrandScope } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireBrandScope, requireAdminAccess } from '../../middleware/auth.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import { WARRANTY_EVENT_TYPES } from './domainEvent.model.js';
@@ -38,7 +38,7 @@ brandWarrantyWebhookRouter.post('/test', handle((req) => webhooks.sendTestPing(r
 
 // Super Admin — /api/v1/super-admin/warranty-webhooks
 export const adminWarrantyWebhookRouter = Router();
-adminWarrantyWebhookRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+adminWarrantyWebhookRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('warranty_webhooks'));
 const listSchema = z.object({
   brand: z.string().regex(/^[a-f0-9]{24}$/i).optional(),
   status: z.enum(['pending', 'delivered', 'failed', 'skipped']).optional(),

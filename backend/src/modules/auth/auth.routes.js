@@ -165,6 +165,18 @@ authRouter.get('/me', requireAuth, async (req, res, next) => {
         brandRoles: access?.roles || [],
       });
     }
+    if (user.role === ROLES.SUB_ADMIN) {
+      return ok(res, {
+        ...userObj,
+        permissions: req.user.permissions || [],
+        staffRoles: req.user.roles || [],
+        department: req.user.department || '',
+        designation: req.user.designation || '',
+        scopeType: req.user.scopeType || 'all',
+        states: req.user.states || [],
+        zones: req.user.zones || [],
+      });
+    }
     ok(res, { ...userObj, permissions: req.user.permissions });
   } catch (err) {
     next(err);

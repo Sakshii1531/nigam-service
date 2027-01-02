@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { attachServiceProvider } from '../../middleware/serviceProvider.js';
 import { validate } from '../../middleware/validate.js';
 import { created, ok } from '../../utils/respond.js';
@@ -55,7 +55,7 @@ partnerGrowthRouter.get('/claims/:id/documents/:documentId', documentParam, wrap
 // ─── Super admin: /api/v1/super-admin/partner-growth ──────────────────────
 
 export const adminPartnerGrowthRouter = Router();
-adminPartnerGrowthRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+adminPartnerGrowthRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('partner_growth'));
 
 const rankSchema = z.object({
   key: text(60).optional(),

@@ -1,11 +1,14 @@
 import { verifyAccessToken } from '../modules/auth/tokens.js';
 import { ApiError } from './errorHandler.js';
 import { auditContext } from '../modules/shared/auditContext.js';
+import { loadStaffAccess } from '../modules/super-admin/staffScope.js';
 
-/** Verifies the JWT access token and attaches { id, role, brand, permissions } to
- * req.user — stateless (no DB hit), so permissions reflect a snapshot from token
- * issuance time (stale for up to JWT_ACCESS_EXPIRES_IN, currently 15m). */
-export function requireAuth(req, res, next) {
+/** Verifies the JWT access token and attaches req.user.
+ * For `sub_admin` staff accounts, permissions & geo-scope are loaded live from
+ * MongoDB (matching brand_admin's live model) so role updates, revocations, or
+ * account suspensions apply immediately on the very next request — zero 15-min
+ * stale JWT window. All other roles remain stateless (zero extra DB hit). */
+export async function requireAuth(req, res, next) {
   let token = '';
   const header = req.headers.authorization || '';
   const [scheme, parsedToken] = header.split(' ');
@@ -20,13 +23,40 @@ export function requireAuth(req, res, next) {
     return next(new ApiError(401, 'Missing or malformed Authorization header or token query parameter'));
   }
 
+  let payload;
   try {
-    const payload = verifyAccessToken(token);
-    req.user = { id: payload.sub, role: payload.role, brand: payload.brand, permissions: payload.permissions || [], mustChangePassword: Boolean(payload.mustChangePassword) };
-    next();
+    payload = verifyAccessToken(token);
   } catch (_err) {
-    next(new ApiError(401, 'Invalid or expired access token'));
+    return next(new ApiError(401, 'Invalid or expired access token'));
   }
+
+  if (payload.role === 'sub_admin') {
+    try {
+      const live = await loadStaffAccess(payload.sub);
+      if (!live) {
+        return next(new ApiError(401, 'Staff account is inactive or no longer authorized'));
+      }
+      req.user = {
+        id: payload.sub,
+        role: payload.role,
+        brand: payload.brand,
+        permissions: live.permissions,
+        roles: live.roles,
+        department: live.department,
+        designation: live.designation,
+        scopeType: live.scopeType,
+        states: live.states,
+        zones: live.zones,
+        mustChangePassword: live.mustChangePassword,
+      };
+      return next();
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  req.user = { id: payload.sub, role: payload.role, brand: payload.brand, permissions: payload.permissions || [], mustChangePassword: Boolean(payload.mustChangePassword) };
+  next();
 }
 
 /** Like requireAuth, but never rejects: a valid token attaches req.user, a

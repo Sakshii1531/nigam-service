@@ -18,15 +18,17 @@ const revenueTrendQuerySchema = z.object({
 });
 
 export const analyticsRouter = Router();
-analyticsRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('revenue'));
+analyticsRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN));
 
-analyticsRouter.get('/dashboard', async (req, res, next) => {
+analyticsRouter.get('/dashboard', requireAdminAccess(['dashboard', 'revenue'], { action: 'view' }), async (req, res, next) => {
   try {
     ok(res, await analyticsService.getDashboard());
   } catch (err) {
     next(err);
   }
 });
+
+analyticsRouter.use(requireAdminAccess('revenue'));
 
 analyticsRouter.get('/reports', validate(reportsQuerySchema, 'query'), async (req, res, next) => {
   try {

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireBrandPermission } from '../brand-crm/brandPermission.middleware.js';
 import { z } from 'zod';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole, requireBrandScope } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireBrandScope, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import { Brand } from '../super-admin/brand.model.js';
@@ -32,7 +32,8 @@ exchangeRouter.get('/question-sets/:category', validate(categoryParamSchema, 'pa
 
 exchangeRouter.post(
   '/question-sets',
-  requireRole(ROLES.SUPER_ADMIN),
+  requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN),
+  requireAdminAccess('store_orders'),
   validate(createQuestionSetSchema),
   async (req, res, next) => {
     try {
@@ -97,7 +98,7 @@ exchangeRouter.get('/requests/:id', validate(idParamSchema, 'params'), async (re
 
 // ── Exchange merchandising config ─────────────────────────────────────────────
 
-const requireAdmin = requireRole(ROLES.SUPER_ADMIN);
+const requireAdmin = [requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('store_orders')];
 
 exchangeRouter.get('/question-sets', async (req, res, next) => {
   try {

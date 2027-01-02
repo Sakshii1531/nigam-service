@@ -75,13 +75,13 @@ const isJoiningKitOrder = order => Boolean(order?.items?.some(i => i.qualifiesFo
 export function isJoiningKitOnlyActor(actor) {
   if (actor?.role !== 'sub_admin') return false;
   const perms = actor.permissions || [];
-  return !perms.includes('sp_onboarding:view') && !perms.includes('sp_onboarding:manage');
+  return !['sp_onboarding:view', 'sp_onboarding:manage', 'provider_kit_orders:view', 'provider_kit_orders:manage'].some(k => perms.includes(k));
 }
 function hasAdminKitManage(actor) {
   if (actor?.role === 'super_admin') return true;
   if (actor?.role !== 'sub_admin') return false;
   const perms = actor.permissions || [];
-  return perms.includes('joining_kit_orders:manage') || perms.includes('sp_onboarding:manage');
+  return ['joining_kit_orders:manage', 'provider_kit_orders:manage', 'sp_onboarding:manage'].some(k => perms.includes(k));
 }
 function assertJoiningKitScope(order, actor) {
   if (isJoiningKitOnlyActor(actor) && !isJoiningKitOrder(order)) {

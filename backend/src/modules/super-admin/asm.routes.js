@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import * as asmService from './asm.service.js';
@@ -21,7 +21,7 @@ asmRouter.get('/me', requireAuth, requireRole(ROLES.ASM), async (req, res, next)
   }
 });
 
-asmRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+asmRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('asm_mgmt'));
 
 // The permission checkboxes, module by module.
 asmRouter.get('/permissions', (_req, res) => ok(res, ASM_PERMISSIONS.map(({ key, module, level, description }) => ({ key, module, level, description }))));

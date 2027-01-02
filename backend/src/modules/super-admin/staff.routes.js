@@ -7,19 +7,38 @@ import { ROLES } from '../../config/constants.js';
 import * as staffService from './staff.service.js';
 
 const idParamSchema = z.object({ id: z.string().min(1) });
-const listQuerySchema = z.object({ search: z.string().max(120).optional() });
+const listQuerySchema = z.object({
+  search: z.string().max(120).optional(),
+  department: z.string().max(100).optional(),
+});
+const scopeTypeSchema = z.enum(['all', 'state', 'city']);
 const createStaffSchema = z.object({
   name: z.string().trim().min(1).max(120),
   email: z.string().trim().email().max(160),
   phone: z.string().trim().max(20).optional(),
   password: z.string().min(6).max(100),
-  roleId: z.string().min(1),
+  roleId: z.string().min(1).optional(),
+  roleIds: z.array(z.string().min(1)).optional(),
+  department: z.string().trim().max(100).optional(),
+  designation: z.string().trim().max(100).optional(),
+  scopeType: scopeTypeSchema.optional(),
+  states: z.array(z.string().trim().min(1)).optional(),
+  zones: z.array(z.string().min(1)).optional(),
+}).refine((v) => Boolean(v.roleId || (v.roleIds && v.roleIds.length > 0)), {
+  message: 'Select at least one role.',
+  path: ['roleIds'],
 });
 const updateStaffSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   phone: z.string().trim().max(20).optional(),
   status: z.enum(['Active', 'Suspended']).optional(),
   roleId: z.string().min(1).optional(),
+  roleIds: z.array(z.string().min(1)).min(1).optional(),
+  department: z.string().trim().max(100).optional(),
+  designation: z.string().trim().max(100).optional(),
+  scopeType: scopeTypeSchema.optional(),
+  states: z.array(z.string().trim().min(1)).optional(),
+  zones: z.array(z.string().min(1)).optional(),
 });
 const resetPasswordSchema = z.object({
   password: z.string().min(6).max(100),
@@ -27,6 +46,14 @@ const resetPasswordSchema = z.object({
 
 export const staffRouter = Router();
 staffRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('roles'));
+
+staffRouter.get('/geo-options', async (req, res, next) => {
+  try {
+    ok(res, await staffService.listGeoOptions());
+  } catch (err) {
+    next(err);
+  }
+});
 
 staffRouter.get('/', validate(listQuerySchema, 'query'), async (req, res, next) => {
   try {

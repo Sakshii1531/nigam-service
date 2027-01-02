@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ok, created } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import { User } from '../auth/user.model.js';
@@ -53,7 +53,8 @@ notificationRouter.patch('/:id/read', validate(idParamSchema, 'params'), async (
 
 notificationRouter.post(
   '/push',
-  requireRole(ROLES.SUPER_ADMIN),
+  requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN),
+  requireAdminAccess('push_notifications', { action: 'manage' }),
   validate(adHocPushSchema),
   async (req, res, next) => {
     try {
@@ -66,7 +67,8 @@ notificationRouter.post(
 
 notificationRouter.post(
   '/sms',
-  requireRole(ROLES.SUPER_ADMIN),
+  requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN),
+  requireAdminAccess('push_notifications', { action: 'manage' }),
   validate(adHocSmsSchema),
   async (req, res, next) => {
     try {
@@ -132,7 +134,7 @@ notificationRouter.delete('/device-token', validate(deviceTokenSchema), async (r
 });
 
 // Broadcast history for the super-admin console's composer screen.
-notificationRouter.get('/broadcasts', requireRole(ROLES.SUPER_ADMIN), async (req, res, next) => {
+notificationRouter.get('/broadcasts', requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('push_notifications', { action: 'view' }), async (req, res, next) => {
   try {
     const { items, meta } = await notificationService.listBroadcasts(req.query);
     ok(res, items, meta);
@@ -141,7 +143,7 @@ notificationRouter.get('/broadcasts', requireRole(ROLES.SUPER_ADMIN), async (req
   }
 });
 
-notificationRouter.get('/push-stats', requireRole(ROLES.SUPER_ADMIN), validate(pushStatsQuerySchema, 'query'), async (req, res, next) => {
+notificationRouter.get('/push-stats', requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('push_notifications', { action: 'view' }), validate(pushStatsQuerySchema, 'query'), async (req, res, next) => {
   try {
     ok(res, await notificationService.getPushStats(req.query));
   } catch (err) {

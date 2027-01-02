@@ -60,7 +60,7 @@ amcPartnerRouter.post('/jobs/:id/proof', upload.fields([{ name: 'beforePhotos', 
 
 // ── Super Admin: /api/v1/super-admin/amc/orders ──────────────────────────────
 export const amcAdminRouter = Router();
-amcAdminRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('amc_orders'));
+amcAdminRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess(['amc_orders', 'amc_plans']));
 amcAdminRouter.get('/', check(z.object({ stage: z.enum(amc.ADMIN_STAGES).optional(), search: z.string().trim().max(100).optional(), page: z.coerce.number().int().min(1).optional(), limit: z.coerce.number().int().min(1).max(100).optional() }).strict(), 'query'),
   wrap(async (req, res) => { const { items, meta } = await amc.adminList(req.query); ok(res, items, meta); }));
 // Declared BEFORE /:id so Express never treats "payouts" or "settings" as an order id.

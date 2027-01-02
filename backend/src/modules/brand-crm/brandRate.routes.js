@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import mongoose from 'mongoose';
-import { requireAuth, requireRole, requirePermission } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAdminAccess } from '../../middleware/auth.js';
 import { ROLES } from '../../config/constants.js';
 import { ok } from '../../utils/respond.js';
 import { actorFromReq } from './actor.js';
@@ -20,7 +20,7 @@ const wrap = fn => async (req, res, next) => {
 };
 function router(admin = false) {
   const r = Router();
-  if (admin) r.use(requireAuth, requireRole(ROLES.SUPER_ADMIN));
+  if (admin) r.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('brand_rates'));
   const brand = req => {
     const value = admin ? req.query.brand || req.body.brand : req.user.brand;
     if (!value || !mongoose.isValidObjectId(value)) throw new ApiError(400, 'Select a valid brand');
@@ -83,7 +83,7 @@ function router(admin = false) {
 export const brandRateRouter = router();
 export const adminBrandRateRouter = router(true);
 export const adminBillingLineRouter = Router();
-adminBillingLineRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN), requirePermission('billing:manage'));
+adminBillingLineRouter.use(requireAuth, requireRole(ROLES.SUPER_ADMIN, ROLES.SUB_ADMIN), requireAdminAccess('brand_billing', { action: 'manage' }));
 adminBillingLineRouter.post('/:id/charges', wrap(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(400, 'Invalid billing line ID');
   const data = z.object({

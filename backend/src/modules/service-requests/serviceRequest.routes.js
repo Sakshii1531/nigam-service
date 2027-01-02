@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { requireBrandPermissionIfBrand } from '../brand-crm/brandPermission.middleware.js';
 import { validate } from '../../middleware/validate.js';
-import { requireAuth, requireRole, requireAsmPermission, requireAsmAnyPermission } from '../../middleware/auth.js';
+import { requireAuth, requireRole, requireAsmPermission, requireAsmAnyPermission, requireAdminAccess } from '../../middleware/auth.js';
 import { ApiError } from '../../middleware/errorHandler.js';
 import { ok } from '../../utils/respond.js';
 import { ROLES } from '../../config/constants.js';
 import { ServiceProvider } from '../service-provider/serviceProvider.model.js';
 import { areaOfUser } from '../super-admin/asmArea.js';
+import { resolveStaffArea, staffZoneMatches } from '../super-admin/staffScope.js';
 import * as serviceRequestService from './serviceRequest.service.js';
 import {
   transitionSchema,
@@ -65,8 +66,14 @@ function isBrandMatch(serviceRequest, reqUser) {
  * but (see canTransition below) only the service provider may change its status.
  * An ASM can view (not drive the status of — that's the assigned service
  * provider's job) whatever falls in their own zone. */
-function canView(serviceRequest, reqUser, serviceProviderId, asmZone) {
+function canView(serviceRequest, reqUser, serviceProviderId, asmZone, staffArea = null) {
   if (reqUser.role === ROLES.SUPER_ADMIN) return true;
+  if (reqUser.role === ROLES.SUB_ADMIN) {
+    const perms = reqUser.permissions || [];
+    const hasAccess = ['requests:view', 'requests:manage', 'assignment:view', 'assignment:manage'].some((k) => perms.includes(k));
+    if (!hasAccess) return false;
+    return staffZoneMatches(serviceRequest.zone, staffArea);
+  }
   if (reqUser.role === ROLES.BRAND_ADMIN) return isBrandMatch(serviceRequest, reqUser);
   if (reqUser.role === ROLES.CUSTOMER) return String(serviceRequest.user) === reqUser.id;
   if (reqUser.role === ROLES.SERVICE_PROVIDER) return serviceProviderId && String(serviceRequest.serviceProvider) === serviceProviderId;
@@ -85,13 +92,21 @@ function canTransition(serviceRequest, reqUser, serviceProviderId) {
 
 // An area manager needs the bookings module (view, or assign which includes seeing them).
 const asmSeesBookings = requireAsmAnyPermission('bookings:view', 'bookings:assign');
-serviceRequestRouter.get('/', requireBrandPermissionIfBrand('tickets:view'), asmSeesBookings, validate(listServiceRequestsQuerySchema, 'query'), async (req, res, next) => {
+const staffSeesBookings = requireAdminAccess(['requests', 'assignment'], { action: 'view' });
+serviceRequestRouter.get('/', requireBrandPermissionIfBrand('tickets:view'), asmSeesBookings, staffSeesBookings, validate(listServiceRequestsQuerySchema, 'query'), async (req, res, next) => {
   try {
     const filters = { ...req.query };
     if (req.user.role === ROLES.CUSTOMER) filters.user = req.user.id;
     else if (req.user.role === ROLES.SERVICE_PROVIDER) filters.serviceProvider = await requestingServiceProviderId(req.user);
     else if (req.user.role === ROLES.BRAND_ADMIN) {filters.brand = req.user.brand;filters.ticketOnly=true;}
     else if (req.user.role === ROLES.ASM) filters.zone = (await resolveAsmZone(req.user)) || '__no-zone-assigned__';
+    else if (req.user.role === ROLES.SUB_ADMIN) {
+      const staffArea = await resolveStaffArea(req.user);
+      if (staffArea) {
+        const names = [...staffArea.names, ...(staffArea.states || [])];
+        filters.zone = names.length ? names : '__no-zone-assigned__';
+      }
+    }
     // super_admin: no forced filter, can see everything.
 
     const { items, meta } = await serviceRequestService.listServiceRequests(filters);
@@ -106,12 +121,13 @@ serviceRequestRouter.get('/', requireBrandPermissionIfBrand('tickets:view'), asm
 // ServiceRequest — the NCC job — is created only when the ticket is approved
 // (docs/brand-crm README D4).
 
-serviceRequestRouter.get('/:id', requireBrandPermissionIfBrand('tickets:view'), asmSeesBookings, validate(idParamSchema, 'params'), async (req, res, next) => {
+serviceRequestRouter.get('/:id', requireBrandPermissionIfBrand('tickets:view'), asmSeesBookings, staffSeesBookings, validate(idParamSchema, 'params'), async (req, res, next) => {
   try {
     const serviceRequest = await serviceRequestService.getServiceRequest(req.params.id);
     const serviceProviderId = await requestingServiceProviderId(req.user);
     const asmZone = await resolveAsmZone(req.user);
-    if (!canView(serviceRequest, req.user, serviceProviderId, asmZone)) throw new ApiError(403, 'Not authorized to view this request');
+    const staffArea = req.user.role === ROLES.SUB_ADMIN ? await resolveStaffArea(req.user) : null;
+    if (!canView(serviceRequest, req.user, serviceProviderId, asmZone, staffArea)) throw new ApiError(403, 'Not authorized to view this request');
     ok(res, await serviceRequestService.getServiceRequestDetail(req.params.id));
   } catch (err) {
     next(err);
@@ -145,16 +161,25 @@ serviceRequestRouter.patch(
  * their zone can't distinguish "not mine" from "doesn't exist". No-op for
  * every other role, which is already gated by requireRole above it. */
 async function assertAsmOwnsRequest(req) {
-  if (req.user.role !== ROLES.ASM) return;
-  const serviceRequest = await serviceRequestService.getServiceRequest(req.params.id);
-  const asmZone = await resolveAsmZone(req.user);
-  if (!zoneMatches(serviceRequest.zone, asmZone)) throw new ApiError(404, 'Service request not found');
+  if (req.user.role === ROLES.ASM) {
+    const serviceRequest = await serviceRequestService.getServiceRequest(req.params.id);
+    const asmZone = await resolveAsmZone(req.user);
+    if (!zoneMatches(serviceRequest.zone, asmZone)) throw new ApiError(404, 'Service request not found');
+    return;
+  }
+  if (req.user.role === ROLES.SUB_ADMIN) {
+    const staffArea = await resolveStaffArea(req.user);
+    if (!staffArea) return;
+    const serviceRequest = await serviceRequestService.getServiceRequest(req.params.id);
+    if (!staffZoneMatches(serviceRequest.zone, staffArea)) throw new ApiError(404, 'Service request not found');
+  }
 }
 
 serviceRequestRouter.get(
   '/:id/service-provider-suggestions',
-  requireRole(ROLES.SUPER_ADMIN, ROLES.ASM),
+  requireRole(ROLES.SUPER_ADMIN, ROLES.ASM, ROLES.SUB_ADMIN),
   requireAsmPermission('bookings:assign'),
+  requireAdminAccess(['assignment', 'requests'], { action: 'view' }),
   validate(idParamSchema, 'params'),
   async (req, res, next) => {
     try {
@@ -169,8 +194,9 @@ serviceRequestRouter.get(
 // Why each partner can or can't take this request, and when it auto-cancels.
 serviceRequestRouter.get(
   '/:id/assignment-check',
-  requireRole(ROLES.SUPER_ADMIN, ROLES.ASM),
+  requireRole(ROLES.SUPER_ADMIN, ROLES.ASM, ROLES.SUB_ADMIN),
   requireAsmPermission('bookings:assign'),
+  requireAdminAccess(['assignment', 'requests'], { action: 'view' }),
   validate(idParamSchema, 'params'),
   async (req, res, next) => {
     try {
@@ -184,8 +210,9 @@ serviceRequestRouter.get(
 
 serviceRequestRouter.patch(
   '/:id/assign',
-  requireRole(ROLES.SUPER_ADMIN, ROLES.ASM),
+  requireRole(ROLES.SUPER_ADMIN, ROLES.ASM, ROLES.SUB_ADMIN),
   requireAsmPermission('bookings:assign'),
+  requireAdminAccess(['assignment', 'requests'], { action: 'manage' }),
   validate(idParamSchema, 'params'),
   validate(assignSchema),
   async (req, res, next) => {
